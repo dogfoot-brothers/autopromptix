@@ -12,3 +12,6 @@ export const parseTimestamp = (timestamp: string) => new Date(`${timestamp.repla
 
 export const formatTime = (timestamp: string) =>
   parseTimestamp(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+/** Address of a function's page. */
+export const functionPath = (id: string) => `/functions/${encodeURIComponent(id)}`

@@ -16,6 +16,7 @@ import contextvars
 import inspect
 import textwrap
 import threading
+from contextlib import contextmanager
 from typing import Any, Callable, Optional
 
 _session: contextvars.ContextVar[Optional["Session"]] = contextvars.ContextVar(
@@ -32,6 +33,16 @@ class Session:
         self.overrides = overrides or {}
         self.defaults = defaults or {}
         self.seen: dict[str, Any] = {}
+
+
+@contextmanager
+def active(session: Session):
+    """Put ``session`` in force inside the ``with`` block."""
+    token = _session.set(session)
+    try:
+        yield
+    finally:
+        _session.reset(token)
 
 
 def use_param(name: str, default: Any = None) -> Any:
@@ -79,8 +90,7 @@ def run_sync(coroutine) -> Any:
 
 def call_in_session(func: Callable, args: tuple, kwargs: dict, session: Session) -> Any:
     """Call ``func`` (sync or async) with ``session`` active and return its result."""
-    token = _session.set(session)
-    try:
+    with active(session):
         result = func(*args, **kwargs)
         if inspect.isawaitable(result):
 
@@ -89,8 +99,6 @@ def call_in_session(func: Callable, args: tuple, kwargs: dict, session: Session)
 
             result = run_sync(wait())
         return result
-    finally:
-        _session.reset(token)
 
 
 def prompt_parameter(func: Callable) -> Optional[str]:

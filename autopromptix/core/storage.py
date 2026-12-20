@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .. import config
+from .values import to_json, to_text
 
 _TABLES = {
     "test_executions": """
@@ -63,12 +64,39 @@ _ADDED_COLUMNS = {
     "prompt_improvements": {"baseline_score": "REAL"},
 }
 
+# Columns that hold the report's and the results' fields of the same name.
+_RUN_COLUMNS = (
+    "run_id", "function_id", "initial_score", "best_score", "target_score", "case_count",
+)  # fmt: skip
+_RESULT_COLUMNS = ("test_name", "prompt_version", "score", "success", "passed", "error")
 
-def to_text(value: Any) -> Optional[str]:
-    """Text form of an input or output: strings as they are, the rest as JSON."""
-    if value is None or isinstance(value, str):
-        return value
-    return json.dumps(value, default=str, ensure_ascii=False)
+
+@contextmanager
+def _open(path: Path):
+    """A connection that commits at the end of the block, or rolls back on an error."""
+    connection = sqlite3.connect(path, timeout=30)
+    connection.row_factory = sqlite3.Row
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def _insert(connection: sqlite3.Connection, table: str, *rows: dict[str, Any]):
+    """Insert rows. Table and column names are never user input."""
+    if rows:
+        columns = ", ".join(rows[0])
+        values = ", ".join(f":{name}" for name in rows[0])
+        connection.executemany(f"INSERT INTO {table} ({columns}) VALUES ({values})", rows)
+
+
+def _where(**conditions: Any) -> tuple[str, tuple]:
+    """WHERE clause and parameters for the conditions that are not empty."""
+    given = {name: value for name, value in conditions.items() if value}
+    if not given:
+        return "", ()
+    return "WHERE " + " AND ".join(f"{name} = ?" for name in given), tuple(given.values())
 
 
 class StorageManager:
@@ -95,28 +123,19 @@ class StorageManager:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 self._create_schema(path)
                 self._ready.add(path)
-        connection = sqlite3.connect(path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+        with _open(path) as connection:
+            yield connection
 
     @staticmethod
     def _create_schema(path: Path):
-        connection = sqlite3.connect(path, timeout=30)
-        try:
-            with connection:
-                for table, columns in _TABLES.items():
-                    connection.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns})")
-                for table, columns in _ADDED_COLUMNS.items():
-                    existing = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
-                    for name, kind in columns.items():
-                        if name not in existing:
-                            connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
-        finally:
-            connection.close()
+        with _open(path) as connection:
+            for table, columns in _TABLES.items():
+                connection.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns})")
+            for table, columns in _ADDED_COLUMNS.items():
+                existing = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in existing:
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def _query(self, sql: str, parameters: tuple = ()) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -134,18 +153,17 @@ class StorageManager:
         success: bool = True,
     ):
         with self._connect() as connection:
-            connection.execute(
-                "INSERT INTO test_executions "
-                "(function_id, args, kwargs, result, execution_time, success) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    function_id,
-                    json.dumps(args, default=str, ensure_ascii=False),
-                    json.dumps(kwargs, default=str, ensure_ascii=False),
-                    json.dumps(result, default=str, ensure_ascii=False),
-                    execution_time,
-                    success,
-                ),
+            _insert(
+                connection,
+                "test_executions",
+                {
+                    "function_id": function_id,
+                    "args": to_json(args),
+                    "kwargs": to_json(kwargs),
+                    "result": to_json(result),
+                    "execution_time": execution_time,
+                    "success": success,
+                },
             )
 
     def get_execution_history(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
@@ -159,49 +177,35 @@ class StorageManager:
     def save_run(self, report: dict[str, Any]):
         """Save a finished run and its individual results in one transaction."""
         with self._connect() as connection:
-            connection.execute(
-                "INSERT INTO test_runs (run_id, function_id, initial_score, best_score, "
-                "target_score, case_count, report) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    report["run_id"],
-                    report["function_id"],
-                    report["initial_score"],
-                    report["best_score"],
-                    report["target_score"],
-                    report["case_count"],
-                    json.dumps(report, default=str, ensure_ascii=False),
-                ),
+            _insert(
+                connection,
+                "test_runs",
+                {**{name: report[name] for name in _RUN_COLUMNS}, "report": to_json(report)},
             )
-            connection.executemany(
-                "INSERT INTO test_results (run_id, function_id, test_name, prompt_version, "
-                "input, expected_output, actual_output, score, success, passed, error, "
-                "execution_time, test_config) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
-                    (
-                        report["run_id"],
-                        report["function_id"],
-                        result["test_name"],
-                        result["prompt_version"],
-                        to_text(result["input"]),
-                        to_text(result["expected_output"]),
-                        to_text(result["actual_output"]),
-                        result["score"],
-                        result["success"],
-                        result["passed"],
-                        result["error"],
-                        result["duration"],
-                        json.dumps(result["metadata"], default=str, ensure_ascii=False),
-                    )
+            _insert(
+                connection,
+                "test_results",
+                *(
+                    {
+                        "run_id": report["run_id"],
+                        "function_id": report["function_id"],
+                        **{name: result[name] for name in _RESULT_COLUMNS},
+                        "input": to_text(result["input"]),
+                        "expected_output": to_text(result["expected_output"]),
+                        "actual_output": to_text(result["actual_output"]),
+                        "execution_time": result["duration"],
+                        "test_config": to_json(result["metadata"]),
+                    }
                     for result in report["results"]
-                ],
+                ),
             )
 
     def get_runs(self, function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
         """Newest runs first, without the full report."""
-        where, parameters = ("WHERE function_id = ?", (function_id,)) if function_id else ("", ())
+        where, parameters = _where(function_id=function_id)
         return self._query(
-            "SELECT run_id, function_id, timestamp, initial_score, best_score, target_score, "
-            f"case_count FROM test_runs {where} ORDER BY id DESC LIMIT ?",
+            f"SELECT {', '.join(_RUN_COLUMNS)}, timestamp FROM test_runs {where} "
+            "ORDER BY id DESC LIMIT ?",
             (*parameters, limit),
         )
 
@@ -211,17 +215,22 @@ class StorageManager:
             return None
         return {**json.loads(rows[0]["report"]), "timestamp": rows[0]["timestamp"]}
 
+    def get_latest_run(self, function_id: str) -> Optional[dict[str, Any]]:
+        """The newest run with its full report."""
+        runs = self.get_runs(function_id, limit=1)
+        return self.get_run(runs[0]["run_id"]) if runs else None
+
     def get_test_results(
         self, function_id: Optional[str] = None, limit: int = 1000, offset: int = 0
     ) -> list[dict[str, Any]]:
-        where, parameters = ("WHERE function_id = ?", (function_id,)) if function_id else ("", ())
+        where, parameters = _where(function_id=function_id)
         return self._query(
             f"SELECT * FROM test_results {where} ORDER BY id DESC LIMIT ? OFFSET ?",
             (*parameters, limit, offset),
         )
 
     def count_test_results(self, function_id: Optional[str] = None) -> int:
-        where, parameters = ("WHERE function_id = ?", (function_id,)) if function_id else ("", ())
+        where, parameters = _where(function_id=function_id)
         return self._query(f"SELECT COUNT(*) AS n FROM test_results {where}", parameters)[0]["n"]
 
     # Improvements ----------------------------------------------------------
@@ -241,17 +250,17 @@ class StorageManager:
         it ``performance_score`` is only the improver's confidence.
         """
         with self._connect() as connection:
-            connection.execute(
-                "INSERT INTO prompt_improvements (function_id, original_prompt, improved_prompt, "
-                "improvement_reason, performance_score, baseline_score) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    function_id,
-                    original_prompt,
-                    improved_prompt,
-                    improvement_reason,
-                    performance_score,
-                    baseline_score,
-                ),
+            _insert(
+                connection,
+                "prompt_improvements",
+                {
+                    "function_id": function_id,
+                    "original_prompt": original_prompt,
+                    "improved_prompt": improved_prompt,
+                    "improvement_reason": improvement_reason,
+                    "performance_score": performance_score,
+                    "baseline_score": baseline_score,
+                },
             )
 
     def get_prompt_improvements(self, function_id: str) -> list[dict[str, Any]]:
@@ -270,29 +279,22 @@ class StorageManager:
         metadata: Optional[dict[str, Any]] = None,
     ):
         with self._connect() as connection:
-            connection.execute(
-                "INSERT INTO knowledge_base (function_id, knowledge_type, content, metadata) "
-                "VALUES (?, ?, ?, ?)",
-                (
-                    function_id,
-                    knowledge_type,
-                    content,
-                    json.dumps(metadata or {}, ensure_ascii=False),
-                ),
+            _insert(
+                connection,
+                "knowledge_base",
+                {
+                    "function_id": function_id,
+                    "knowledge_type": knowledge_type,
+                    "content": content,
+                    "metadata": to_json(metadata or {}),
+                },
             )
 
     def get_knowledge(
         self, function_id: str, knowledge_type: Optional[str] = None
     ) -> list[dict[str, Any]]:
-        if knowledge_type:
-            return self._query(
-                "SELECT * FROM knowledge_base WHERE function_id = ? AND knowledge_type = ? "
-                "ORDER BY id DESC",
-                (function_id, knowledge_type),
-            )
-        return self._query(
-            "SELECT * FROM knowledge_base WHERE function_id = ? ORDER BY id DESC", (function_id,)
-        )
+        where, parameters = _where(function_id=function_id, knowledge_type=knowledge_type)
+        return self._query(f"SELECT * FROM knowledge_base {where} ORDER BY id DESC", parameters)
 
     def _chat_file(self, session_id: str) -> Path:
         if not re.fullmatch(r"[\w\-]+", session_id):
@@ -307,7 +309,7 @@ class StorageManager:
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "messages": messages,
         }
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        path.write_text(to_json(data, indent=2), encoding="utf-8")
 
     def load_chat_history(self, session_id: str) -> Optional[list[dict[str, Any]]]:
         path = self._chat_file(session_id)

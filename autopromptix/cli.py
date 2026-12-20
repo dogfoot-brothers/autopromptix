@@ -3,7 +3,6 @@
 import argparse
 import importlib
 import importlib.util
-import json
 import logging
 import signal
 import sys
@@ -15,6 +14,8 @@ from . import config
 from .core import get_provider, get_test_registry, test_runner
 from .core.prompt_optimizer import PromptOptimizer, build_request
 from .core.runtime import run_sync
+from .core.test_runner import BASELINE
+from .core.values import to_json
 from .version import __version__
 
 
@@ -59,8 +60,7 @@ def serve(args) -> int:
     try:
         for label, server in servers:
             server.start()
-            shown = "127.0.0.1" if server.host == "0.0.0.0" else server.host
-            print(f"{label}: http://{shown}:{server.port}")
+            print(f"{label}: http://{server.local_host}:{server.port}")
         provider = get_provider()
         print(f"LLM provider: {provider.name}" + (" (no real LLM)" if provider.is_mock else ""))
         print(f"Functions loaded: {len(get_test_registry())}")
@@ -99,7 +99,7 @@ def test(args) -> int:
         for function_id in function_ids
     ]
     if args.json:
-        print(json.dumps([r.to_dict() for r in reports], default=str, ensure_ascii=False, indent=2))
+        print(to_json([r.to_dict() for r in reports], indent=2))
         return 0 if all(r.passed for r in reports) else 1
 
     for report in reports:
@@ -109,7 +109,7 @@ def test(args) -> int:
             f"{report.case_count} cases)"
         )
         for result in report.results:
-            if result.prompt_version == "v0" and not result.passed:
+            if result.prompt_version == BASELINE and not result.passed:
                 print(f"      {result.test_name}: {result.error or f'score {result.score:.2f}'}")
         if report.improved:
             print(f"      Best version found: {report.best_score:.2f}")
@@ -129,16 +129,12 @@ def optimize(args) -> int:
         args.request, args.expected, args.product, args.exclude, args.require
     )
 
-    async def follow():
-        async for update in PromptOptimizer().stream(request):
-            if update["type"] == "final_results":
-                return update["data"]
-            if not args.json:
-                print(update["data"]["message"], file=sys.stderr)
+    def show(message: str):
+        print(message, file=sys.stderr)
 
-    result = run_sync(follow())
+    result = run_sync(PromptOptimizer().optimize(request, None if args.json else show))
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        print(to_json(result, indent=2))
         return 0
     if result["is_mock"]:
         print("Warning: mock provider: the scores mean nothing. Set an API key.", file=sys.stderr)

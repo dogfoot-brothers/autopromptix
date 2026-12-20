@@ -1,50 +1,23 @@
-import React, { useState, useEffect } from 'react'
-import {
-  Alert,
-  Box,
-  Card,
-  CardContent,
-  CircularProgress,
-  Grid,
-  Link,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material'
+import { Alert, Box, Card, CardContent, Grid, Link, Typography } from '@mui/material'
 import { Link as RouterLink } from 'react-router-dom'
-import { errorMessage, getRecentRuns, getStats, RunSummary, SystemStats } from '../services/api'
-import { formatScore, formatTime } from '../format'
+import { getRecentRuns, getStats } from '../services/api'
+import { functionPath } from '../format'
+import { useLoad } from '../hooks'
+import RunsTable from './RunsTable'
+import { ErrorAlert, Loading, PageHeader, Section } from './ui'
+
+const loadOverview = async () => {
+  const [stats, runs] = await Promise.all([getStats(), getRecentRuns()])
+  return { stats, runs }
+}
 
 const Dashboard: React.FC = () => {
-  const [stats, setStats] = useState<SystemStats | null>(null)
-  const [runs, setRuns] = useState<RunSummary[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const { data, error } = useLoad(loadOverview)
 
-  useEffect(() => {
-    Promise.all([getStats(), getRecentRuns()]).then(
-      ([newStats, newRuns]) => {
-        setStats(newStats)
-        setRuns(newRuns)
-      },
-      (err) => setError(errorMessage(err)),
-    )
-  }, [])
+  if (error) return <ErrorAlert message={error} />
+  if (!data) return <Loading />
 
-  if (error) {
-    return <Alert severity="error">{error}</Alert>
-  }
-  if (!stats) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress size={60} />
-      </Box>
-    )
-  }
-
+  const { stats, runs } = data
   const passRate = stats.total_results
     ? `${Math.round((stats.passed_results / stats.total_results) * 100)}%`
     : '-'
@@ -57,9 +30,7 @@ const Dashboard: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 600, mb: 3 }}>
-        Dashboard
-      </Typography>
+      <PageHeader title="Dashboard" />
 
       {stats.is_mock && (
         <Alert severity="info" sx={{ mb: 3 }}>
@@ -68,7 +39,7 @@ const Dashboard: React.FC = () => {
         </Alert>
       )}
 
-      <Grid container spacing={3}>
+      <Grid container spacing={3} sx={{ mb: 4 }}>
         {cards.map((card) => (
           <Grid item xs={12} sm={6} md={3} key={card.title}>
             <Card sx={{ height: '100%' }}>
@@ -85,51 +56,29 @@ const Dashboard: React.FC = () => {
         ))}
       </Grid>
 
-      <Card sx={{ mt: 4 }}>
-        <CardContent sx={{ p: 3 }}>
-          <Typography variant="h6" component="h2" gutterBottom>
-            Recent test runs
+      <Section title="Recent test runs">
+        {runs.length === 0 ? (
+          <Typography color="text.secondary">
+            No test runs yet. Open a function and run its test, or use{' '}
+            <code>autopromptix test your_module.py</code>.
           </Typography>
-          {runs.length === 0 ? (
-            <Typography color="text.secondary">
-              No test runs yet. Open a function and run its test, or use{' '}
-              <code>autopromptix test your_module.py</code>.
-            </Typography>
-          ) : (
-            <TableContainer>
-              <Table size="small" aria-label="Recent test runs">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Function</TableCell>
-                    <TableCell>Time</TableCell>
-                    <TableCell align="right">Score</TableCell>
-                    <TableCell align="right">Target</TableCell>
-                    <TableCell align="right">Best found</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {runs.map((run) => (
-                    <TableRow key={run.run_id}>
-                      <TableCell>
-                        <Link
-                          component={RouterLink}
-                          to={`/functions/${encodeURIComponent(run.function_id)}`}
-                        >
-                          {run.function_id}
-                        </Link>
-                      </TableCell>
-                      <TableCell>{formatTime(run.timestamp)}</TableCell>
-                      <TableCell align="right">{formatScore(run.initial_score)}</TableCell>
-                      <TableCell align="right">{formatScore(run.target_score)}</TableCell>
-                      <TableCell align="right">{formatScore(run.best_score)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </CardContent>
-      </Card>
+        ) : (
+          <RunsTable
+            label="Recent test runs"
+            runs={runs}
+            before={[
+              {
+                label: 'Function',
+                value: (run) => (
+                  <Link component={RouterLink} to={functionPath(run.function_id)}>
+                    {run.function_id}
+                  </Link>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Section>
     </Box>
   )
 }

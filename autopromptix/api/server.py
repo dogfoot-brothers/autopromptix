@@ -29,10 +29,11 @@ from ..core import (
     test_data_manager,
     test_runner,
 )
-from ..core.prompt_improver import IMPROVEMENT_TYPES
 from ..core.prompt_optimizer import PromptOptimizer, build_request
 from ..core.runtime import run_sync
-from ..core.test_data_pool import TestDataPool
+from ..core.test_data_pool import CASE_GROUPS, TestDataPool
+from ..core.test_runner import BASELINE
+from ..core.values import is_number
 from ..version import __version__
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,11 @@ api = Blueprint("api", __name__)
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _describe_provider() -> dict[str, Any]:
+    provider = get_provider()
+    return {"provider": provider.name, "is_mock": provider.is_mock}
 
 
 def _plain(value: Any) -> Any:
@@ -162,22 +168,17 @@ def improve_function(function_id):
     prompt = data.get("prompt") or test_runner.current_prompt(function_id)
     if not isinstance(prompt, str):
         abort(400, "No prompt was found in the function. Send one as 'prompt'.")
-    kind = data.get("improvement_type", "auto")
-    if kind not in IMPROVEMENT_TYPES:
-        abort(400, f"improvement_type must be one of {', '.join(IMPROVEMENT_TYPES)}")
 
     # Learn from the newest run, as far as it tested this same prompt.
     results = []
-    runs = storage.get_runs(function_id, limit=1)
-    if runs:
-        run = storage.get_run(runs[0]["run_id"])
-        if run["initial_prompt"] == prompt:
-            results = [r for r in run["results"] if r["prompt_version"] == "v0"]
+    run = storage.get_latest_run(function_id)
+    if run and run["initial_prompt"] == prompt:
+        results = [r for r in run["results"] if r["prompt_version"] == BASELINE]
     improvement = prompt_improver.improve_prompt(
         function_id,
         prompt,
         results,
-        kind,
+        data.get("improvement_type", "auto"),
         provider_type=get_test_registry()[function_id]["metadata"].get("client"),
     )
     analysis = prompt_improver.analyze_prompt(prompt)
@@ -225,9 +226,10 @@ def get_run(run_id):
 
 @api.get("/analytics/summary")
 def analytics_summary():
-    functions = []
-    for function_id in _known_functions():
-        functions.append({"id": function_id, **test_runner.get_function_performance(function_id)})
+    functions = [
+        {"id": function_id, **test_runner.get_function_performance(function_id)}
+        for function_id in _known_functions()
+    ]
     return jsonify(
         {**storage.get_summary(), "functions": functions, "recent_runs": storage.get_runs(limit=20)}
     )
@@ -236,15 +238,13 @@ def analytics_summary():
 @api.get("/stats")
 def get_stats():
     pools = test_data_manager.list_pools()
-    provider = get_provider()
     return jsonify(
         {
             "total_functions": len(_known_functions()),
             "total_test_pools": len(pools),
             "total_test_cases": sum(test_data_manager.load_pool(p).total_cases for p in pools),
             **storage.get_summary(),
-            "provider": provider.name,
-            "is_mock": provider.is_mock,
+            **_describe_provider(),
             "system_status": "running",
         }
     )
@@ -273,7 +273,7 @@ def _add_case(pool: TestDataPool, data: Any):
     if not isinstance(data, dict) or "input" not in data:
         raise ValueError("Every test case must be an object with an 'input'")
     weight = data.get("weight", 1.0)
-    if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+    if not is_number(weight):
         raise ValueError("weight must be a number")
     return pool.add_test_case(
         data["input"],
@@ -301,7 +301,7 @@ def get_pool(name):
             **_describe_pool(pool),
             "test_cases": [
                 {**vars(case), "type": group}
-                for group in ("test_cases", "edge_cases", "negative_cases")
+                for group in CASE_GROUPS
                 for case in getattr(pool, group)
             ],
         }
@@ -421,14 +421,12 @@ def optimization_examples():
 
 @api.get("/prompt-optimization/status")
 def optimization_status():
-    provider = get_provider()
     return jsonify(
         {
             "status": "active",
             "version": __version__,
-            "provider": provider.name,
-            "is_mock": provider.is_mock,
-            "model": getattr(provider, "model", None),
+            **_describe_provider(),
+            "model": getattr(get_provider(), "model", None),
         }
     )
 
@@ -593,6 +591,11 @@ class Server:
     def default_port() -> int:
         return config.api_port()
 
+    @property
+    def local_host(self) -> str:
+        """The address at which this computer itself reaches the server."""
+        return "127.0.0.1" if self.host == "0.0.0.0" else self.host
+
     def start(self):
         """Start serving. Raises OSError when the port is taken."""
         if self._server:
@@ -609,9 +612,8 @@ class Server:
         """Windows lets two servers share a port, so look for a running one first."""
         if not self.port:
             return
-        address = "127.0.0.1" if self.host == "0.0.0.0" else self.host
         try:
-            socket.create_connection((address, self.port), timeout=1).close()
+            socket.create_connection((self.local_host, self.port), timeout=1).close()
         except OSError:
             return
         raise OSError(f"Port {self.port} is already in use. Choose another one.")

@@ -50,7 +50,8 @@ autopromptix/
 │   │   ├── scorer.py           # Scoring
 │   │   ├── llm_integration.py  # LLM providers
 │   │   ├── test_data_pool.py   # Test data pools
-│   │   └── storage.py          # SQLite storage
+│   │   ├── storage.py          # SQLite storage
+│   │   └── values.py           # Checking and serializing values
 │   ├── api/server.py           # REST, Socket.IO and dashboard server
 │   ├── cli.py                  # The autopromptix command
 │   └── static/                 # The built dashboard (not in Git)

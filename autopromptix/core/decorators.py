@@ -5,10 +5,13 @@ import inspect
 import json
 import logging
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Optional, Union
 
-from .runtime import Session, _session, find_prompt_literal
+from .runtime import Session, active, find_prompt_literal
+from .values import check_known
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +46,20 @@ def runtime_defaults(metadata: dict[str, Any]) -> dict[str, Any]:
     return defaults
 
 
+@contextmanager
+def _recorded(func_id: str, metadata: dict[str, Any], args: tuple, kwargs: dict):
+    """Surround one call: apply the decorator's settings and log how it went."""
+    call = SimpleNamespace(result=None)
+    started = time.perf_counter()
+    try:
+        with active(Session(defaults=runtime_defaults(metadata))):
+            yield call
+    except Exception as error:
+        _log(func_id, args, kwargs, repr(error), started, False)
+        raise
+    _log(func_id, args, kwargs, call.result, started, True)
+
+
 def _register(func: Callable, metadata: dict[str, Any]) -> Callable:
     """Add ``func`` to the registry and return the wrapped function.
 
@@ -67,33 +84,17 @@ def _register(func: Callable, metadata: dict[str, Any]) -> Callable:
 
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            started = time.perf_counter()
-            token = _session.set(Session(defaults=runtime_defaults(entry["metadata"])))
-            try:
-                result = await func(*args, **kwargs)
-            except Exception as error:
-                _log(func_id, args, kwargs, repr(error), started, False)
-                raise
-            finally:
-                _session.reset(token)
-            _log(func_id, args, kwargs, result, started, True)
-            return result
+            with _recorded(func_id, entry["metadata"], args, kwargs) as call:
+                call.result = await func(*args, **kwargs)
+            return call.result
 
     else:
 
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
-            started = time.perf_counter()
-            token = _session.set(Session(defaults=runtime_defaults(entry["metadata"])))
-            try:
-                result = func(*args, **kwargs)
-            except Exception as error:
-                _log(func_id, args, kwargs, repr(error), started, False)
-                raise
-            finally:
-                _session.reset(token)
-            _log(func_id, args, kwargs, result, started, True)
-            return result
+            with _recorded(func_id, entry["metadata"], args, kwargs) as call:
+                call.result = func(*args, **kwargs)
+            return call.result
 
     wrapper._autopromptix_id = func_id
     return wrapper
@@ -160,9 +161,7 @@ def test(
     }
     if config_file:
         from_file = _load_file(config_file)
-        unknown = set(from_file) - set(settings)
-        if unknown:
-            raise ValueError(f"Unknown settings in {config_file}: {', '.join(sorted(unknown))}")
+        check_known(from_file, settings, f"settings in {config_file}")
         settings.update(from_file)
 
     return lambda func: _register(func, settings)

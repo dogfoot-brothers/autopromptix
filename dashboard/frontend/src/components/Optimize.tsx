@@ -23,7 +23,7 @@ import {
   Trial,
 } from '../services/api'
 import { formatScore } from '../format'
-import { PromptText } from './RunReportView'
+import { ErrorAlert, PageHeader, PromptText, Section } from './ui'
 
 interface Update {
   type: string
@@ -125,12 +125,10 @@ const Optimize: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 600, mb: 1 }}>
-        Optimize a prompt
-      </Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>
-        Describe a task. AutoPromptix tries several prompts for it and scores their output.
-      </Typography>
+      <PageHeader
+        title="Optimize a prompt"
+        subtitle="Describe a task. AutoPromptix tries several prompts for it and scores their output."
+      />
 
       <Card sx={{ mb: 3 }}>
         <CardContent
@@ -199,11 +197,7 @@ const Optimize: React.FC = () => {
         </CardContent>
       </Card>
 
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {error}
-        </Alert>
-      )}
+      <ErrorAlert message={error} />
       {message && (
         <Box sx={{ mb: 3 }} role="status">
           <Typography variant="body2" gutterBottom>
@@ -214,11 +208,8 @@ const Optimize: React.FC = () => {
       )}
 
       {result && (
-        <Card sx={{ mb: 3 }}>
-          <CardContent sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Typography variant="h6" component="h2">
-              Best prompt: {result.best_variant}, score {formatScore(result.best_score)}
-            </Typography>
+        <Section title={`Best prompt: ${result.best_variant}, score ${formatScore(result.best_score)}`}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {result.is_mock && (
               <Alert severity="warning">
                 No API key is set, so a mock model answered. It ignores the prompt: these scores
@@ -228,8 +219,8 @@ const Optimize: React.FC = () => {
             <PromptText>{result.best_prompt}</PromptText>
             <Typography variant="subtitle2">Its output</Typography>
             <PromptText>{result.best_output}</PromptText>
-          </CardContent>
-        </Card>
+          </Box>
+        </Section>
       )}
 
       {trials.length > 0 && (

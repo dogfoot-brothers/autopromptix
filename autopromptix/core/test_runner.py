@@ -5,7 +5,7 @@ import logging
 import re
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -15,6 +15,7 @@ from .runtime import Session, call_in_session, find_prompt_literal, prompt_param
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPoolManager
+from .values import check_known
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,9 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
+
+# Version name of the function exactly as it is.
+BASELINE = "v0"
 
 SWEEPS = {"temperature": [0.0, 0.3, 0.7, 1.0], "top_k": [1, 10, 40]}
 PROMPT_SUFFIXES = (
@@ -85,6 +89,21 @@ class TestRunReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "passed": self.passed, "improved": self.improved}
+
+
+@dataclass
+class _Run:
+    """What the steps of one test run share."""
+
+    report: TestRunReport
+    func: Callable
+    metadata: dict[str, Any]
+    cases: list[TestCase]
+    # One per case of the baseline. They show which settings the function reads.
+    sessions: list[Session] = field(default_factory=list)
+
+    def note(self, text: str):
+        self.report.notes.append(text)
 
 
 def resolve_expected_output(reference: Any) -> Any:
@@ -156,9 +175,7 @@ class TestRunner:
         target = setting(target_score, "target_score", DEFAULT_TARGET_SCORE)
         improve = setting(auto_improve, "auto_improve", True)
         sweeps = metadata.get("test_types") or []
-        unknown = set(sweeps) - {"basic", "system_prompt", *SWEEPS}
-        if unknown:
-            raise ValueError(f"Unknown test types: {', '.join(sorted(unknown))}")
+        check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
         if iterations < 1:
             raise ValueError("max_iterations must be at least 1")
         if not 0 <= target <= 1:
@@ -166,33 +183,29 @@ class TestRunner:
 
         cases = self._collect_cases(function_id, entry, test_cases)
         report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
+        run = _Run(report, entry["function"], metadata, cases)
         if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
-            report.notes.append(
+            run.note(
                 "Some cases have no expected output and no scorer. They count as 1 when the "
                 "function runs without an error, whatever it answers."
             )
 
-        # v0: the function exactly as it is. This also shows which settings it reads.
-        sessions: list[Session] = []
-        baseline = self._run_version(report, entry, cases, "v0", {}, sessions)
-        report.initial_score = report.best_score = baseline
-        prompt, obstacle = self._find_prompt(entry, sessions, report)
+        report.initial_score = report.best_score = self._run_version(run, BASELINE, {})
+        obstacle = self._find_prompt(run)
         if all(not result.success for result in report.results):
-            report.notes.append("Every case failed with an error, so no other version was tried.")
+            run.note("Every case failed with an error, so no other version was tried.")
             return self._finish(report)
 
         if improve or "system_prompt" in sweeps:
             if obstacle:
-                report.notes.append(obstacle)
+                run.note(obstacle)
             else:
-                variations = self._variations(metadata, prompt) if "system_prompt" in sweeps else []
-                self._search_prompts(
-                    report, entry, cases, prompt, variations, iterations if improve else 1
-                )
+                variations = self._variations(run) if "system_prompt" in sweeps else []
+                self._search_prompts(run, variations, iterations if improve else 1)
 
         for name in SWEEPS:
             if name in sweeps:
-                self._sweep(report, entry, cases, sessions, name)
+                self._sweep(run, name)
         return self._finish(report)
 
     def run_automated_tests(
@@ -232,10 +245,8 @@ class TestRunner:
             default = inspect.signature(func).parameters[parameter].default
             if isinstance(default, str):
                 return default
-        runs = self.storage.get_runs(function_id, limit=1)
-        if runs:
-            return self.storage.get_run(runs[0]["run_id"]).get("initial_prompt")
-        return find_prompt_literal(func)
+        latest = self.storage.get_latest_run(function_id)
+        return latest.get("initial_prompt") if latest else find_prompt_literal(func)
 
     # Test cases ------------------------------------------------------------
 
@@ -279,9 +290,7 @@ class TestRunner:
         return [
             case
             if case.expected_output is not None
-            else type(case)(
-                case.id, case.input, default_expected, case.weight, case.tags, case.description
-            )
+            else replace(case, expected_output=default_expected)
             for case in cases
         ]
 
@@ -312,32 +321,24 @@ class TestRunner:
 
     # Running ---------------------------------------------------------------
 
-    def _run_version(
-        self,
-        report: TestRunReport,
-        entry: dict[str, Any],
-        cases: list[TestCase],
-        version: str,
-        overrides: dict[str, Any],
-        sessions: Optional[list[Session]] = None,
-    ) -> float:
+    def _run_version(self, run: _Run, version: str, overrides: dict[str, Any]) -> float:
         """Run every case with ``overrides`` and return the weighted average score."""
         results = []
-        for case in cases:
-            session = Session(overrides, runtime_defaults(entry["metadata"]))
-            if sessions is not None:
-                sessions.append(session)
-            result = self._run_case(report, entry, case, version, session)
+        for case in run.cases:
+            session = Session(overrides, runtime_defaults(run.metadata))
+            if version == BASELINE:
+                run.sessions.append(session)
+            result = self._run_case(run, case, version, session)
             results.append(result)
             for callback in self._callbacks:
                 try:
                     callback(result)
                 except Exception:
                     logger.exception("A test callback failed")
-        report.results.extend(results)
+        run.report.results.extend(results)
 
         score = sum(r.score * r.weight for r in results) / sum(r.weight for r in results)
-        report.versions.append(
+        run.report.versions.append(
             {
                 "version": version,
                 "score": score,
@@ -348,17 +349,9 @@ class TestRunner:
         )
         return score
 
-    def _run_case(
-        self,
-        report: TestRunReport,
-        entry: dict[str, Any],
-        case: TestCase,
-        version: str,
-        session: Session,
-    ) -> TestResult:
-        func = entry["function"]
+    def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
         result = TestResult(
-            report.function_id,
+            run.report.function_id,
             case.id,
             version,
             input=case.input,
@@ -367,8 +360,8 @@ class TestRunner:
         )
         started = time.perf_counter()
         try:
-            args, kwargs = self._arguments(func, case, session.overrides)
-            result.actual_output = call_in_session(func, args, kwargs, session)
+            args, kwargs = self._arguments(run.func, case, session.overrides)
+            result.actual_output = call_in_session(run.func, args, kwargs, session)
             result.success = True
         except Exception as error:
             result.error = f"{type(error).__name__}: {error}"
@@ -376,10 +369,10 @@ class TestRunner:
 
         if result.success:
             try:
-                result.score, result.metadata["scoring"] = self._score(entry["metadata"], result)
+                result.score, result.metadata["scoring"] = self._score(run.metadata, result)
             except Exception as error:
                 result.error = f"Scoring failed: {type(error).__name__}: {error}"
-            result.passed = result.error is None and result.score >= report.target_score
+            result.passed = result.error is None and result.score >= run.report.target_score
         return result
 
     def _arguments(
@@ -419,11 +412,9 @@ class TestRunner:
 
     # Searching -------------------------------------------------------------
 
-    def _find_prompt(
-        self, entry: dict[str, Any], sessions: list[Session], report: TestRunReport
-    ) -> tuple[Optional[str], Optional[str]]:
-        """The prompt to start from, or None and the reason it cannot be replaced."""
-        func = entry["function"]
+    def _find_prompt(self, run: _Run) -> Optional[str]:
+        """Record the prompt to start from. Returns the reason if it cannot be replaced."""
+        func, report = run.func, run.report
         parameter = prompt_parameter(func)
         if parameter:
             default = inspect.signature(func).parameters[parameter].default
@@ -431,9 +422,9 @@ class TestRunner:
                 default if isinstance(default, str) else self._prompt_stub(func)["system_prompt"]
             )
         else:
-            seen = {s.seen["system_prompt"] for s in sessions if "system_prompt" in s.seen}
+            seen = {s.seen["system_prompt"] for s in run.sessions if "system_prompt" in s.seen}
             if len(seen) > 1:
-                return None, (
+                return (
                     "The prompt differs between test cases, so it cannot be improved as a whole. "
                     "Pass a fixed prompt to use_prompt() and the varying part as user input."
                 )
@@ -441,35 +432,28 @@ class TestRunner:
 
         if prompt is None:
             report.initial_prompt = find_prompt_literal(func)
-            return None, (
+            return (
                 "The prompt cannot be replaced during a test, so no other prompt was tried. "
                 "Wrap it in use_prompt(...) or take it as a system_prompt argument."
             )
         report.initial_prompt = report.best_prompt = prompt
-        return prompt, None
+        return None
 
     @staticmethod
-    def _variations(metadata: dict[str, Any], prompt: str) -> list[str]:
-        own = metadata.get("prompt_variations")
+    def _variations(run: _Run) -> list[str]:
+        own, prompt = run.metadata.get("prompt_variations"), run.report.initial_prompt
         return list(own) if own else [f"{prompt}\n\n{suffix}" for suffix in PROMPT_SUFFIXES]
 
-    def _search_prompts(
-        self,
-        report: TestRunReport,
-        entry: dict[str, Any],
-        cases: list[TestCase],
-        prompt: str,
-        variations: list[str],
-        iterations: int,
-    ):
-        tried = {prompt: report.initial_score}
+    def _search_prompts(self, run: _Run, variations: list[str], iterations: int):
+        report = run.report
+        tried = {report.initial_prompt: report.initial_score}
         best_results = list(report.results)
 
         def attempt(candidate: str, version: str, reason: str) -> bool:
             """Measure a prompt and adopt it if it beats the best one so far."""
             nonlocal best_results
             before, count = report.best_score, len(report.results)
-            score = self._run_version(report, entry, cases, version, {"system_prompt": candidate})
+            score = self._run_version(run, version, {"system_prompt": candidate})
             tried[candidate] = score
             if score <= before:
                 return False
@@ -482,7 +466,7 @@ class TestRunner:
 
         for number, candidate in enumerate(variations, 1):
             if candidate not in tried:
-                attempt(candidate, f"v0.{number}", "Prompt variation")
+                attempt(candidate, f"{BASELINE}.{number}", "Prompt variation")
 
         misses = 0
         for number in range(1, iterations):
@@ -493,15 +477,15 @@ class TestRunner:
                     report.function_id,
                     report.best_prompt,
                     [result.to_dict() for result in best_results],
-                    provider_type=entry["metadata"].get("client"),
+                    provider_type=run.metadata.get("client"),
                     tried=tried,
                     save=False,
                 )
             except (ImportError, ValueError) as error:
-                report.notes.append(f"No improved prompt could be written: {error}")
+                run.note(f"No improved prompt could be written: {error}")
                 break
             if not improvement.changed:
-                report.notes.append(
+                run.note(
                     "The built-in rules have no further suggestion. With an LLM API key, "
                     "improvements are written from the failing cases."
                 )
@@ -515,18 +499,12 @@ class TestRunner:
                 # The rules are few and independent, so all of them get their turn.
                 misses += 1
 
-    def _sweep(
-        self,
-        report: TestRunReport,
-        entry: dict[str, Any],
-        cases: list[TestCase],
-        sessions: list[Session],
-        name: str,
-    ):
+    def _sweep(self, run: _Run, name: str):
         """Try other values of a parameter together with the best prompt."""
-        accepted = name in inspect.signature(entry["function"]).parameters
-        if not accepted and not any(name in session.seen for session in sessions):
-            report.notes.append(
+        report = run.report
+        accepted = name in inspect.signature(run.func).parameters
+        if not accepted and not any(name in session.seen for session in run.sessions):
+            run.note(
                 f"{name} was not tested: the function neither takes it as an argument nor reads "
                 f'use_param("{name}").'
             )
@@ -536,7 +514,7 @@ class TestRunner:
             base["system_prompt"] = report.best_prompt
         for value in SWEEPS[name]:
             overrides = {**base, name: value}
-            score = self._run_version(report, entry, cases, f"{name}={value}", overrides)
+            score = self._run_version(run, f"{name}={value}", overrides)
             if score > report.best_score:
                 report.best_score = score
                 report.best_parameters[name] = value

@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .. import config
+from .values import to_json
 
 _SUFFIX = "_test_cases"
-_CASE_GROUPS = ("test_cases", "edge_cases", "negative_cases")
+CASE_GROUPS = ("test_cases", "edge_cases", "negative_cases")
 
 
 @dataclass
@@ -67,8 +68,8 @@ class TestDataPool:
         case_type: str = "test_cases",
     ) -> TestCase:
         """Add a case and return it. An id is generated unless one is given."""
-        if case_type not in _CASE_GROUPS:
-            raise ValueError(f"case_type must be one of {', '.join(_CASE_GROUPS)}")
+        if case_type not in CASE_GROUPS:
+            raise ValueError(f"case_type must be one of {', '.join(CASE_GROUPS)}")
         if weight <= 0:
             raise ValueError("weight must be greater than 0")
         taken = {case.id for case in self.all_cases}
@@ -129,7 +130,7 @@ class TestDataPoolManager:
             "function_name": pool.name,
             "description": pool.description,
             "category": pool.category,
-            **{group: [asdict(case) for case in getattr(pool, group)] for group in _CASE_GROUPS},
+            **{group: [asdict(case) for case in getattr(pool, group)] for group in CASE_GROUPS},
             "metadata": {
                 "version": "1.0",
                 "created_date": datetime.now(timezone.utc).isoformat(),
@@ -141,7 +142,7 @@ class TestDataPoolManager:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Replace in one step so that a reader never sees half a file.
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        temporary.write_text(to_json(data, indent=2), encoding="utf-8")
         os.replace(temporary, path)
         return True
 
@@ -157,7 +158,7 @@ class TestDataPoolManager:
                 TestCase(**{key: value for key, value in case.items() if key in known})
                 for case in data.get(group, [])
             ]
-            for group in _CASE_GROUPS
+            for group in CASE_GROUPS
         }
         return TestDataPool(
             name=name,

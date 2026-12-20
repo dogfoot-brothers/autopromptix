@@ -1,100 +1,45 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardContent,
-  CircularProgress,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material'
+import { Alert, Box, Button, Typography } from '@mui/material'
 import RunIcon from '@mui/icons-material/PlayArrow'
 import ImproveIcon from '@mui/icons-material/AutoFixHigh'
-import {
-  errorMessage,
-  FunctionDetails,
-  getFunction,
-  getRun,
-  RunReport,
-  runTest,
-} from '../services/api'
+import { getFunction, getRun, RunReport, runTest } from '../services/api'
 import { formatScore, formatTime } from '../format'
-import RunReportView, { PromptText } from './RunReportView'
+import { useAttempt, useLoad } from '../hooks'
+import RunReportView from './RunReportView'
+import RunsTable from './RunsTable'
 import ScoreChart from './ScoreChart'
-
-const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <Card sx={{ mb: 3 }}>
-    <CardContent sx={{ p: 3 }}>
-      <Typography variant="h6" component="h2" gutterBottom>
-        {title}
-      </Typography>
-      {children}
-    </CardContent>
-  </Card>
-)
+import { ErrorAlert, Loading, PageHeader, PromptText, Section } from './ui'
 
 const FunctionDetail: React.FC = () => {
   const { id = '' } = useParams()
-  const [details, setDetails] = useState<FunctionDetails | null>(null)
+  const load = useCallback(() => getFunction(id), [id])
+  const { data: details, error: loadError, reload } = useLoad(load)
+  const { error, attempt } = useAttempt()
   const [report, setReport] = useState<RunReport | null>(null)
   const [running, setRunning] = useState<'test' | 'improve' | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    try {
-      setDetails(await getFunction(id))
-    } catch (err) {
-      setError(errorMessage(err))
-    }
-  }, [id])
-
-  useEffect(() => {
-    load()
-  }, [load])
 
   const run = async (improve: boolean) => {
     setRunning(improve ? 'improve' : 'test')
-    setError(null)
     setReport(null)
-    try {
+    await attempt(async () => {
       setReport(await runTest(id, improve))
-      await load()
-    } catch (err) {
-      setError(errorMessage(err))
-    } finally {
-      setRunning(null)
-    }
+      await reload()
+    })
+    setRunning(null)
   }
 
-  const openRun = async (runId: string) => {
-    setError(null)
-    try {
+  const openRun = (runId: string) =>
+    attempt(async () => {
       setReport(await getRun(runId))
       window.scrollTo({ top: 0 })
-    } catch (err) {
-      setError(errorMessage(err))
-    }
-  }
+    })
 
-  if (!details) {
-    return error ? <Alert severity="error">{error}</Alert> : <CircularProgress />
-  }
+  if (!details) return loadError ? <ErrorAlert message={loadError} /> : <Loading />
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-        {details.name}
-      </Typography>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
-        {details.module}
-      </Typography>
+      <PageHeader title={details.name} subtitle={details.module} />
       {details.metadata.description && (
         <Typography sx={{ mb: 2 }}>{details.metadata.description}</Typography>
       )}
@@ -124,11 +69,7 @@ const FunctionDetail: React.FC = () => {
           here. Start the server with <code>autopromptix serve --load your_module.py</code>.
         </Alert>
       )}
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {error}
-        </Alert>
-      )}
+      <ErrorAlert message={error ?? loadError} />
 
       {report && (
         <Section title="Test run">
@@ -147,41 +88,29 @@ const FunctionDetail: React.FC = () => {
           <Typography color="text.secondary">No test runs yet.</Typography>
         ) : (
           <>
-            <ScoreChart runs={details.runs} />
-            <TableContainer sx={{ mt: 2 }}>
-              <Table size="small" aria-label="Test runs">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Time</TableCell>
-                    <TableCell align="right">Score</TableCell>
-                    <TableCell align="right">Target</TableCell>
-                    <TableCell align="right">Best found</TableCell>
-                    <TableCell align="right">Cases</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {details.runs.map((item) => (
-                    <TableRow key={item.run_id}>
-                      <TableCell>{formatTime(item.timestamp)}</TableCell>
-                      <TableCell align="right">{formatScore(item.initial_score)}</TableCell>
-                      <TableCell align="right">{formatScore(item.target_score)}</TableCell>
-                      <TableCell align="right">{formatScore(item.best_score)}</TableCell>
-                      <TableCell align="right">{item.case_count}</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          size="small"
-                          onClick={() => openRun(item.run_id)}
-                          aria-label={`Open the run of ${formatTime(item.timestamp)}`}
-                        >
-                          Open
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <Box sx={{ mb: 2 }}>
+              <ScoreChart runs={details.runs} />
+            </Box>
+            <RunsTable
+              label="Test runs"
+              runs={details.runs}
+              after={[
+                { label: 'Cases', align: 'right', value: (item) => item.case_count },
+                {
+                  label: '',
+                  align: 'right',
+                  value: (item) => (
+                    <Button
+                      size="small"
+                      onClick={() => openRun(item.run_id)}
+                      aria-label={`Open the run of ${formatTime(item.timestamp)}`}
+                    >
+                      Open
+                    </Button>
+                  ),
+                },
+              ]}
+            />
           </>
         )}
       </Section>

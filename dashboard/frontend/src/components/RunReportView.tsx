@@ -1,39 +1,13 @@
-import {
-  Alert,
-  Box,
-  Chip,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material'
+import { Alert, Box, Chip, Typography } from '@mui/material'
 import { RunReport } from '../services/api'
 import { formatScore, formatValue } from '../format'
+import { DataTable, PromptText } from './ui'
 
-export const PromptText: React.FC<{ children: string }> = ({ children }) => (
-  <Box
-    component="pre"
-    sx={{
-      m: 0,
-      p: 1.5,
-      bgcolor: 'grey.100',
-      borderRadius: 1,
-      fontFamily: 'inherit',
-      fontSize: 14,
-      whiteSpace: 'pre-wrap',
-      overflowWrap: 'anywhere',
-    }}
-  >
-    {children}
-  </Box>
-)
+/** Version name of the function exactly as it is. */
+const BASELINE = 'v0'
 
 /** The outcome of one test run: scores, the best prompt found, and every case. */
 const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
-  const current = report.results.filter((result) => result.prompt_version === 'v0')
   const newPrompt = report.best_prompt !== report.initial_prompt ? report.best_prompt : null
   const parameters = Object.entries(report.best_parameters)
 
@@ -64,70 +38,55 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
         </Typography>
       )}
 
-      <TableContainer>
-        <Table size="small" aria-label="Test cases">
-          <TableHead>
-            <TableRow>
-              <TableCell>Result</TableCell>
-              <TableCell align="right">Score</TableCell>
-              <TableCell>Input</TableCell>
-              <TableCell>Expected</TableCell>
-              <TableCell>Actual</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {current.map((result) => (
-              <TableRow key={result.test_name} sx={{ verticalAlign: 'top' }}>
-                <TableCell>
-                  <Chip
-                    size="small"
-                    label={result.error ? 'Error' : result.passed ? 'Pass' : 'Fail'}
-                    color={result.passed ? 'success' : 'error'}
-                    variant="outlined"
-                  />
-                </TableCell>
-                <TableCell align="right">{formatScore(result.score)}</TableCell>
-                {[result.input, result.expected_output, result.error ?? result.actual_output].map(
-                  (value, index) => (
-                    <TableCell
-                      key={index}
-                      sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 140 }}
-                    >
-                      {formatValue(value)}
-                    </TableCell>
-                  ),
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      <DataTable
+        label="Test cases"
+        rows={report.results.filter((result) => result.prompt_version === BASELINE)}
+        rowKey={(result) => result.test_name}
+        columns={[
+          {
+            label: 'Result',
+            value: (result) => (
+              <Chip
+                size="small"
+                label={result.error ? 'Error' : result.passed ? 'Pass' : 'Fail'}
+                color={result.passed ? 'success' : 'error'}
+                variant="outlined"
+              />
+            ),
+          },
+          { label: 'Score', align: 'right', value: (result) => formatScore(result.score) },
+          { label: 'Input', longText: true, value: (result) => formatValue(result.input) },
+          {
+            label: 'Expected',
+            longText: true,
+            value: (result) => formatValue(result.expected_output),
+          },
+          {
+            label: 'Actual',
+            longText: true,
+            value: (result) => formatValue(result.error ?? result.actual_output),
+          },
+        ]}
+      />
 
       {report.versions.length > 1 && (
-        <TableContainer>
-          <Table size="small" aria-label="Versions tried">
-            <TableHead>
-              <TableRow>
-                <TableCell>Version</TableCell>
-                <TableCell align="right">Score</TableCell>
-                <TableCell align="right">Passed cases</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {report.versions.map((version) => (
-                <TableRow key={version.version}>
-                  <TableCell>
-                    {version.version === 'v0' ? 'v0 (unchanged)' : version.version}
-                  </TableCell>
-                  <TableCell align="right">{formatScore(version.score)}</TableCell>
-                  <TableCell align="right">
-                    {version.passed_cases} / {report.case_count}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+        <DataTable
+          label="Versions tried"
+          rows={report.versions}
+          rowKey={({ version }) => version}
+          columns={[
+            {
+              label: 'Version',
+              value: ({ version }) => (version === BASELINE ? `${BASELINE} (unchanged)` : version),
+            },
+            { label: 'Score', align: 'right', value: ({ score }) => formatScore(score) },
+            {
+              label: 'Passed cases',
+              align: 'right',
+              value: (version) => `${version.passed_cases} / ${report.case_count}`,
+            },
+          ]}
+        />
       )}
     </Box>
   )
