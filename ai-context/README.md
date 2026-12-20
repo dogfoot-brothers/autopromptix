@@ -46,7 +46,7 @@ Different AI tools can consume this context in various ways:
 ### Specialized Files
 - **`api-patterns.md`** - API design patterns and conventions
 - **`testing-strategy.md`** - Testing approaches and frameworks
-- **`deployment.md`** - Deployment processes and infrastructure
+- **[`docs/DEPLOYMENT.md`](../docs/DEPLOYMENT.md)** - Deployment processes and infrastructure
 
 ## 🔄 Maintenance
 

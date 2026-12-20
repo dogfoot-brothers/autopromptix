@@ -2,6 +2,42 @@
 
 All notable changes to AutoPromptix are documented in this file.
 
+## [1.1.0] - Unreleased
+
+Makes the features announced for 1.0 work. See the [upgrade guide](MIGRATION_GUIDE.md) for the
+incompatible changes.
+
+### Added
+- Test and improve loop that measures every new prompt against the unchanged function and keeps
+  only those that score better
+- `use_prompt()` and `use_param()`, so that a test run can replace prompts and parameters
+- `test_cases`, `scorer` (a function or an LLM judge) and the documented `@autopromptix.test`
+- `autopromptix` command: `serve`, `test` (with exit codes for CI) and `optimize`
+- Endpoints to run tests and improvements, for results, runs and analytics, and for adding cases
+- Dashboard: run tests, score history, past runs, live prompt optimization, readable errors
+- Refinement of the best prompt by the LLM in the prompt optimizer
+- Configuration through environment variables, `.env.example`
+- Python and frontend tests, API reference, deployment guide
+
+### Fixed
+- The package could not be imported after installation; `run.py` and the dashboard server did not start
+- Functions that raised an error were scored as successful
+- Equal outputs scored only 0.8, and ROUGE was always 0 for Korean text
+- The improver replaced prompts with unrelated ones
+- Creating test pools over the API, and the Anthropic provider, always failed
+- The server did not run on Python 3.12
+- The Docker image lacked the package and the dashboard, and the API port was not published
+- CI referred to missing tests, scripts and files
+
+### Security
+- The server listens on `127.0.0.1` by default, and foreign websites can no longer call it
+- Pool and chat session names can no longer point outside their folder
+- Dependencies with known vulnerabilities were updated
+
+### Removed
+- `dashboard/backend`, replaced by `autopromptix.api`
+- `eventlet` and `rouge-score`
+
 ## [1.0.0] - 2024
 
 ### 🎉 Major Release - AI-Powered Prompt Optimization
@@ -103,4 +139,4 @@ This release transforms AutoPromptix into a comprehensive AI-powered prompt opti
 
 ---
 
-For more details, see the [README](README.md) and [Feature Guide](MIGRATION_GUIDE.md).
+For more details, see the [README](README.md) and [upgrade guide](MIGRATION_GUIDE.md).

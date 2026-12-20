@@ -1,0 +1,2 @@
+include LICENSE
+recursive-include autopromptix/static *

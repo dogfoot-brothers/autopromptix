@@ -310,3 +310,6 @@ build/
 # Other AI assistant configurations
 .ai/
 .assistant/
+# AutoPromptix
+autopromptix_data/
+autopromptix/static/

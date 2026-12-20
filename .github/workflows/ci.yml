@@ -6,142 +6,114 @@ on:
   pull_request:
     branches: [ main, dev ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ['3.8', '3.9', '3.10', '3.11']
-
+        python-version: ['3.11', '3.12', '3.13']
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
+    - uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
+        cache: pip
+        cache-dependency-path: setup.py
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pytest pytest-cov flake8 black isort mypy
-        pip install -e .
+    - name: Install
+      run: pip install -e ".[ai,dev]"
 
-    - name: Lint with flake8
-      run: |
-        # stop the build if there are Python syntax errors or undefined names
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+    - name: Lint
+      run: flake8 .
 
-    # Note: Code formatting and type checking are recommended but not enforced
-    # These can be enabled once the codebase is properly formatted
-    # - name: Check code formatting with black
-    #   run: black --check --diff .
-    # - name: Check import sorting with isort  
-    #   run: isort --check-only --diff .
-    # - name: Type check with mypy
-    #   run: mypy autopromptix --ignore-missing-imports
-
-    - name: Test with pytest
-      run: |
-        pytest --cov=autopromptix --cov-report=xml --cov-report=html
+    - name: Test
+      run: pytest --cov --cov-report=term --cov-report=xml --cov-fail-under=90
 
     - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v3
+      if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
+      uses: codecov/codecov-action@v5
       with:
-        file: ./coverage.xml
-        flags: unittests
-        name: codecov-umbrella
+        files: ./coverage.xml
+        token: ${{ secrets.CODECOV_TOKEN }}
 
-  frontend-test:
+  frontend:
     runs-on: ubuntu-latest
-    
+    defaults:
+      run:
+        working-directory: dashboard/frontend
     steps:
     - uses: actions/checkout@v4
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
+    - uses: actions/setup-node@v4
       with:
-        node-version: '18'
-        cache: 'npm'
+        node-version: 24
+        cache: npm
         cache-dependency-path: dashboard/frontend/package-lock.json
 
-    - name: Install frontend dependencies
-      run: |
-        cd dashboard/frontend
-        npm ci
+    - run: npm ci
+    - run: npm run lint
+    - run: npm test
+    - run: npm run build
 
-    - name: Run frontend tests
-      run: |
-        cd dashboard/frontend
-        npm test -- --coverage --watchAll=false
-
-    - name: Build frontend
-      run: |
-        cd dashboard/frontend
-        npm run build
-
-    - name: Upload frontend coverage
-      uses: codecov/codecov-action@v3
-      with:
-        directory: ./dashboard/frontend/coverage
-        flags: frontend
-        name: codecov-frontend
-
-  integration-test:
+  # Installs the built package the way a user does and runs it.
+  package:
     runs-on: ubuntu-latest
-    
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v4
+    - uses: actions/setup-node@v4
       with:
-        python-version: '3.9'
+        node-version: 24
 
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
+    - uses: actions/setup-python@v5
       with:
-        node-version: '18'
+        python-version: '3.13'
 
-    - name: Install dependencies
+    - name: Build
       run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install -r dashboard/requirements.txt
-        pip install -e .
-        cd dashboard/frontend && npm ci
+        npm --prefix dashboard/frontend ci
+        npm --prefix dashboard/frontend run build
+        pip install build
+        python -m build
 
-    - name: Start backend server
+    - name: Install into a clean environment and run
       run: |
-        cd dashboard/backend
-        python server.py &
-        sleep 10  # Give server time to start
+        python -m venv /tmp/venv
+        /tmp/venv/bin/pip install dist/*.whl
+        mkdir /tmp/work && cp examples/unified_example.py /tmp/work && cd /tmp/work
+        /tmp/venv/bin/python unified_example.py
+        /tmp/venv/bin/autopromptix serve --load unified_example.py &
+        curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8001/health
+        curl --fail --silent --show-error http://127.0.0.1:8000/api/functions | grep classify_review
+        # The built page has to show the function in a real browser.
+        google-chrome --headless --virtual-time-budget=10000 --dump-dom http://127.0.0.1:8001/functions | grep classify_review
 
-    - name: Build frontend
-      run: |
-        cd dashboard/frontend
-        npm run build
-
-    - name: Test API endpoints
-      run: |
-        curl -f http://localhost:8001/health
-        curl -f http://localhost:8001/api/stats
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - run: docker compose -f docker/docker-compose.yml up --build --detach --wait --wait-timeout 120
+    - run: curl --fail --silent --show-error http://127.0.0.1:8000/api/stats
 
   security:
     runs-on: ubuntu-latest
-    
     steps:
     - uses: actions/checkout@v4
-
-    - name: Run security scan
-      uses: securecodewarrior/github-action-add-sarif@v1
+    - uses: actions/setup-python@v5
       with:
-        sarif-file: security-scan-results.sarif
-
-    - name: Check for known vulnerabilities
+        python-version: '3.13'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - name: Python dependencies
       run: |
-        python -m pip install --upgrade pip
-        pip install safety
-        safety check --json
+        pip install ".[ai]" pip-audit
+        pip-audit --skip-editable
+    - name: Frontend dependencies
+      run: npm --prefix dashboard/frontend audit --omit=dev

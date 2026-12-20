@@ -12,14 +12,13 @@ import {
   Toolbar,
   Typography,
 } from '@mui/material'
-import {
-  Menu as MenuIcon,
-  Dashboard as DashboardIcon,
-  Functions as FunctionsIcon,
-  Storage as StorageIcon,
-  RocketLaunch as RocketIcon,
-} from '@mui/icons-material'
-import { useNavigate, useLocation } from 'react-router-dom'
+import MenuIcon from '@mui/icons-material/Menu'
+import DashboardIcon from '@mui/icons-material/Dashboard'
+import FunctionsIcon from '@mui/icons-material/Functions'
+import StorageIcon from '@mui/icons-material/Storage'
+import OptimizeIcon from '@mui/icons-material/AutoFixHigh'
+import RocketIcon from '@mui/icons-material/RocketLaunch'
+import { Link, useLocation } from 'react-router-dom'
 
 const drawerWidth = 280
 
@@ -29,7 +28,6 @@ interface LayoutProps {
 
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [mobileOpen, setMobileOpen] = useState(false)
-  const navigate = useNavigate()
   const location = useLocation()
 
   const handleDrawerToggle = () => {
@@ -40,6 +38,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     { text: 'Dashboard', icon: <DashboardIcon />, path: '/' },
     { text: 'Functions', icon: <FunctionsIcon />, path: '/functions' },
     { text: 'Test Pools', icon: <StorageIcon />, path: '/test-pools' },
+    { text: 'Optimize', icon: <OptimizeIcon />, path: '/optimize' },
   ]
 
   const drawer = (
@@ -56,8 +55,13 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         {menuItems.map((item) => (
           <ListItem key={item.text} disablePadding>
             <ListItemButton
-              onClick={() => navigate(item.path)}
-              selected={location.pathname === item.path}
+              component={Link}
+              to={item.path}
+              onClick={() => setMobileOpen(false)}
+              selected={
+                location.pathname === item.path ||
+                (item.path !== '/' && location.pathname.startsWith(`${item.path}/`))
+              }
               sx={{
                 borderRadius: 2,
                 mb: 0.5,
@@ -150,6 +154,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         component="main"
         sx={{
           flexGrow: 1,
+          minWidth: 0,
           p: 3,
           width: { md: `calc(100% - ${drawerWidth}px)` },
           mt: 8,

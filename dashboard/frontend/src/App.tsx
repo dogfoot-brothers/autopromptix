@@ -3,6 +3,8 @@ import { Box } from '@mui/material'
 import Layout from './components/Layout'
 import Dashboard from './components/Dashboard'
 import Functions from './components/Functions'
+import FunctionDetail from './components/FunctionDetail'
+import Optimize from './components/Optimize'
 import TestPools from './components/TestPools'
 
 function App() {
@@ -12,6 +14,8 @@ function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/functions" element={<Functions />} />
+          <Route path="/functions/:id" element={<FunctionDetail />} />
+          <Route path="/optimize" element={<Optimize />} />
           <Route path="/test-pools" element={<TestPools />} />
         </Routes>
       </Layout>

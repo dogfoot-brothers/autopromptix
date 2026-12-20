@@ -1,0 +1,639 @@
+"""HTTP and Socket.IO servers.
+
+``create_app`` builds the one application behind both servers: the API server
+serves it as it is, the dashboard server adds the web interface.
+"""
+
+import json
+import logging
+import math
+import socket
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlsplit
+
+from flask import Blueprint, Flask, abort, jsonify, request, send_from_directory
+from flask_cors import CORS
+from flask_socketio import SocketIO, emit
+from werkzeug.exceptions import HTTPException
+from werkzeug.serving import WSGIRequestHandler, make_server
+
+from .. import config
+from ..core import (
+    get_provider,
+    get_test_registry,
+    prompt_improver,
+    storage,
+    test_data_manager,
+    test_runner,
+)
+from ..core.prompt_improver import IMPROVEMENT_TYPES
+from ..core.prompt_optimizer import PromptOptimizer, build_request
+from ..core.runtime import run_sync
+from ..core.test_data_pool import TestDataPool
+from ..version import __version__
+
+logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+api = Blueprint("api", __name__)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _plain(value: Any) -> Any:
+    """Make metadata and outputs safe for JSON."""
+    return json.loads(json.dumps(value, default=lambda v: getattr(v, "__name__", str(v))))
+
+
+def _body(required: bool = True) -> dict[str, Any]:
+    """The JSON body.
+
+    Only ``application/json`` is accepted. A foreign website cannot send that
+    without the browser asking this server first, which it refuses.
+    """
+    if not request.is_json:
+        abort(415, "Send the request with Content-Type: application/json")
+    data = request.get_json()
+    if not isinstance(data, dict) or (required and not data):
+        abort(400, "The request body must be a JSON object")
+    return data
+
+
+def _integer(name: str, default: int, maximum: int) -> int:
+    raw = request.args.get(name, default)
+    try:
+        value = int(raw)
+    except ValueError:
+        abort(400, f"{name} must be a whole number")
+    if not 1 <= value <= maximum:
+        abort(400, f"{name} must be between 1 and {maximum}")
+    return value
+
+
+# Functions ------------------------------------------------------------------
+
+
+def _describe_function(function_id: str) -> dict[str, Any]:
+    entry = get_test_registry().get(function_id)
+    module, _, name = function_id.rpartition(".")
+    metadata = entry["metadata"] if entry else {}
+    try:
+        pool = test_data_manager.load_pool(metadata.get("test_data_pool") or name)
+    except ValueError:
+        pool = None
+    return {
+        "id": function_id,
+        "name": name,
+        "module": module,
+        # False: known from recorded activity, but not loaded in this process.
+        "registered": entry is not None,
+        "metadata": _plain(metadata),
+        "stats": storage.get_function_stats(function_id),
+        "has_test_pool": pool is not None,
+        "test_pool_info": {"total_cases": pool.total_cases, "description": pool.description}
+        if pool
+        else None,
+    }
+
+
+def _known_functions() -> list[str]:
+    return sorted({*get_test_registry(), *storage.get_all_functions()})
+
+
+def _require_function(function_id: str, registered: bool = False):
+    if registered and function_id not in get_test_registry():
+        abort(
+            404,
+            f"{function_id} is not loaded in this server. Start it with: "
+            "autopromptix serve --load your_module.py",
+        )
+    if function_id not in _known_functions():
+        abort(404, f"Function not found: {function_id}")
+
+
+@api.get("/functions")
+def list_functions():
+    functions = [_describe_function(function_id) for function_id in _known_functions()]
+    return jsonify({"functions": functions, "total": len(functions)})
+
+
+@api.get("/functions/<function_id>")
+def get_function(function_id):
+    _require_function(function_id)
+    registered = function_id in get_test_registry()
+    return jsonify(
+        {
+            **_describe_function(function_id),
+            "current_prompt": test_runner.current_prompt(function_id) if registered else None,
+            "performance": test_runner.get_function_performance(function_id),
+            "runs": storage.get_runs(function_id),
+            "improvements": storage.get_prompt_improvements(function_id),
+        }
+    )
+
+
+@api.post("/functions/<function_id>/test")
+def test_function(function_id):
+    _require_function(function_id, registered=True)
+    data = _body(required=False)
+    allowed = {"max_iterations": int, "target_score": (int, float), "auto_improve": bool,
+               "test_cases": list}  # fmt: skip
+    for name, value in data.items():
+        if name not in allowed:
+            abort(400, f"Unknown setting: {name}")
+        if not isinstance(value, allowed[name]) or (
+            isinstance(value, bool) and allowed[name] is not bool
+        ):
+            abort(400, f"{name} has the wrong type")
+    return jsonify(_plain(test_runner.run(function_id, **data).to_dict()))
+
+
+@api.post("/improve/<function_id>")
+def improve_function(function_id):
+    """Propose a better prompt without running the function."""
+    _require_function(function_id, registered=True)
+    data = _body(required=False)
+    prompt = data.get("prompt") or test_runner.current_prompt(function_id)
+    if not isinstance(prompt, str):
+        abort(400, "No prompt was found in the function. Send one as 'prompt'.")
+    kind = data.get("improvement_type", "auto")
+    if kind not in IMPROVEMENT_TYPES:
+        abort(400, f"improvement_type must be one of {', '.join(IMPROVEMENT_TYPES)}")
+
+    # Learn from the newest run, as far as it tested this same prompt.
+    results = []
+    runs = storage.get_runs(function_id, limit=1)
+    if runs:
+        run = storage.get_run(runs[0]["run_id"])
+        if run["initial_prompt"] == prompt:
+            results = [r for r in run["results"] if r["prompt_version"] == "v0"]
+    improvement = prompt_improver.improve_prompt(
+        function_id,
+        prompt,
+        results,
+        kind,
+        provider_type=get_test_registry()[function_id]["metadata"].get("client"),
+    )
+    analysis = prompt_improver.analyze_prompt(prompt)
+    return jsonify(
+        {
+            "original_prompt": prompt,
+            "improved_prompt": improvement.improved_prompt,
+            "changed": improvement.changed,
+            "reason": improvement.improvement_reason,
+            "confidence": improvement.confidence_score,
+            "method": improvement.method,
+            "analysis": vars(analysis),
+        }
+    )
+
+
+# Results --------------------------------------------------------------------
+
+
+@api.get("/results")
+def list_results():
+    function_id = request.args.get("function_id")
+    page, limit = _integer("page", 1, 10**6), _integer("limit", 20, 200)
+    total = storage.count_test_results(function_id)
+    return jsonify(
+        {
+            "results": storage.get_test_results(function_id, limit, (page - 1) * limit),
+            "pagination": {
+                "page": page,
+                "limit": limit,
+                "total": total,
+                "pages": math.ceil(total / limit),
+            },
+        }
+    )
+
+
+@api.get("/runs/<run_id>")
+def get_run(run_id):
+    run = storage.get_run(run_id)
+    if run is None:
+        abort(404, "Test run not found")
+    return jsonify(run)
+
+
+@api.get("/analytics/summary")
+def analytics_summary():
+    functions = []
+    for function_id in _known_functions():
+        functions.append({"id": function_id, **test_runner.get_function_performance(function_id)})
+    return jsonify(
+        {**storage.get_summary(), "functions": functions, "recent_runs": storage.get_runs(limit=20)}
+    )
+
+
+@api.get("/stats")
+def get_stats():
+    pools = test_data_manager.list_pools()
+    provider = get_provider()
+    return jsonify(
+        {
+            "total_functions": len(_known_functions()),
+            "total_test_pools": len(pools),
+            "total_test_cases": sum(test_data_manager.load_pool(p).total_cases for p in pools),
+            **storage.get_summary(),
+            "provider": provider.name,
+            "is_mock": provider.is_mock,
+            "system_status": "running",
+        }
+    )
+
+
+# Test data pools ------------------------------------------------------------
+
+
+def _require_pool(name: str) -> TestDataPool:
+    pool = test_data_manager.load_pool(name)
+    if pool is None:
+        abort(404, "Test data pool not found")
+    return pool
+
+
+def _describe_pool(pool: TestDataPool) -> dict[str, Any]:
+    return {
+        "name": pool.name,
+        "description": pool.description,
+        "category": pool.category,
+        "stats": test_data_manager.get_statistics(pool.name),
+    }
+
+
+def _add_case(pool: TestDataPool, data: Any):
+    if not isinstance(data, dict) or "input" not in data:
+        raise ValueError("Every test case must be an object with an 'input'")
+    weight = data.get("weight", 1.0)
+    if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+        raise ValueError("weight must be a number")
+    return pool.add_test_case(
+        data["input"],
+        # An empty field in the web form means that nothing is expected.
+        None if data.get("expected_output") == "" else data.get("expected_output"),
+        data.get("description") or "",
+        weight,
+        data.get("tags") or [],
+        data.get("id"),
+        data.get("type", "test_cases"),
+    )
+
+
+@api.get("/test-pools")
+def list_pools():
+    pools = [_describe_pool(_require_pool(name)) for name in test_data_manager.list_pools()]
+    return jsonify({"pools": pools, "total": len(pools)})
+
+
+@api.get("/test-pools/<name>")
+def get_pool(name):
+    pool = _require_pool(name)
+    return jsonify(
+        {
+            **_describe_pool(pool),
+            "test_cases": [
+                {**vars(case), "type": group}
+                for group in ("test_cases", "edge_cases", "negative_cases")
+                for case in getattr(pool, group)
+            ],
+        }
+    )
+
+
+@api.post("/test-pools")
+def create_pool():
+    data = _body()
+    name = data.get("name")
+    if not name:
+        abort(400, "Pool name is required")
+    if test_data_manager.load_pool(name):
+        abort(409, "Test data pool already exists")
+    cases = data.get("test_cases") or []
+    if not isinstance(cases, list):
+        abort(400, "test_cases must be a list")
+    pool = TestDataPool(name, data.get("description") or "", data.get("category") or "general")
+    for case in cases:
+        _add_case(pool, case)
+    test_data_manager.create_pool(pool)
+    return jsonify({"message": "Test data pool created", "pool": _describe_pool(pool)}), 201
+
+
+@api.post("/test-pools/<name>/cases")
+def add_pool_case(name):
+    pool = _require_pool(name)
+    case = _add_case(pool, _body())
+    test_data_manager.create_pool(pool)
+    return jsonify(vars(case)), 201
+
+
+@api.delete("/test-pools/<name>")
+def delete_pool(name):
+    if not test_data_manager.delete_pool(name):
+        abort(404, "Test data pool not found")
+    return jsonify({"message": "Test data pool deleted", "pool_name": name})
+
+
+# Prompt optimization --------------------------------------------------------
+
+EXAMPLES = [
+    {
+        "title": "Customer apology email",
+        "description": "Turn a vague request into a specific prompt",
+        "data": {
+            "user_input": "Write an apology email to customer",
+            "expected_output": "Professional apology email with reason, solution, and prevention "
+            "measures",
+            "product_name": "CustomerService",
+            "exclude_keywords": ["never", "impossible", "cannot"],
+            "custom_mutators": [
+                "Use empathetic and professional tone",
+                "Include specific timeline and action items",
+            ],
+        },
+    },
+    {
+        "title": "Project plan",
+        "description": "Turn a simple request into a detailed, actionable prompt",
+        "data": {
+            "user_input": "Create project plan",
+            "expected_output": "Comprehensive project plan with objectives, timeline, resources, "
+            "and milestones",
+            "product_name": "ProjectManager",
+            "exclude_keywords": ["maybe", "perhaps", "might"],
+            "custom_mutators": [
+                "Include specific deliverables and deadlines",
+                "Add risk assessment and mitigation strategies",
+            ],
+        },
+    },
+    {
+        "title": "Technical documentation",
+        "description": "Turn a basic request into structured technical documentation",
+        "data": {
+            "user_input": "Write API documentation",
+            "expected_output": "Developer-friendly API docs with authentication, endpoints, and "
+            "examples",
+            "product_name": "API",
+            "exclude_keywords": ["complex", "difficult"],
+            "custom_mutators": [
+                "Include step-by-step examples",
+                "Add error handling and best practices",
+            ],
+        },
+    },
+]
+
+_OPTIMIZATION_FIELDS = (
+    "user_input", "expected_output", "product_name", "exclude_keywords", "custom_mutators",
+    "evaluation_weights",
+)  # fmt: skip
+
+
+def _optimization_request(data: Any):
+    if not isinstance(data, dict):
+        raise ValueError("The request must be a JSON object")
+    # Other fields, such as the title of an example, are ignored.
+    return build_request(**{"user_input": "", **{f: data.get(f) for f in _OPTIMIZATION_FIELDS}})
+
+
+@api.post("/prompt-optimization/optimize")
+def optimize():
+    optimization = _optimization_request(_body())
+    try:
+        return jsonify(run_sync(PromptOptimizer().optimize(optimization)))
+    except RuntimeError as error:
+        # The LLM calls failed. The message says why, for example a wrong key.
+        abort(502, str(error))
+
+
+@api.get("/prompt-optimization/examples")
+def optimization_examples():
+    return jsonify({"examples": EXAMPLES})
+
+
+@api.get("/prompt-optimization/status")
+def optimization_status():
+    provider = get_provider()
+    return jsonify(
+        {
+            "status": "active",
+            "version": __version__,
+            "provider": provider.name,
+            "is_mock": provider.is_mock,
+            "model": getattr(provider, "model", None),
+        }
+    )
+
+
+# Application ----------------------------------------------------------------
+
+
+def _same_host(origin: Optional[str], environ: dict[str, Any]) -> bool:
+    return bool(origin) and urlsplit(origin).netloc == environ.get("HTTP_HOST")
+
+
+def _register_socket_handlers(socketio: SocketIO):
+    sessions: dict[str, threading.Event] = {}
+    lock = threading.Lock()
+
+    def cancel(sid: str) -> bool:
+        with lock:
+            stop_event = sessions.pop(sid, None)
+        if stop_event:
+            stop_event.set()
+        return stop_event is not None
+
+    @socketio.on("connect")
+    def on_connect():
+        emit("connected", {"message": "Connected to AutoPromptix"})
+
+    @socketio.on("disconnect")
+    def on_disconnect(*_):
+        cancel(request.sid)
+
+    @socketio.on("stop_optimization")
+    def on_stop(*_):
+        cancel(request.sid)
+
+    @socketio.on("start_optimization")
+    def on_start(data=None):
+        sid = request.sid
+
+        def send(name: str, payload: dict[str, Any]):
+            socketio.emit(name, {**payload, "timestamp": _now()}, to=sid)
+
+        try:
+            optimization = _optimization_request(data)
+        except ValueError as error:
+            send("optimization_error", {"error": str(error)})
+            return
+
+        cancel(sid)  # One optimization per client.
+        stop_event = threading.Event()
+        with lock:
+            sessions[sid] = stop_event
+
+        async def forward():
+            async for update in PromptOptimizer().stream(optimization, stop_event):
+                if update["type"] == "stopped":
+                    send("optimization_stopped", update["data"])
+                    return
+                send("optimization_update", update)
+            send("optimization_complete", {"message": "Optimization completed"})
+
+        def work():
+            try:
+                run_sync(forward())
+            except Exception as error:
+                logger.exception("Optimization failed")
+                send("optimization_error", {"error": str(error)})
+            finally:
+                with lock:
+                    if sessions.get(sid) is stop_event:
+                        del sessions[sid]
+
+        socketio.start_background_task(work)
+
+
+def create_app(serve_dashboard: bool = False) -> Flask:
+    """Build the application. The Socket.IO server is in ``app.extensions['socketio']``."""
+    app = Flask(__name__, static_folder=None)
+    app.json.ensure_ascii = False
+    CORS(app, origins=config.cors_origins())
+    app.register_blueprint(api, url_prefix="/api")
+
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "healthy", "timestamp": _now()})
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        return jsonify({"error": error.description}), error.code
+
+    @app.errorhandler(ValueError)
+    def invalid_value(error):
+        return jsonify({"error": str(error)}), 400
+
+    @app.errorhandler(Exception)
+    def unexpected_error(error):
+        logger.exception("Request failed")
+        return jsonify({"error": "Internal server error. See the server log."}), 500
+
+    if serve_dashboard:
+
+        @app.get("/", defaults={"path": ""})
+        @app.get("/<path:path>")
+        def dashboard(path):
+            if path.startswith("api/"):
+                abort(404, "No such endpoint")
+            if not (STATIC_DIR / "index.html").is_file():
+                return (
+                    "<h1>The dashboard is not built</h1><p>Run <code>npm ci</code> and "
+                    "<code>npm run build</code> in <code>dashboard/frontend</code>, then reload. "
+                    'The API already works: <a href="/api/stats">/api/stats</a></p>',
+                    503,
+                )
+            # Client-side routes such as /functions all load the same page.
+            name = path if path and (STATIC_DIR / path).is_file() else "index.html"
+            return send_from_directory(STATIC_DIR, name)
+
+    else:
+
+        @app.get("/")
+        def index():
+            rules = sorted(
+                f"{method} {rule.rule}"
+                for rule in app.url_map.iter_rules()
+                for method in rule.methods - {"HEAD", "OPTIONS"}
+            )
+            return jsonify(
+                {"message": "AutoPromptix API", "version": __version__, "endpoints": rules}
+            )
+
+    origins = config.cors_origins()
+    socketio = SocketIO(
+        app,
+        async_mode="threading",
+        cors_allowed_origins=lambda origin, environ: (
+            "*" in origins or origin in origins or _same_host(origin, environ)
+        ),
+    )
+    _register_socket_handlers(socketio)
+    return app
+
+
+class _RequestHandler(WSGIRequestHandler):
+    """Keeps the access log out of the console. Errors are logged separately."""
+
+    def log(self, type, message, *args):
+        logger.debug(message, *args)
+
+
+class Server:
+    """Serves an application from a background thread."""
+
+    serve_dashboard = False
+
+    def __init__(self, host: Optional[str] = None, port: Optional[int] = None):
+        self.host = host or config.host()
+        self.port = port if port is not None else self.default_port()
+        self.app = create_app(self.serve_dashboard)
+        self._server = None
+        self._thread: Optional[threading.Thread] = None
+
+    @staticmethod
+    def default_port() -> int:
+        return config.api_port()
+
+    def start(self):
+        """Start serving. Raises OSError when the port is taken."""
+        if self._server:
+            return
+        self._check_port()
+        self._server = make_server(
+            self.host, self.port, self.app, threaded=True, request_handler=_RequestHandler
+        )
+        self.port = self._server.server_port
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def _check_port(self):
+        """Windows lets two servers share a port, so look for a running one first."""
+        if not self.port:
+            return
+        address = "127.0.0.1" if self.host == "0.0.0.0" else self.host
+        try:
+            socket.create_connection((address, self.port), timeout=1).close()
+        except OSError:
+            return
+        raise OSError(f"Port {self.port} is already in use. Choose another one.")
+
+    def stop(self):
+        if not self._server:
+            return
+        self._server.shutdown()
+        self._thread.join(timeout=5)
+        self._server.server_close()
+        self._server = self._thread = None
+
+
+class APIServer(Server):
+    """The API on port 8000."""
+
+
+class DashboardServer(Server):
+    """The web interface, together with the API it uses, on port 8001."""
+
+    serve_dashboard = True
+
+    @staticmethod
+    def default_port() -> int:
+        return config.dashboard_port()

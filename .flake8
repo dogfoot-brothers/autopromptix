@@ -1,27 +1,8 @@
 [flake8]
-max-line-length = 88
-max-complexity = 10
-exclude = 
-    .git,
-    __pycache__,
-    dashboard/frontend,
-    *.egg-info,
-    .venv,
-    venv,
-    .tox,
-    build,
-    dist
-
-ignore = 
-    W291,
-    W292,
-    W293,
-    F401,
-    F841,
-    E128,
-    E302,
-    E305,
-    E501,
-    E731
-
-select = E9,F63,F7,F82
+max-line-length = 100
+# E203, E704 and W503 disagree with the black code style.
+extend-ignore = E203, E704, W503
+exclude = .git, __pycache__, node_modules, build, dist, *.egg-info, .venv, venv
+per-file-ignores =
+    # The package offers everything in autopromptix.core.
+    autopromptix/__init__.py: F401, F403

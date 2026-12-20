@@ -8,15 +8,13 @@ import {
   CircularProgress,
   Alert,
   Chip,
-  IconButton,
-  Tooltip,
+  CardActionArea,
 } from '@mui/material'
-import {
-  Functions as FunctionsIcon,
-  Storage as StorageIcon,
-  Info as InfoIcon,
-} from '@mui/icons-material'
-import { getFunctions, FunctionInfo } from '../services/api'
+import FunctionsIcon from '@mui/icons-material/Functions'
+import StorageIcon from '@mui/icons-material/Storage'
+import { Link } from 'react-router-dom'
+import { errorMessage, getFunctions, FunctionInfo } from '../services/api'
+import { formatScore } from '../format'
 
 const Functions: React.FC = () => {
   const [functions, setFunctions] = useState<FunctionInfo[]>([])
@@ -28,11 +26,10 @@ const Functions: React.FC = () => {
       try {
         setLoading(true)
         const data = await getFunctions()
-        setFunctions(data.functions)
+        setFunctions(data)
         setError(null)
       } catch (err) {
-        setError('Failed to load functions')
-        console.error('Error fetching functions:', err)
+        setError(errorMessage(err))
       } finally {
         setLoading(false)
       }
@@ -78,7 +75,8 @@ const Functions: React.FC = () => {
               No Functions Registered
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              Register functions using the @autopromptix.test decorator to see them here
+              Decorate functions with @autopromptix.test and start the server with{' '}
+              <code>autopromptix serve --load your_module.py</code>
             </Typography>
           </CardContent>
         </Card>
@@ -96,63 +94,74 @@ const Functions: React.FC = () => {
                   },
                 }}
               >
-                <CardContent sx={{ p: 3 }}>
-                  <Box display="flex" alignItems="flex-start" justifyContent="space-between" mb={2}>
-                    <Box flex={1}>
-                      <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
-                        {func.name}
-                      </Typography>
-                      <Typography variant="body2" color="primary.main" sx={{ fontWeight: 500 }}>
-                        {func.module}
-                      </Typography>
-                    </Box>
-                    <Tooltip title="Function Information">
-                      <IconButton size="small">
-                        <InfoIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
-
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ mb: 3, minHeight: 40, lineHeight: 1.4 }}
-                  >
-                    {func.metadata.description || 'No description available'}
-                  </Typography>
-
-                  <Box display="flex" gap={1} mb={2} flexWrap="wrap">
-                    <Chip
-                      icon={<StorageIcon />}
-                      label={func.has_test_pool ? 'Has Test Pool' : 'No Test Pool'}
-                      size="small"
-                      color={func.has_test_pool ? 'success' : 'default'}
-                      variant={func.has_test_pool ? 'filled' : 'outlined'}
-                    />
-                  </Box>
-
-                  {func.has_test_pool && func.test_pool_info && (
-                    <Box
-                      sx={{
-                        mt: 2,
-                        p: 2,
-                        backgroundColor: 'success.50',
-                        borderRadius: 1,
-                        border: '1px solid',
-                        borderColor: 'success.200',
-                      }}
-                    >
-                      <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-                        Test Pool: {func.test_pool_info.total_cases} cases
-                      </Typography>
-                      {func.test_pool_info.description && (
-                        <Typography variant="body2" color="text.secondary">
-                          {func.test_pool_info.description}
+                <CardActionArea
+                  component={Link}
+                  to={`/functions/${encodeURIComponent(func.id)}`}
+                  sx={{ height: '100%' }}
+                >
+                  <CardContent sx={{ p: 3 }}>
+                    <Box display="flex" alignItems="flex-start" justifyContent="space-between" mb={2}>
+                      <Box flex={1}>
+                        <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
+                          {func.name}
                         </Typography>
-                      )}
+                        <Typography variant="body2" color="primary.main" sx={{ fontWeight: 500 }}>
+                          {func.module}
+                        </Typography>
+                      </Box>
                     </Box>
-                  )}
-                </CardContent>
+
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ mb: 3, minHeight: 40, lineHeight: 1.4 }}
+                    >
+                      {func.metadata.description || 'No description available'}
+                    </Typography>
+
+                    <Box display="flex" gap={1} mb={2} flexWrap="wrap">
+                      {func.stats.latest_run && (
+                        <Chip
+                          label={`Latest score ${formatScore(func.stats.latest_run.initial_score)}`}
+                          size="small"
+                          variant="outlined"
+                        />
+                      )}
+                      {!func.registered && (
+                        <Chip label="Not loaded" size="small" variant="outlined" />
+                      )}
+                      <Chip
+                        icon={<StorageIcon />}
+                        label={func.has_test_pool ? 'Has Test Pool' : 'No Test Pool'}
+                        size="small"
+                        color={func.has_test_pool ? 'success' : 'default'}
+                        variant={func.has_test_pool ? 'filled' : 'outlined'}
+                      />
+                    </Box>
+
+                    {func.has_test_pool && func.test_pool_info && (
+                      <Box
+                        sx={{
+                          mt: 2,
+                          p: 2,
+                          backgroundColor: 'success.50',
+                          borderRadius: 1,
+                          border: '1px solid',
+                          borderColor: 'success.200',
+                        }}
+                      >
+                        <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
+                          Test Pool: {func.test_pool_info.total_cases} cases
+                        </Typography>
+                        {func.test_pool_info.description && (
+                          <Typography variant="body2" color="text.secondary">
+                            {func.test_pool_info.description}
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
+                  </CardContent>
+                </CardActionArea>
               </Card>
             </Grid>
           ))}

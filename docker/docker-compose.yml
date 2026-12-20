@@ -1,19 +1,21 @@
-version: '3.8'
-
 services:
-  # AutoPromptix Server (Optimized)
   autopromptix:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    # There is no login, so only this computer may connect. See docs/DEPLOYMENT.md.
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8001"
+    env_file:
+      - path: ../.env
+        required: false
     environment:
-      - HOST=0.0.0.0
-      - PORT=8001
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      AUTOPROMPTIX_HOST: 0.0.0.0
+      AUTOPROMPTIX_API_PORT: 8000
+      AUTOPROMPTIX_DASHBOARD_PORT: 8001
     volumes:
-      - autopromptix_data:/app/autopromptix_data
+      - autopromptix_data:/data
     restart: unless-stopped
 
 volumes:

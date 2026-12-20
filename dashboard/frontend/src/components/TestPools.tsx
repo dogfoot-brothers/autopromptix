@@ -19,14 +19,31 @@ import {
   AccordionSummary,
   AccordionDetails,
 } from '@mui/material'
+import StorageIcon from '@mui/icons-material/Storage'
+import AddIcon from '@mui/icons-material/Add'
+import DeleteIcon from '@mui/icons-material/Delete'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import AssignmentIcon from '@mui/icons-material/Assignment'
 import {
-  Storage as StorageIcon,
-  Add as AddIcon,
-  Delete as DeleteIcon,
-  ExpandMore as ExpandMoreIcon,
-  Assignment as AssignmentIcon,
-} from '@mui/icons-material'
-import { getTestPools, getPoolDetails, createPool, deletePool, TestPool, PoolDetails, TestCase } from '../services/api'
+  addPoolCase,
+  createPool,
+  deletePool,
+  errorMessage,
+  getPoolDetails,
+  getTestPools,
+  NewTestCase,
+  PoolDetails,
+  TestPool,
+} from '../services/api'
+import { formatValue } from '../format'
+
+const EMPTY_POOL = {
+  name: '',
+  description: '',
+  category: 'general',
+  test_cases: [] as NewTestCase[],
+}
+const EMPTY_CASE: NewTestCase = { input: '', expected_output: '', description: '' }
 
 const TestPools: React.FC = () => {
   const [pools, setPools] = useState<TestPool[]>([])
@@ -37,12 +54,10 @@ const TestPools: React.FC = () => {
   const [detailsLoading, setDetailsLoading] = useState(false)
 
   // Form state for creating new pool
-  const [newPool, setNewPool] = useState({
-    name: '',
-    description: '',
-    category: 'general',
-    test_cases: [] as Omit<TestCase, 'id'>[],
-  })
+  const [newPool, setNewPool] = useState(EMPTY_POOL)
+  const [newCase, setNewCase] = useState(EMPTY_CASE)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const [detailsError, setDetailsError] = useState<string | null>(null)
 
   useEffect(() => {
     fetchPools()
@@ -52,29 +67,37 @@ const TestPools: React.FC = () => {
     try {
       setLoading(true)
       const data = await getTestPools()
-      setPools(data.pools)
+      setPools(data)
       setError(null)
     } catch (err) {
-      setError('Failed to load test pools')
-      console.error('Error fetching pools:', err)
+      setError(errorMessage(err))
     } finally {
       setLoading(false)
     }
   }
 
   const handleCreatePool = async () => {
+    setCreateError(null)
     try {
       await createPool(newPool)
       setCreateDialogOpen(false)
-      setNewPool({
-        name: '',
-        description: '',
-        category: 'general',
-        test_cases: [],
-      })
+      setNewPool(EMPTY_POOL)
       fetchPools()
     } catch (err) {
-      console.error('Error creating pool:', err)
+      setCreateError(errorMessage(err))
+    }
+  }
+
+  const handleAddCase = async () => {
+    if (!selectedPool) return
+    setDetailsError(null)
+    try {
+      await addPoolCase(selectedPool.name, newCase)
+      setNewCase(EMPTY_CASE)
+      setSelectedPool(await getPoolDetails(selectedPool.name))
+      fetchPools()
+    } catch (err) {
+      setDetailsError(errorMessage(err))
     }
   }
 
@@ -84,18 +107,20 @@ const TestPools: React.FC = () => {
         await deletePool(poolName)
         fetchPools()
       } catch (err) {
-        console.error('Error deleting pool:', err)
+        setError(errorMessage(err))
       }
     }
   }
 
   const handleViewDetails = async (poolName: string) => {
+    setDetailsError(null)
+    setNewCase(EMPTY_CASE)
     try {
       setDetailsLoading(true)
       const details = await getPoolDetails(poolName)
       setSelectedPool(details)
     } catch (err) {
-      console.error('Error fetching pool details:', err)
+      setError(errorMessage(err))
     } finally {
       setDetailsLoading(false)
     }
@@ -106,12 +131,12 @@ const TestPools: React.FC = () => {
       ...newPool,
       test_cases: [
         ...newPool.test_cases,
-        { input: '', expected_output: '', description: '' },
+        EMPTY_CASE,
       ],
     })
   }
 
-  const updateTestCase = (index: number, field: keyof Omit<TestCase, 'id'>, value: string) => {
+  const updateTestCase = (index: number, field: keyof NewTestCase, value: string) => {
     const updatedCases = [...newPool.test_cases]
     updatedCases[index] = { ...updatedCases[index], [field]: value }
     setNewPool({ ...newPool, test_cases: updatedCases })
@@ -124,19 +149,11 @@ const TestPools: React.FC = () => {
     })
   }
 
-  if (loading) {
+  if (loading && pools.length === 0) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
         <CircularProgress size={60} />
       </Box>
-    )
-  }
-
-  if (error) {
-    return (
-      <Alert severity="error" sx={{ mb: 2 }}>
-        {error}
-      </Alert>
     )
   }
 
@@ -163,7 +180,13 @@ const TestPools: React.FC = () => {
         Manage test data pools for validating your AI functions
       </Typography>
 
-      {pools.length === 0 ? (
+      {error && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          {error}
+        </Alert>
+      )}
+
+      {pools.length === 0 && error ? null : pools.length === 0 ? (
         <Card>
           <CardContent sx={{ textAlign: 'center', py: 6 }}>
             <StorageIcon sx={{ fontSize: 80, color: 'text.disabled', mb: 2 }} />
@@ -211,6 +234,7 @@ const TestPools: React.FC = () => {
                     </Box>
                     <IconButton
                       size="small"
+                      aria-label={`Delete ${pool.name}`}
                       onClick={() => handleDeletePool(pool.name)}
                       color="error"
                     >
@@ -273,6 +297,7 @@ const TestPools: React.FC = () => {
               autoFocus
               margin="dense"
               label="Pool Name"
+              helperText="Used by the function with the same name, or by test_data_pool"
               fullWidth
               variant="outlined"
               value={newPool.name}
@@ -308,12 +333,13 @@ const TestPools: React.FC = () => {
             </Box>
 
             {newPool.test_cases.map((testCase, index) => (
-              <Accordion key={index} sx={{ mb: 1 }}>
+              <Accordion key={index} defaultExpanded sx={{ mb: 1 }}>
                 <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                   <Box display="flex" alignItems="center" justifyContent="space-between" width="100%">
-                    <Typography>Test Case {index + 1}</Typography>
+                    <Typography>{testCase.input || `Test Case ${index + 1}`}</Typography>
                     <IconButton
                       size="small"
+                      aria-label={`Remove test case ${index + 1}`}
                       onClick={(e) => {
                         e.stopPropagation()
                         removeTestCase(index)
@@ -349,11 +375,12 @@ const TestPools: React.FC = () => {
                 </AccordionDetails>
               </Accordion>
             ))}
+            {createError && <Alert severity="error">{createError}</Alert>}
           </Box>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleCreatePool} variant="contained">
+          <Button onClick={handleCreatePool} variant="contained" disabled={!newPool.name.trim()}>
             Create Pool
           </Button>
         </DialogActions>
@@ -386,19 +413,51 @@ const TestPools: React.FC = () => {
                       <Box>
                         <Typography variant="subtitle2" gutterBottom>Input:</Typography>
                         <Typography variant="body2" sx={{ bgcolor: 'grey.100', p: 1, borderRadius: 1 }}>
-                          {testCase.input}
+                          {formatValue(testCase.input)}
                         </Typography>
                       </Box>
                       <Box>
                         <Typography variant="subtitle2" gutterBottom>Expected Output:</Typography>
                         <Typography variant="body2" sx={{ bgcolor: 'grey.100', p: 1, borderRadius: 1 }}>
-                          {testCase.expected_output}
+                          {formatValue(testCase.expected_output)}
                         </Typography>
                       </Box>
                     </Box>
                   </AccordionDetails>
                 </Accordion>
               ))}
+
+              <Typography variant="h6" sx={{ mt: 3, mb: 2 }}>
+                Add a test case
+              </Typography>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {(
+                  [
+                    ['input', 'Input'],
+                    ['expected_output', 'Expected Output'],
+                    ['description', 'Description'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <TextField
+                    key={field}
+                    label={label}
+                    multiline
+                    value={newCase[field]}
+                    onChange={(e) => setNewCase({ ...newCase, [field]: e.target.value })}
+                  />
+                ))}
+                {detailsError && <Alert severity="error">{detailsError}</Alert>}
+                <Box>
+                  <Button
+                    variant="outlined"
+                    startIcon={<AddIcon />}
+                    onClick={handleAddCase}
+                    disabled={!newCase.input.trim()}
+                  >
+                    Add
+                  </Button>
+                </Box>
+              </Box>
             </Box>
           )}
         </DialogContent>

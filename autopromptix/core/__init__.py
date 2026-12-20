@@ -1,0 +1,112 @@
+"""Core of AutoPromptix: decorators, test runs, scoring and prompt improvement."""
+
+from .decorators import (
+    auto_test,
+    autopromptix,
+    clear_test_registry,
+    client,
+    desiredoutput,
+    get_function_metadata,
+    get_test_registry,
+    prompt_template,
+    self_test_k,
+    self_test_system_prompt,
+    self_test_temperature,
+    selftest,
+    test,
+    test_config,
+    test_context,
+)
+from .llm_integration import (
+    AnthropicProvider,
+    LLMProvider,
+    MockProvider,
+    OpenAIProvider,
+    ask_llm,
+    get_provider,
+    reset_provider,
+    set_provider,
+)
+from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
+from .prompt_optimizer import PromptOptimizer, optimize_prompt_simple, optimize_prompt_streaming
+from .runtime import use_param, use_prompt
+from .scorer import (
+    composite_score,
+    cosine_similarity,
+    evaluate_prompt_quality,
+    final_score_with_forbidden_check,
+    keyword_coverage,
+    rouge_l_score,
+    similarity_score,
+    structure_score,
+)
+from .storage import StorageManager
+from .test_data_pool import TestCase, TestDataPool, TestDataPoolManager
+from .test_runner import TestResult, TestRunner, TestRunReport
+
+# Shared instances. They touch the disk on first use, not on import.
+storage = StorageManager()
+prompt_improver = PromptImprover(storage)
+test_data_manager = TestDataPoolManager()
+test_runner = TestRunner(storage, prompt_improver, test_data_manager)
+
+__all__ = [
+    # Decorators
+    "autopromptix",
+    "test",
+    "test_config",
+    "prompt_template",
+    "auto_test",
+    "test_context",
+    "use_prompt",
+    "use_param",
+    # Older decorator names
+    "selftest",
+    "desiredoutput",
+    "self_test_system_prompt",
+    "self_test_temperature",
+    "self_test_k",
+    "client",
+    # Registry
+    "get_test_registry",
+    "get_function_metadata",
+    "clear_test_registry",
+    # Shared instances
+    "storage",
+    "prompt_improver",
+    "test_runner",
+    "test_data_manager",
+    # Classes
+    "StorageManager",
+    "PromptImprover",
+    "PromptImprovement",
+    "PromptAnalysis",
+    "TestRunner",
+    "TestRunReport",
+    "TestResult",
+    "TestDataPoolManager",
+    "TestDataPool",
+    "TestCase",
+    # Optimization
+    "PromptOptimizer",
+    "optimize_prompt_simple",
+    "optimize_prompt_streaming",
+    # Scoring
+    "similarity_score",
+    "cosine_similarity",
+    "rouge_l_score",
+    "keyword_coverage",
+    "structure_score",
+    "composite_score",
+    "final_score_with_forbidden_check",
+    "evaluate_prompt_quality",
+    # LLM providers
+    "LLMProvider",
+    "OpenAIProvider",
+    "AnthropicProvider",
+    "MockProvider",
+    "get_provider",
+    "set_provider",
+    "reset_provider",
+    "ask_llm",
+]

@@ -26,12 +26,12 @@ AutoPromptix is a comprehensive testing and improvement framework specifically d
 ### For Developers
 ```python
 @autopromptix.test(
-    test_cases=["Hello", "Hi there", "Good morning"],
-    expected_sentiment="positive"
+    test_cases=[("I love it", "positive"), ("It broke", "negative")],
+    target_score=0.9,
 )
 def analyze_sentiment(text):
-    # Your AI function implementation
-    pass
+    prompt = use_prompt("Classify the sentiment as positive or negative.")
+    return call_your_model(prompt, text)
 ```
 
 ### For QA Teams
