@@ -32,10 +32,27 @@ def dashboard_port() -> int:
     return int(os.getenv("AUTOPROMPTIX_DASHBOARD_PORT") or 8001)
 
 
+def _names(variable: str) -> list[str]:
+    return [name.strip() for name in (os.getenv(variable) or "").split(",") if name.strip()]
+
+
+def plugins() -> list[str]:
+    """Plugins to load besides the installed ones, as ``module:function``."""
+    return _names("AUTOPROMPTIX_PLUGINS")
+
+
+def cache_url() -> str:
+    """Where LLM replies are cached: ``memory``, ``redis://...`` or nowhere."""
+    return os.getenv("AUTOPROMPTIX_CACHE") or ""
+
+
+def cache_seconds() -> int:
+    return int(os.getenv("AUTOPROMPTIX_CACHE_SECONDS") or 24 * 60 * 60)
+
+
 def allowed_hosts() -> list[str]:
     """Names, besides localhost and IP addresses, under which the server may be reached."""
-    raw = os.getenv("AUTOPROMPTIX_ALLOWED_HOSTS") or ""
-    return [name.strip().lower() for name in raw.split(",") if name.strip()]
+    return [name.lower() for name in _names("AUTOPROMPTIX_ALLOWED_HOSTS")]
 
 
 def cors_origins() -> list[str]:

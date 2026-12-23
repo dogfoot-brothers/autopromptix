@@ -151,7 +151,7 @@ def test_function(function_id):
     _require_function(function_id, registered=True)
     data = _body(required=False)
     allowed = {"max_iterations": int, "target_score": (int, float), "auto_improve": bool,
-               "test_cases": list}  # fmt: skip
+               "test_cases": list, "concurrency": int}  # fmt: skip
     for name, value in data.items():
         if name not in allowed:
             abort(400, f"Unknown setting: {name}")

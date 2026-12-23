@@ -5,11 +5,13 @@ import logging
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .decorators import get_test_registry, runtime_defaults
+from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
     Session,
@@ -29,6 +31,7 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
+MAX_CONCURRENCY = 64
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -108,6 +111,7 @@ class _Run:
     func: Callable
     metadata: dict[str, Any]
     cases: list[TestCase]
+    concurrency: int = 1
     # One per case of the baseline. They show which settings the function reads.
     sessions: list[Session] = field(default_factory=list)
     # Parameters that had no effect, see Session.ignored.
@@ -169,6 +173,7 @@ class TestRunner:
         target_score: Optional[float] = None,
         auto_improve: Optional[bool] = None,
         test_cases: Optional[list] = None,
+        concurrency: Optional[int] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
@@ -185,16 +190,19 @@ class TestRunner:
         iterations = setting(max_iterations, "max_iterations", DEFAULT_MAX_ITERATIONS)
         target = setting(target_score, "target_score", DEFAULT_TARGET_SCORE)
         improve = setting(auto_improve, "auto_improve", True)
+        workers = setting(concurrency, "concurrency", 1)
         sweeps = metadata.get("test_types") or []
         check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
         if iterations < 1:
             raise ValueError("max_iterations must be at least 1")
+        if not isinstance(workers, int) or not 1 <= workers <= MAX_CONCURRENCY:
+            raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
         if not 0 <= target <= 1:
             raise ValueError("target_score must be between 0 and 1")
 
         cases = self._collect_cases(function_id, entry, test_cases)
         report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
-        run = _Run(report, entry["function"], metadata, cases)
+        run = _Run(report, entry["function"], metadata, cases, workers)
         if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
             run.note(
                 "Some cases have no expected output and no scorer. They count as 1 when the "
@@ -359,13 +367,11 @@ class TestRunner:
         self, run: _Run, version: str, overrides: dict[str, Any]
     ) -> dict[str, Any]:
         """Run every case with ``overrides`` and return the version's entry in the report."""
+        sessions = [Session(overrides, runtime_defaults(run.metadata)) for _ in run.cases]
+        if version == BASELINE:
+            run.sessions = sessions
         results = []
-        for case in run.cases:
-            session = Session(overrides, runtime_defaults(run.metadata))
-            if version == BASELINE:
-                run.sessions.append(session)
-            result = self._run_case(run, case, version, session)
-            run.ignored |= session.ignored
+        for result in self._run_cases(run, version, sessions):
             results.append(result)
             for callback in self._callbacks:
                 try:
@@ -373,6 +379,7 @@ class TestRunner:
                 except Exception:
                     logger.exception("A test callback failed")
         run.report.results.extend(results)
+        run.ignored.update(*(session.ignored for session in sessions))
 
         score = sum(r.score * r.weight for r in results) / sum(r.weight for r in results)
         entry = {
@@ -397,6 +404,19 @@ class TestRunner:
             )
             return False
         return entry["score"] > run.report.best_score
+
+    def _run_cases(self, run: _Run, version: str, sessions: list[Session]):
+        """Yield the results in the order of the cases."""
+
+        def run_case(case: TestCase, session: Session) -> TestResult:
+            return self._run_case(run, case, version, session)
+
+        if run.concurrency == 1:
+            # In this thread, for functions that are bound to it.
+            yield from map(run_case, run.cases, sessions)
+            return
+        with ThreadPoolExecutor(run.concurrency, "autopromptix") as pool:
+            yield from pool.map(run_case, run.cases, sessions)
 
     def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
         result = TestResult(
@@ -460,6 +480,12 @@ class TestRunner:
     @staticmethod
     def _score(metadata: dict[str, Any], case: TestCase, output: Any) -> tuple[float, str]:
         scorer, expected = metadata.get("scorer"), case.expected_output
+        if isinstance(scorer, str) and scorer != "llm":
+            name = scorer
+            scorer = plugins.get("scorer", name)
+            if scorer is None:
+                known = ", ".join(["llm", *plugins.names("scorer")])
+                raise ValueError(f"unknown scorer {name!r}: use a function or one of: {known}")
         if callable(scorer):
             score = float(scorer(output, expected))
             if not 0 <= score <= 1:
@@ -468,7 +494,7 @@ class TestRunner:
         if scorer == "llm":
             return llm_judge_score(output, expected, case.input, metadata.get("client")), "llm"
         if scorer is not None:
-            raise ValueError(f"unknown scorer {scorer!r}: use a function or 'llm'")
+            raise ValueError(f"the scorer must be a function or a name, not {scorer!r}")
         if expected is not None:
             return similarity_score(output, expected), "similarity"
         return 1.0, "ran"

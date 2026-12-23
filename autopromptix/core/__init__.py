@@ -17,8 +17,11 @@ from .decorators import (
     test_config,
     test_context,
 )
+from .cache import reset_cache
 from .llm_integration import (
     AnthropicProvider,
+    GeminiProvider,
+    LangChainProvider,
     LLMProvider,
     MockProvider,
     OpenAIProvider,
@@ -27,6 +30,7 @@ from .llm_integration import (
     reset_provider,
     set_provider,
 )
+from .plugins import plugins
 from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
 from .prompt_optimizer import PromptOptimizer, optimize_prompt_simple, optimize_prompt_streaming
 from .runtime import use_param, use_prompt
@@ -104,9 +108,14 @@ __all__ = [
     "LLMProvider",
     "OpenAIProvider",
     "AnthropicProvider",
+    "GeminiProvider",
+    "LangChainProvider",
     "MockProvider",
     "get_provider",
     "set_provider",
     "reset_provider",
     "ask_llm",
+    "reset_cache",
+    # Plugins
+    "plugins",
 ]

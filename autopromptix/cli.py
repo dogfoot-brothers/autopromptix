@@ -118,6 +118,7 @@ def test(args) -> int:
                 max_iterations=args.max_iterations,
                 target_score=args.fail_under,
                 auto_improve=args.improve,
+                concurrency=args.concurrency,
             )
             reports.append(report)
         except Exception as error:  # The other functions still get their turn.
@@ -201,6 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--function", help="only this function (name or full id)")
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
     p.add_argument("--max-iterations", type=int)
+    p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=test)

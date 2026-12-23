@@ -1,4 +1,4 @@
-"""LLM providers: OpenAI (and compatible servers), Anthropic, and an offline mock."""
+"""LLM providers: OpenAI (and compatible servers), Anthropic, Gemini, LangChain, offline mock."""
 
 import importlib
 import json
@@ -6,7 +6,9 @@ import logging
 import os
 from typing import Any, Callable, Optional
 
-from .. import config  # noqa: F401  (loads .env)
+from .. import config
+from .cache import cache_key, get_cache
+from .plugins import plugins
 from .runtime import mark_ignored
 from .values import to_json
 
@@ -43,11 +45,11 @@ class LLMProvider:
         return {k: v for k, v in parameters.items() if k not in self.unsupported}
 
 
-def _import_sdk(module: str, label: str):
+def _import_sdk(module: str, label: str, package: str = ""):
     try:
         return importlib.import_module(module)
     except ImportError as error:
-        raise ImportError(f"{label} support needs: pip install {module}") from error
+        raise ImportError(f"{label} support needs: pip install {package or module}") from error
 
 
 class OpenAIProvider(LLMProvider):
@@ -112,6 +114,54 @@ class AnthropicProvider(LLMProvider):
         return "".join(block.text for block in message.content if block.type == "text")
 
 
+class GeminiProvider(LLMProvider):
+    """Google Gemini."""
+
+    name = "gemini"
+
+    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+        self._sdk = _import_sdk("google.genai", "Gemini", "google-genai")
+        self.api_key = api_key or os.getenv("GEMINI_API_KEY")
+        if not self.api_key:
+            raise ValueError("GEMINI_API_KEY is not set")
+        self.model = model or os.getenv("GEMINI_MODEL") or "gemini-3.8-flash"
+
+    async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
+        if "max_tokens" in kwargs:  # The name that the other two providers use.
+            kwargs["max_output_tokens"] = kwargs.pop("max_tokens")
+        async with self._sdk.Client(api_key=self.api_key).aio as session:
+            response = await session.models.generate_content(
+                model=self.model,
+                contents=user_input,
+                config={"system_instruction": system_prompt, **kwargs},
+            )
+        if not response.candidates:
+            raise RuntimeError("Gemini declined the request")
+        return response.text or ""
+
+
+class LangChainProvider(LLMProvider):
+    """Any LangChain chat model: ``set_provider(LangChainProvider(model))``."""
+
+    name = "langchain"
+
+    def __init__(self, chat_model: Any):
+        self.chat_model = chat_model
+        self.model = str(
+            getattr(chat_model, "model_name", None) or getattr(chat_model, "model", None)
+            or type(chat_model).__name__
+        )  # fmt: skip
+
+    async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
+        messages = [("system", system_prompt), ("human", user_input)]
+        content = (await self.chat_model.ainvoke(messages, **kwargs)).content
+        if isinstance(content, str):
+            return content
+        # Some models answer in blocks, of which only those with text matter here.
+        parts = [part if isinstance(part, str) else part.get("text", "") for part in content]
+        return "".join(parts)
+
+
 class MockProvider(LLMProvider):
     """Offline provider.
 
@@ -135,7 +185,12 @@ class MockProvider(LLMProvider):
         )
 
 
-_PROVIDERS = {"openai": OpenAIProvider, "anthropic": AnthropicProvider, "mock": MockProvider}
+_PROVIDERS = {
+    "openai": OpenAIProvider,
+    "anthropic": AnthropicProvider,
+    "gemini": GeminiProvider,
+    "mock": MockProvider,
+}
 
 _custom: Optional[LLMProvider] = None
 _instances: dict[str, LLMProvider] = {}
@@ -149,6 +204,8 @@ def _detect_provider() -> str:
         return "openai"
     if os.getenv("ANTHROPIC_API_KEY"):
         return "anthropic"
+    if os.getenv("GEMINI_API_KEY"):
+        return "gemini"
     return "mock"
 
 
@@ -162,12 +219,12 @@ def get_provider(provider_type: Optional[str] = None) -> LLMProvider:
         if _custom is not None:
             return _custom
         provider_type = _detect_provider()
-    if provider_type not in _PROVIDERS:
-        raise ValueError(
-            f"Unknown provider '{provider_type}'. Choose one of: {', '.join(_PROVIDERS)}"
-        )
     if provider_type not in _instances:
-        _instances[provider_type] = _PROVIDERS[provider_type]()
+        factory = _PROVIDERS.get(provider_type) or plugins.get("provider", provider_type)
+        if factory is None:
+            known = ", ".join([*_PROVIDERS, *plugins.names("provider")])
+            raise ValueError(f"Unknown provider '{provider_type}'. Choose one of: {known}")
+        _instances[provider_type] = factory()
     return _instances[provider_type]
 
 
@@ -192,7 +249,16 @@ async def ask_llm(
     Extra arguments go to the provider's API call.
     """
     provider = get_provider(provider_type)
-    return await provider.ask(prompt, user_input, **provider.accepted(kwargs))
+    kwargs = provider.accepted(kwargs)
+    cache = get_cache()
+    if cache is None:
+        return await provider.ask(prompt, user_input, **kwargs)
+    key = cache_key(provider.name, getattr(provider, "model", None), prompt, user_input, kwargs)
+    reply = cache.get(key)
+    if reply is None:
+        reply = await provider.ask(prompt, user_input, **kwargs)
+        cache.set(key, reply, config.cache_seconds())
+    return reply
 
 
 def json_task(
