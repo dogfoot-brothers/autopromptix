@@ -60,6 +60,12 @@ def cache_seconds() -> int:
     return int(os.getenv("AUTOPROMPTIX_CACHE_SECONDS") or 24 * 60 * 60)
 
 
+def monitor_seconds() -> float:
+    """How often a server looks for new calls of decorated functions. 0: never."""
+    raw = os.getenv("AUTOPROMPTIX_MONITOR_SECONDS")
+    return max(0.0, float(raw)) if raw else 2.0
+
+
 def allowed_hosts() -> list[str]:
     """Names, besides localhost and IP addresses, under which the server may be reached."""
     return [name.lower() for name in _names("AUTOPROMPTIX_ALLOWED_HOSTS")]

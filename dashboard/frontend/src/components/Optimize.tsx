@@ -23,6 +23,8 @@ import {
   Trial,
 } from '../services/api'
 import { formatScore } from '../format'
+import { useSession } from '../session'
+import CopyButton from './CopyButton'
 import { ErrorAlert, PageHeader, PromptText, Section } from './ui'
 
 interface Update {
@@ -47,6 +49,8 @@ const toForm = (data: OptimizationRequest): typeof EMPTY => ({
 })
 
 const Optimize: React.FC = () => {
+  const { can } = useSession()
+  const [details, setDetails] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [examples, setExamples] = useState<OptimizationExample[]>([])
   const [running, setRunning] = useState(false)
@@ -123,12 +127,20 @@ const Optimize: React.FC = () => {
     disabled: running,
   })
 
+  const ranked = [...trials].sort((a, b) => b.score - a.score)
+
   return (
     <Box>
       <PageHeader
         title="Optimize a prompt"
         subtitle="Describe a task. AutoPromptix tries several prompts for it and scores their output."
       />
+      {!can('member') && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Your role may look at results, but not start an optimization. Ask an admin for the role
+          member.
+        </Alert>
+      )}
 
       <Card sx={{ mb: 3 }}>
         <CardContent
@@ -137,7 +149,7 @@ const Optimize: React.FC = () => {
             event.preventDefault()
             start()
           }}
-          sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}
+          sx={{ p: { xs: 2, sm: 3 }, display: 'flex', flexDirection: 'column', gap: 2 }}
         >
           {examples.length > 0 && (
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -148,34 +160,52 @@ const Optimize: React.FC = () => {
                 <Chip
                   key={example.title}
                   label={example.title}
-                  onClick={() => setForm(toForm(example.data))}
+                  onClick={() => {
+                    setForm(toForm(example.data))
+                    setDetails(true)
+                  }}
                   disabled={running}
                 />
               ))}
             </Box>
           )}
-          <TextField label="Request" required multiline minRows={2} {...field('request')} />
+          <TextField
+            label="Request"
+            helperText="For example: Write an apology email to a customer"
+            required
+            multiline
+            minRows={2}
+            {...field('request')}
+          />
           <TextField
             label="What a good result looks like"
+            helperText="The outputs are compared with this"
             multiline
             minRows={2}
             {...field('expected')}
           />
-          <TextField label="Product or service name to mention" {...field('product')} />
-          <TextField
-            label="Requirements"
-            helperText="One per line"
-            multiline
-            minRows={2}
-            {...field('requirements')}
-          />
-          <TextField
-            label="Words to avoid"
-            helperText="One per line"
-            multiline
-            minRows={2}
-            {...field('excluded')}
-          />
+          <Accordion expanded={details} onChange={(_, open) => setDetails(open)}>
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Typography>More details (optional)</Typography>
+            </AccordionSummary>
+            <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <TextField label="Product or service name to mention" {...field('product')} />
+              <TextField
+                label="Requirements"
+                helperText="One per line"
+                multiline
+                minRows={2}
+                {...field('requirements')}
+              />
+              <TextField
+                label="Words to avoid"
+                helperText="One per line"
+                multiline
+                minRows={2}
+                {...field('excluded')}
+              />
+            </AccordionDetails>
+          </Accordion>
           <Box>
             {running ? (
               <Button
@@ -189,7 +219,11 @@ const Optimize: React.FC = () => {
                 Stop
               </Button>
             ) : (
-              <Button type="submit" variant="contained" disabled={!form.request.trim()}>
+              <Button
+                type="submit"
+                variant="contained"
+                disabled={!form.request.trim() || !can('member')}
+              >
                 Optimize
               </Button>
             )}
@@ -203,7 +237,7 @@ const Optimize: React.FC = () => {
           <Typography variant="body2" gutterBottom>
             {message}
           </Typography>
-          {running && <LinearProgress />}
+          {running && <LinearProgress aria-label="Optimization progress" />}
         </Box>
       )}
 
@@ -216,8 +250,13 @@ const Optimize: React.FC = () => {
                 do not show which prompt is better.
               </Alert>
             )}
-            <PromptText>{result.best_prompt}</PromptText>
-            <Typography variant="subtitle2">Its output</Typography>
+            <PromptText label="Best prompt">{result.best_prompt}</PromptText>
+            <Box>
+              <CopyButton text={result.best_prompt} label="Copy prompt" variant="contained" />
+            </Box>
+            <Typography variant="subtitle2" component="h3">
+              Its output
+            </Typography>
             <PromptText>{result.best_output}</PromptText>
           </Box>
         </Section>
@@ -228,7 +267,7 @@ const Optimize: React.FC = () => {
           <Typography variant="h6" component="h2" gutterBottom>
             Variations tried
           </Typography>
-          {trials.map((trial) => (
+          {ranked.map((trial) => (
             <Accordion key={trial.name}>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Typography sx={{ flexGrow: 1 }}>{trial.name}</Typography>
@@ -242,6 +281,9 @@ const Optimize: React.FC = () => {
                 </Typography>
                 {trial.reasoning && <Typography variant="body2">{trial.reasoning}</Typography>}
                 <PromptText>{trial.prompt}</PromptText>
+                <Box>
+                  <CopyButton text={trial.prompt} label="Copy prompt" />
+                </Box>
                 <Typography variant="subtitle2">Output</Typography>
                 <PromptText>{trial.output}</PromptText>
               </AccordionDetails>

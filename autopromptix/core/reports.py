@@ -15,6 +15,7 @@ from xml.etree import ElementTree
 
 from .plugins import plugins
 from .test_runner import BASELINE, better_prompt
+from .tokens import format_cost, format_tokens
 from .values import to_json, to_text
 
 Report = dict[str, Any]
@@ -65,8 +66,42 @@ def _text(value: Any) -> str:
     return "" if text is None else text
 
 
+def pool_label(report: Report) -> str:
+    """The pool that cases came from and its version. Empty if there was none."""
+    pool = report.get("test_pool")
+    if not pool:
+        return ""
+    edited = ", edited by hand since" if pool["modified"] else ""
+    return f"pool {pool['name']}, version {pool['version']}{edited}"
+
+
 def _status(report: Report) -> str:
+    if report.get("incomplete"):
+        return "STOPPED"
     return "ERROR" if "error" in report else "PASS" if report["passed"] else "FAIL"
+
+
+def describe_usage(report: Report) -> str:
+    """The tokens and the cost of a run in one line. Empty if no LLM call was seen."""
+    usage = report.get("usage")  # Runs of older versions have none.
+    if not usage or not (usage["calls"] or usage["saved_calls"]):
+        return ""
+    text = (
+        f"{format_tokens(usage['tokens'])} tokens in {usage['calls']} LLM calls, "
+        f"{format_cost(usage)}"
+    )
+    parts = [
+        f"{part['purpose']} {format_tokens(part['tokens'])}"
+        for part in usage["by_purpose"]
+        if part["calls"]
+    ]
+    if len(parts) > 1:
+        text += f" ({', '.join(parts)})"
+    if usage["unknown_calls"] and usage["tokens"] is not None:
+        text += f"; {usage['unknown_calls']} calls did not tell their tokens"
+    if usage["saved_calls"]:
+        text += f"; the cache saved {usage['saved_tokens']:,} tokens"
+    return text
 
 
 def _total(reports: list[Report]) -> str:
@@ -104,6 +139,8 @@ def _markdown(reports: list[Report]) -> str:
         if "error" in r:
             lines.append(f"Could not run: {_cell(r['error'])}")
             continue
+        if pool_label(r):
+            lines += [f"Test data: {_cell(pool_label(r))}", ""]
         failed = [result for result in _baseline(r) if not result["passed"]]
         if failed:
             lines.append("| Failed case | Score | Input | Expected | Actual |")
@@ -115,13 +152,15 @@ def _markdown(reports: list[Report]) -> str:
                     _cell(result["expected_output"]), _cell(actual),
                 ]  # fmt: skip
                 lines.append(f"| {' | '.join(cells)} |")
-        else:
+        elif not r.get("incomplete"):
             lines.append(f"All {r['case_count']} cases passed.")
         if better_prompt(r):
             lines += ["", f"A better prompt was found ({r['best_score']:.2f}):", ""]
             lines.append(_fence(r["best_prompt"]))
         for name, value in r["best_parameters"].items():
             lines += ["", f"Best {_cell(name)}: {_cell(value)}"]
+        if describe_usage(r):
+            lines += ["", f"Usage: {_cell(describe_usage(r), 1000)}"]
         lines += [text for note in r["notes"] for text in ("", f"Note: {_cell(note, 1000)}")]
     return "\n".join(lines) + "\n"
 
@@ -139,8 +178,13 @@ th, td { border-bottom: 1px solid var(--line); padding: .4rem .6rem; text-align:
   vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 4rem }
 pre { background: #8881; padding: .8rem; border-radius: 6px; white-space: pre-wrap;
   overflow-wrap: anywhere }
-.PASS { color: var(--ok) } .FAIL, .ERROR { color: var(--bad) }
+.PASS { color: var(--ok) } .FAIL, .ERROR, .STOPPED { color: var(--bad) }
 """
+
+
+def _version_tokens(version: dict[str, Any]) -> str:
+    tokens = [version.get("input_tokens"), version.get("output_tokens")]
+    return "unknown" if None in tokens else f"{sum(tokens):,}"
 
 
 def _table(head: list[str], rows: list[list[Any]]) -> str:
@@ -164,9 +208,10 @@ def _html(reports: list[Report]) -> str:
             parts.append(f"<p>Could not run: {html.escape(r['error'])}</p></section>")
             continue
         when = f" &middot; {html.escape(r['timestamp'])} UTC" if r.get("timestamp") else ""
+        pool = f" &middot; {html.escape(pool_label(r))}" if pool_label(r) else ""
         parts.append(
             f"<p>Score {r['initial_score']:.2f} &middot; target {r['target_score']:.2f} &middot; "
-            f"best version {r['best_score']:.2f} &middot; {r['case_count']} cases{when}</p>"
+            f"best version {r['best_score']:.2f} &middot; {r['case_count']} cases{pool}{when}</p>"
         )
         parts.append("<h3>Cases</h3>")
         parts.append(
@@ -185,10 +230,11 @@ def _html(reports: list[Report]) -> str:
             parts.append("<h3>Versions tried</h3>")
             parts.append(
                 _table(
-                    ["Version", "Score", "Passed cases", "Parameters", "Prompt"],
+                    ["Version", "Score", "Passed cases", "Tokens", "Parameters", "Prompt"],
                     [
                         [
                             v["version"], f"{v['score']:.2f}", v["passed_cases"],
+                            _version_tokens(v),
                             v["parameters"] or "", v["prompt"] or r["initial_prompt"],
                         ]
                         for v in r["versions"]
@@ -198,6 +244,8 @@ def _html(reports: list[Report]) -> str:
         if better_prompt(r):
             diff = prompt_diff(r["initial_prompt"], r["best_prompt"])
             parts.append(f"<h3>What the best prompt changes</h3><pre>{html.escape(diff)}</pre>")
+        if describe_usage(r):
+            parts.append(f"<p>Usage: {html.escape(describe_usage(r))}</p>")
         parts += [f"<p>Note: {html.escape(note)}</p>" for note in r["notes"]]
         parts.append("</section>")
     return (
@@ -221,7 +269,7 @@ def _csv(reports: list[Report]) -> str:
 
     columns = (
         "test_name", "prompt_version", "score", "success", "passed", "error", "duration",
-        "input", "expected_output", "actual_output",
+        "input", "expected_output", "actual_output", "input_tokens", "output_tokens",
     )  # fmt: skip
     file = io.StringIO()
     writer = csv.writer(file)
@@ -233,7 +281,7 @@ def _csv(reports: list[Report]) -> str:
             writer.writerow([None, cell(r["function_id"]), None, *values])
             continue
         for result in r["results"]:
-            values = [cell(result[name]) for name in columns]
+            values = [cell(result.get(name)) for name in columns]
             writer.writerow([r["run_id"], cell(r["function_id"]), r["target_score"], *values])
     return file.getvalue()
 
@@ -260,13 +308,14 @@ def _junit(reports: list[Report]) -> str:
         failures = [] if r["passed"] else [
             x for x in results if x["error"] is None and not x["passed"]
         ]
+        stopped = bool(r.get("incomplete"))
         suite = ElementTree.SubElement(
             root,
             "testsuite",
             name=name,
-            tests=str(len(results)),
+            tests=str(len(results) + stopped),
             failures=str(len(failures)),
-            errors=str(len(errors)),
+            errors=str(len(errors) + stopped),
             time=f"{sum(x['duration'] for x in results):.3f}",
         )
         for x in results:
@@ -289,6 +338,9 @@ def _junit(reports: list[Report]) -> str:
             elif not x["passed"]:
                 note = ElementTree.SubElement(case, "system-out")
                 note.text = clean(f"{message}. {x['error'] or ''}".strip())
+        if stopped:
+            case = ElementTree.SubElement(suite, "testcase", classname=name, name="budget")
+            ElementTree.SubElement(case, "error", message=clean(r["stopped"]))
     declaration = '<?xml version="1.0" encoding="UTF-8"?>\n'
     return declaration + ElementTree.tostring(root, encoding="unicode") + "\n"
 

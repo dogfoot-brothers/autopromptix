@@ -71,11 +71,22 @@ autopromptix test my_app.py
 ```text
 FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
       case_1: score 0.27
+        Extra text around the right answer. Say: reply with only "billing" or the like, no explanation.
       case_2: score 0.27
+        Extra text around the right answer. Say: reply with only "technical" or the like, no explanation.
       case_3: score 0.27
+        Extra text around the right answer. Say: reply with only "other" or the like, no explanation.
+      How far to trust the score: not at all (0.00)
+        The mock provider answered, not a real LLM. The score means nothing.
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 0% to 56%.
 
 0 passed, 1 failed
 ```
+
+Below each failed case stands what is probably wrong with it. The last lines say how much the score
+proves: here nothing, since the model is a pretended one, and three cases are few in any case. With
+a real model and more cases that number rises. [Analysis](MONITORING.md#can-i-trust-this-score)
+explains it.
 
 Why is the score so low? A report shows what came back:
 
@@ -96,8 +107,14 @@ autopromptix test my_app.py --improve
 ```text
 FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
       case_1: score 0.27
+        Extra text around the right answer. Say: reply with only "billing" or the like, no explanation.
       case_2: score 0.27
+        Extra text around the right answer. Say: reply with only "technical" or the like, no explanation.
       case_3: score 0.27
+        Extra text around the right answer. Say: reply with only "other" or the like, no explanation.
+      How far to trust the score: not at all (0.00)
+        The mock provider answered, not a real LLM. The score means nothing.
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 0% to 56%.
       Best version found: 1.00
       Prompt:
         Decide which team gets the ticket: billing, technical or other.
@@ -129,6 +146,9 @@ autopromptix test my_app.py
 
 ```text
 PASS  my_app.route_ticket  score 1.00 (target 0.90, 3 cases)
+      How far to trust the score: not at all (0.00)
+        The mock provider answered, not a real LLM. The score means nothing.
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 44% to 100%.
 
 1 passed, 0 failed
 ```
@@ -159,7 +179,13 @@ autopromptix test my_app.py
 
 ```text
 PASS  my_app.route_ticket  score 1.00 (target 0.90, 3 cases)
+      How far to trust the score: not at all (0.00)
+        The mock provider answered, not a real LLM. The score means nothing.
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 44% to 100%.
 PASS  my_app.route_ticket_check  score 1.00 (target 0.90, 3 cases)
+      How far to trust the score: not at all (0.00)
+        The mock provider answered, not a real LLM. The score means nothing.
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 44% to 100%.
 
 2 passed, 0 failed
 ```
@@ -222,5 +248,6 @@ That is enough to see that your tests run, but the scores mean nothing.
 
 - [Making a function testable](WRITING_TESTS.md): your own functions, test cases from files
 - [Scoring](SCORING.md): what to use when the output is more than a word
+- [Test data pools](TEST_DATA.md): edit test cases together, have some generated
 - [Tests in CI](CI.md): notice when a change makes a prompt worse
 - [Troubleshooting](TROUBLESHOOTING.md): when something does not work

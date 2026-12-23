@@ -112,6 +112,8 @@ beforeEach(() => {
   mocks.getPrompts.mockResolvedValue([])
   mocks.getComments.mockResolvedValue([])
   mocks.getFunction.mockResolvedValue(details)
+  mocks.getInsights.mockResolvedValue([])
+  mocks.getRun.mockResolvedValue(report)
 })
 
 describe('Login', () => {

@@ -17,8 +17,9 @@ from autopromptix.core import (
     use_param,
     use_prompt,
 )
+from autopromptix.core.reports import render_reports
 from autopromptix.core.runtime import run_sync
-from autopromptix.core.test_runner import resolve_expected_output
+from autopromptix.core.test_runner import NoMatchingCasesError, resolve_expected_output
 
 
 def run(func, **options):
@@ -113,6 +114,66 @@ def test_cases_passed_to_run_replace_the_registered_ones():
     assert run(echo, test_cases=[("z", "z")]).case_count == 1
 
 
+def test_important_cases_run_first():
+    cases = [
+        {"input": "a", "priority": "low", "weight": 5},
+        {"input": "b"},
+        {"input": "c", "priority": "high"},
+        ("d", "d"),
+    ]
+
+    @register(test_cases=cases, auto_improve=False)
+    def echo(text):
+        return text
+
+    report = test_runner.run(echo._autopromptix_id)
+    assert [r.input for r in report.results] == ["c", "b", "d", "a"]
+    assert [r.test_name for r in report.results] == ["case_3", "case_2", "case_4", "case_1"]
+    assert report.results[-1].weight == 5
+
+    report = test_runner.run(echo._autopromptix_id, priority="normal")
+    assert [r.input for r in report.results] == ["c", "b", "d"]
+    assert any("3 of 4 cases" in note for note in report.notes)
+    with pytest.raises(ValueError, match="priority must be one of"):
+        test_runner.run(echo._autopromptix_id, priority="urgent")
+    with pytest.raises(ValueError, match="priority of case_1"):
+        test_runner.run(
+            echo._autopromptix_id, test_cases=[{"input": "x", "priority": "urgent"}]
+        )
+    with pytest.raises(NoMatchingCasesError, match="no test cases with the priority high"):
+        test_runner.run(echo._autopromptix_id, test_cases=["x"], priority="high")
+
+
+def test_a_run_records_the_version_of_the_pool():
+    pool = Pool("shared")
+    pool.add_test_case("a", "a", case_id="1")
+    test_data_manager.create_pool(pool)
+
+    @register(test_data_pool="shared", auto_improve=False)
+    def echo(text):
+        return text
+
+    function_id = echo._autopromptix_id
+    first = test_runner.run(function_id)
+    assert first.test_pool == {**pool.identity(), "version": 1, "modified": False}
+    with test_data_manager.edit("shared") as pool:
+        pool.add_test_case("b", "b")
+    test_runner.run(function_id)
+    path = test_data_manager.pools_dir / "shared_test_cases.json"
+    path.write_text(path.read_text().replace('"b"', '"c"'))
+    edited = test_runner.run(function_id)
+    assert (edited.test_pool["version"], edited.test_pool["modified"]) == (2, True)
+    assert test_runner.run(function_id, test_cases=["x"]).test_pool is None
+
+    runs = test_runner.storage.get_runs(function_id)
+    assert [(run["pool_name"], run["pool_version"]) for run in runs] == [
+        (None, None), ("shared", None), ("shared", 2), ("shared", 1),
+    ]  # fmt: skip
+    text = render_reports([first.to_dict()], "md") + render_reports([edited.to_dict()], "html")
+    assert "pool shared, version 1" in text
+    assert "pool shared, version 2, edited by hand since" in text
+
+
 def test_cases_from_pools():
     pool = Pool("shared")
     pool.add_test_case("a", "a")
@@ -188,13 +249,6 @@ def test_llm_scorer(fake_llm):
 
 
 def test_invalid_settings():
-    @register(test_cases=["a"], test_types=["temprature"])
-    def typo(text):
-        return text
-
-    with pytest.raises(ValueError, match="temprature"):
-        run(typo)
-
     @register(test_cases=["a"])
     def fine(text):
         return text

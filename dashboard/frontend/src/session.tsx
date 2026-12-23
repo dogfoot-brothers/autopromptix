@@ -1,9 +1,12 @@
 /** Who is using the dashboard. Shows the login page first if the server wants one. */
-import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
+import { Box } from '@mui/material'
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo } from 'react'
 import { getMe, logout, onSessionEnd, Role, User } from './services/api'
 import { useLoad } from './hooks'
-import Login from './components/Login'
 import { ErrorAlert, Loading } from './components/ui'
+
+// Most visits start with a session that is still valid.
+const Login = lazy(() => import('./components/Login'))
 
 const ROLES: Role[] = ['viewer', 'member', 'admin']
 
@@ -41,7 +44,17 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [me, logOut])
 
-  if (!me) return error ? <ErrorAlert message={error} /> : <Loading />
-  if (me.login_required && !me.user) return <Login onLogin={reload} />
+  if (!me) {
+    return (
+      <Box sx={{ p: 2, maxWidth: 600, mx: 'auto' }}>
+        {error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />}
+      </Box>
+    )
+  }
+  if (me.login_required && !me.user) return (
+    <Suspense fallback={<Loading />}>
+      <Login onLogin={reload} />
+    </Suspense>
+  )
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
 }

@@ -90,6 +90,9 @@ A model answers differently each time. Measure the old and the new prompt again 
 gain that is not there the second time was luck. A temperature of 0 makes many models steadier, if they
 accept one.
 
+`--repeat 3` does that in one run. To see for which kind of case a prompt or a model is better, use
+[`autopromptix compare`](MONITORING.md#comparing-prompts-and-models).
+
 ## Take a prompt over
 
 1. Copy it into your code. `autopromptix prompts my_app.classify_review --show 2` prints it alone.
@@ -100,6 +103,12 @@ accept one.
 If several people decide about prompts, the prompt history in the dashboard shows all versions with
 scores, and people can comment on each run. There you can also save a prompt of your own and test it
 against the one in the code.
+
+## Tidy a prompt up
+
+After some rounds a prompt can repeat or contradict itself.
+[`autopromptix refactor`](MONITORING.md#tidying-up-a-prompt) finds that, and measures whether a shorter
+version is as good.
 
 ## Optimizing a single prompt
 

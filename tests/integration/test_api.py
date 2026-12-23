@@ -231,6 +231,8 @@ def test_dashboard_files(tmp_path, monkeypatch):
     assert client.get("/app.js").text == "the script"
     assert client.get("/functions/some.id").text == "the page"
     assert client.get("/api/unknown").status_code == 404
+    # A file of an older build: the page in its place would be kept as a script.
+    assert client.get("/assets/old.js").status_code == 404
 
 
 # Socket.IO, over a real connection ------------------------------------------

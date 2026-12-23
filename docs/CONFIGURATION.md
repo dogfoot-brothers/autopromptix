@@ -31,7 +31,7 @@ For any other model, pass an `LLMProvider` of your own to `set_provider()`, or w
 |---|---|---|
 | `AUTOPROMPTIX_STORAGE_DIR` | `autopromptix_data` | Folder of the SQLite database |
 | `AUTOPROMPTIX_DATABASE_URL` | SQLite | `postgresql://user:password@host/name` or `mongodb://host/name`, see [Databases](DEPLOYMENT.md#databases) |
-| `AUTOPROMPTIX_POOLS_DIR` | `test_data_pools` | Folder of the test data pools |
+| `AUTOPROMPTIX_POOLS_DIR` | `test_data_pools` | Folder of the [test data pools](TEST_DATA.md) |
 
 Relative folders count from where you start the command. If a function's history seems to be gone, you
 probably started in another folder.
@@ -45,6 +45,7 @@ probably started in another folder.
 | `AUTOPROMPTIX_AUTH` | off | `required`: refuse everybody until the first user exists |
 | `AUTOPROMPTIX_ALLOWED_HOSTS` | none | Names under which the server may be reached, besides `localhost`, IP addresses and `AUTOPROMPTIX_HOST`, comma-separated |
 | `AUTOPROMPTIX_CORS_ORIGINS` | port 3000 on this computer | Other websites that may call the API, comma-separated |
+| `AUTOPROMPTIX_MONITOR_SECONDS` | `2` | How often the server looks for new calls of your functions, see [Monitoring](MONITORING.md#monitoring). `0` turns it off |
 
 **Without users there is no login**, and by default only your own computer can connect. Read
 [Deployment](DEPLOYMENT.md) before you change `AUTOPROMPTIX_HOST`.

@@ -13,6 +13,7 @@ from rapidfuzz.distance import LCSseq
 
 from .llm_integration import ask_llm, json_task, parse_json_object
 from .runtime import run_sync
+from .usage import working_as
 from .values import check_known, is_number, to_text
 
 # Chinese, Japanese and Korean text has no reliable word boundaries (Korean
@@ -191,7 +192,8 @@ def llm_judge_score(
         {"input": input_data, "expected": expected, "actual": output},
         purpose="grade",
     )
-    reply = run_sync(ask_llm(prompt, material, provider_type))
+    with working_as("judge"):
+        reply = run_sync(ask_llm(prompt, material, provider_type))
     score = parse_grade(parse_json_object(reply).get("score"))
     if score is None:
         raise ValueError(f"The judge returned no score: {reply[:200]}")

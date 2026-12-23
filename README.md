@@ -102,9 +102,12 @@ autopromptix serve --load my_app.py     # dashboard on http://127.0.0.1:8001, AP
 
 - [Getting started](docs/GETTING_STARTED.md)
 - [Writing tests](docs/WRITING_TESTS.md)
+- [Test data pools](docs/TEST_DATA.md)
 - [Scoring](docs/SCORING.md)
 - [Reading a run report](docs/RUN_REPORTS.md)
+- [Analysis and monitoring](docs/MONITORING.md)
 - [Improving prompts](docs/IMPROVING_PROMPTS.md)
+- [Token usage, cost and budgets](docs/USAGE_AND_BUDGETS.md)
 - [Tests in CI](docs/CI.md), [Jenkins](integrations/jenkins/README.md)
 - [Working as a team](docs/TEAMS.md)
 - [Writing a plugin](docs/PLUGINS.md)

@@ -12,9 +12,11 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
+from .budgets import BudgetExceeded
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .runtime import run_sync
 from .storage import StorageManager
+from .usage import working_as
 from .values import to_text
 
 logger = logging.getLogger(__name__)
@@ -265,6 +267,8 @@ class PromptImprover:
             provider_type: Provider that writes the prompt (default: the configured one).
             tried: Prompts that were already measured, with their scores.
             save: Whether to record the proposal in the storage.
+
+        Raises BudgetExceeded if a budget does not allow to ask the LLM.
         """
         if improvement_type not in IMPROVEMENT_TYPES:
             raise ValueError(f"improvement_type must be one of {', '.join(IMPROVEMENT_TYPES)}")
@@ -274,11 +278,15 @@ class PromptImprover:
         provider = get_provider(provider_type)
         if not provider.is_mock:
             try:
-                improvement = run_sync(
-                    self._improve_with_llm(
-                        original_prompt, test_results or [], improvement_type, provider_type, tried
-                    )
-                )
+                with working_as("improver", function_id):
+                    improvement = run_sync(
+                        self._improve_with_llm(
+                            original_prompt, test_results or [], improvement_type, provider_type,
+                            tried,
+                        )
+                    )  # fmt: skip
+            except BudgetExceeded:
+                raise
             except Exception as error:
                 logger.warning("The LLM could not improve the prompt, using rules: %s", error)
         if improvement is None:

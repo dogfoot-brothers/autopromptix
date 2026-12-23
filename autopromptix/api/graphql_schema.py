@@ -66,6 +66,8 @@ SCHEMA = build_schema(
       best_score: Float!
       target_score: Float!
       case_count: Int!
+      "The pool that cases came from: name, version, modified, digest."
+      test_pool: JSON
       passed: Boolean!
       improved: Boolean!
       initial_prompt: String
@@ -104,6 +106,7 @@ SCHEMA = build_schema(
       description: String!
       category: String!
       total_cases: Int!
+      version: Int!
       cases: [Case!]!
     }
 
@@ -114,6 +117,8 @@ SCHEMA = build_schema(
       weight: Float!
       tags: [String!]!
       description: String!
+      priority: String!
+      category: String!
     }
 
     type Insight {
@@ -188,6 +193,7 @@ def _find_pool(info, name: str) -> Optional[dict[str, Any]]:
         "description": pool.description,
         "category": pool.category,
         "total_cases": pool.total_cases,
+        "version": pool.version,
         "cases": [to_plain(vars(case)) for case in pool.all_cases],
     }
 

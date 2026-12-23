@@ -18,10 +18,13 @@ The names on this page are the public ones. Others can change without notice.
 
 ```python
 autopromptix(
-    role: str = 'assistant',
-    temperature: float = 0.7,
-    max_tokens: int = 100,
+    role: Optional[str] = None,
+    temperature: Optional[float] = None,
+    max_tokens: Optional[int] = None,
     test_data_pool: Optional[str] = None,
+    *,
+    top_k: Optional[int] = None,
+    config_file: Optional[str] = None,
     **options,
 ) -> Callable
 ```
@@ -29,6 +32,8 @@ autopromptix(
 Register a function with its model settings.
 
 The function reads them with `use_param("temperature")` and so on, which also lets a test run vary them. Any option of `test()` is accepted too.
+
+Without a value, `role` is `"assistant"`, `temperature` 0.7 and `max_tokens` 100.
 
 ### `test`
 
@@ -46,6 +51,7 @@ test(
     test_data_pool: Optional[str] = None,
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
+    repeat: Optional[int] = None,
 ) -> Callable
 ```
 
@@ -63,6 +69,7 @@ Register a function for automated testing.
 - `test_data_pool`: Pool to take cases from (default: one named like the function, if it exists).
 - `scorer`: `scorer(output, expected) -> 0..1`, `"llm"` to have the provider grade each output, or the name of a plugin's scorer.
 - `concurrency`: Cases to run at the same time (default 1). The function must then be safe to call from several threads.
+- `repeat`: How often to run each case (default 1). Its score is the average.
 
 ### `test_config`
 
@@ -130,11 +137,15 @@ Another name for [`test`](#test).
 desiredoutput(path: str) -> Callable
 ```
 
+`test` with an `expected_output`, which can be the path of a file.
+
 ### `self_test_system_prompt`
 
 ```python
 self_test_system_prompt(func: Callable) -> Callable
 ```
+
+`test` that also tries variations of the system prompt.
 
 ### `self_test_temperature`
 
@@ -142,17 +153,23 @@ self_test_system_prompt(func: Callable) -> Callable
 self_test_temperature(func: Callable) -> Callable
 ```
 
+`test` that also tries several temperatures.
+
 ### `self_test_k`
 
 ```python
 self_test_k(func: Callable) -> Callable
 ```
 
+`test` that also tries several values of `top_k`.
+
 ### `client`
 
 ```python
 client(client_type: str) -> Callable
 ```
+
+`test` with this provider for writing better prompts and for `scorer="llm"`.
 
 ## Registry
 
@@ -162,17 +179,23 @@ client(client_type: str) -> Callable
 get_test_registry() -> dict[str, Any]
 ```
 
+The decorated functions that were loaded, by full id: `function` and `metadata`.
+
 ### `get_function_metadata`
 
 ```python
 get_function_metadata(func_id: str) -> dict[str, Any]
 ```
 
+The settings of a decorated function. Empty if it is not loaded.
+
 ### `clear_test_registry`
 
 ```python
 clear_test_registry()
 ```
+
+Forget all decorated functions, for example between tests of your own.
 
 ## Shared instances
 
@@ -183,8 +206,141 @@ Ready to use, with the settings in the [configuration](CONFIGURATION.md). They t
 - `prompt_improver`: [`PromptImprover`](#promptimprover)
 - `test_runner`: [`TestRunner`](#testrunner)
 - `test_data_manager`: [`TestDataPoolManager`](#testdatapoolmanager)
+- `pool_assistant`: [`PoolAssistant`](#poolassistant)
 - `insights`: [`Insights`](#insights)
 - `webhooks`: [`Webhooks`](#webhooks)
+- `failure_analysis`: [`FailureAnalysis`](#failureanalysis)
+- `prompt_comparison`: [`PromptComparison`](#promptcomparison)
+- `refactoring`: [`Refactoring`](#refactoring)
+- `monitor`: [`Monitor`](#monitor)
+- `call_watcher`: [`CallWatcher`](#callwatcher)
+
+## Analysis
+
+### `assess`
+
+```python
+assess(report: dict[str, Any], others: Iterable[dict[str, Any]] = ()) -> dict[str, Any]
+```
+
+Rate the evidence behind `report["initial_score"]`.
+
+`others` are further runs of the function. Those with the same prompt and cases show, like repeated cases, how much the results vary.
+
+`trust` is 0 to 1: the width of the 95% interval around the share of passed cases, lowered by cases that were not judged and by the spread. `level` is high, medium, low or none.
+
+### `diagnose`
+
+```python
+diagnose(
+    result: dict[str, Any],
+    answers: Iterable[str] = (),
+) -> Optional[dict[str, str]]
+```
+
+What is wrong with a result, or None if it passed.
+
+`answers` are the expected outputs of the other cases. They tell a right answer with extra text from one that merely lists all possible answers.
+
+### `diagnose_run`
+
+```python
+diagnose_run(report: dict[str, Any]) -> list[dict[str, Any]]
+```
+
+The diagnosis of every case that the unchanged function failed.
+
+### `explain_failures`
+
+```python
+explain_failures(
+    report: dict[str, Any],
+    provider_type: Optional[str] = None,
+) -> tuple[list[dict[str, Any]], Optional[str]]
+```
+
+Have the LLM explain the failed cases of a run, in one request.
+
+Returns the diagnoses and a note if some or all of them still come from the rules.
+
+### `find_suggestions`
+
+```python
+find_suggestions(prompt: str, func: Optional[Callable] = None) -> list[dict[str, Any]]
+```
+
+What could be tidied up. `prompt` holds the new version where a rule can write one.
+
+### `FailureAnalysis`
+
+```python
+FailureAnalysis(storage: StorageManager)
+```
+
+Finds what failing cases have in common. Nothing here calls an LLM.
+
+- `patterns(function_id: Optional[str] = None, runs: int = 10) -> dict[str, Any]`: Group the failures of the newest runs and say where they concentrate.
+
+    A case that ran several times counts once, as failed if it failed at least every second time. So ten runs of the same case do not look like ten pieces of evidence.
+
+
+### `PromptComparison`
+
+```python
+PromptComparison(storage: StorageManager, runner: TestRunner)
+```
+
+Runs a function's cases with several prompts and models and compares per scenario.
+
+- `compare(function_id: str, versions: Optional[list[int]] = None, models: Optional[list[str]] = None, group_by: str = 'tag', test_cases: Optional[list] = None, concurrency: Optional[int] = None, repeat: Optional[int] = None) -> dict[str, Any]`: Measure the prompt in the code and saved `versions`, with each of `models`.
+
+    `models` are written as `openai` or `openai:gpt-4o`. Without them, the function's usual model answers. A scenario is a tag of the cases, or their type. The result is kept, but does not count as a test run of the function.
+
+
+### `Refactoring`
+
+```python
+Refactoring(storage: StorageManager, runner: TestRunner)
+```
+
+Suggestions for the prompts of registered functions, and their test.
+
+- `suggest(function_id: str, version: Optional[int] = None) -> dict[str, Any]`: Suggestions for the prompt in the code or a saved version. Nothing runs.
+- `test(function_id: str, version: Optional[int] = None, use_llm: bool = True, concurrency: Optional[int] = None, repeat: Optional[int] = None, username: Optional[str] = None) -> dict[str, Any]`: Measure the suggestions one after the other and adopt those that do no harm.
+
+    An adopted prompt is saved in the function's history. The code is never changed.
+
+
+### `Monitor`
+
+```python
+Monitor(storage: StorageManager, send: Callable[[str, str, dict[str, Any]], None])
+```
+
+Judges the recorded calls and keeps the alerts.
+
+- `calls(function_id: str) -> list[Call]`: The function's newest calls, as many as are needed to judge it.
+- `check(function_id: str, calls: Optional[Sequence[Call]] = None)`: Open and close the function's alerts. `calls` come newest first.
+- `accept(alert_id: int, username: Optional[str] = None) -> bool`: Take the present state as the new normal. False if there is no such open alert.
+- `overview(minutes: int = 60, function_id: Optional[str] = None) -> dict[str, Any]`: The calls of the last `minutes`: per function, over time, and the newest ones.
+
+### `CallWatcher`
+
+```python
+CallWatcher(storage: StorageManager, monitor: Monitor)
+```
+
+Looks for new calls in the background, reports them and has them judged.
+
+- `add_listener(listener: Callable[[list[dict[str, Any]], bool], None])`: Call `listener(calls, missed)` for new calls, oldest first.
+
+    `missed`: there were too many to report all of them.
+
+- `start()`: Start watching. Several servers in one process share one thread.
+- `stop()`
+- `poll() -> int`: Look once and return the number of new calls. The first time only marks the place.
+
+- `usage`: [`Usage`](#usage)
 
 ## Classes
 
@@ -202,6 +358,12 @@ Stores and reads everything. Nothing is created until the first use.
 - `close()`: Close the connections to a database server. The next use opens them again.
 - `log_execution(function_id: str, args: tuple, kwargs: dict, result: Any, execution_time: Optional[float] = None, success: bool = True)`: Record one ordinary call of a decorated function.
 - `get_execution_history(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: Recorded calls of a function, newest first.
+- `get_calls(function_id: Optional[str] = None, limit: int = 100, columns: Optional[Iterable[str]] = None) -> list[dict[str, Any]]`: The newest calls first, of one function or of all.
+- `open_alert(function_id: str, kind: str, message: str, data: dict[str, Any]) -> bool`: Record a problem. False if it is already open, also if another server was faster.
+- `close_alert(alert: dict[str, Any], status: str, last_call: Optional[int] = None, username: Optional[str] = None) -> bool`: Set `resolved` or `accepted`. False if somebody else closed it first.
+- `get_alerts(limit: Optional[int] = None, **where: Any) -> list[dict[str, Any]]`
+- `save_comparison(comparison: dict[str, Any])`
+- `get_comparisons(limit: int = 20, **where: Any) -> list[dict[str, Any]]`
 - `save_run(report: dict[str, Any])`: Save a finished run and its individual results together.
 - `get_runs(function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]`: Newest runs first, without the full report.
 - `get_run(run_id: str) -> Optional[dict[str, Any]]`: The full report of a run, or None if there is none with this id.
@@ -240,10 +402,22 @@ Stores and reads everything. Nothing is created until the first use.
 - `get_webhooks() -> list[dict[str, Any]]`: All receivers with their secrets, newest first.
 - `set_webhook_status(webhook_id: int, status: str)`: Remember how the last delivery went.
 - `delete_webhook(webhook_id: int) -> int`: Delete a receiver. Returns 0 if there is none with this id.
+- `add_usage(row: dict[str, Any])`
+- `get_usage(by: tuple[str, ...], since: str, function_id: Optional[str] = None) -> list[dict[str, Any]]`: The recorded usage since a time, added up by the columns in `by`.
+- `set_price(model: str, price: dict[str, Optional[float]])`
+- `get_prices() -> dict[str, dict[str, Any]]`: Model -> its prices, see tokens.PRICES.
+- `delete_price(model: str) -> int`
+- `add_budget(**values: Any) -> dict[str, Any]`
+- `get_budgets() -> list[dict[str, Any]]`
+- `update_budget(budget_id: int, where: dict[str, Any], values: dict[str, Any]) -> int`: Change a budget if it still has the values in `where`.
+- `delete_budget(budget_id: int) -> int`
 - `get_all_functions() -> list[str]`: Every function with recorded activity.
 - `get_function_stats(function_id: str) -> dict[str, Any]`: Counts and averages of a function, and the scores of its latest run.
 - `get_summary() -> dict[str, Any]`: Totals over all functions.
-- `cleanup_old_data(days_old: int = 30)`: Delete calls, results and runs older than `days_old` days.
+- `cleanup_old_data(days_old: int = 30)`: Delete calls, results, runs, comparisons and usage older than `days_old` days.
+
+    Usage stays for at least 31 days, since budgets for the month need it.
+
 
 ### `Accounts`
 
@@ -287,6 +461,8 @@ Parses, analyses and improves prompts.
     - `tried`: Prompts that were already measured, with their scores.
     - `save`: Whether to record the proposal in the storage.
 
+    Raises BudgetExceeded if a budget does not allow to ask the LLM.
+
 - `get_improvement_history(function_id: str) -> list[dict[str, Any]]`: Better prompts that were found or proposed for a function, newest first.
 
 ### `PromptImprovement`
@@ -314,17 +490,18 @@ Heuristic scores (0 to 1) and findings for a prompt.
 ### `TestRunner`
 
 ```python
-TestRunner(storage_manager: StorageManager, prompt_improver: PromptImprover, pool_manager: Optional[TestDataPoolManager] = None)
+TestRunner(storage_manager: StorageManager, prompt_improver: PromptImprover, pool_manager: Optional[TestDataPoolManager] = None, usage: Optional[Usage] = None)
 ```
 
 Runs tests and records what they show.
 
 - `add_test_callback(callback: Callable[[TestResult], None])`: Call `callback` with every result as soon as it is known.
 - `add_run_callback(callback: Callable[[TestRunReport], None])`: Call `callback` with the report of every run when it is finished.
-- `run(function_id: str, max_iterations: Optional[int] = None, target_score: Optional[float] = None, auto_improve: Optional[bool] = None, test_cases: Optional[list] = None, concurrency: Optional[int] = None, prompts: Optional[list[str]] = None) -> TestRunReport`: Test a function and, unless told otherwise, look for a better prompt.
+- `run(function_id: str, max_iterations: Optional[int] = None, target_score: Optional[float] = None, auto_improve: Optional[bool] = None, test_cases: Optional[list] = None, concurrency: Optional[int] = None, prompts: Optional[list[str]] = None, repeat: Optional[int] = None, priority: Optional[str] = None) -> TestRunReport`: Test a function and, unless told otherwise, look for a better prompt.
 
-    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`.
+    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`. With `priority` only cases that are at least this important run. The most important ones always come first. With `repeat` every case runs several times: its score is the average, and the spread shows how stable the function is. When a budget is used up, the run ends before the next LLM call and the report has what was measured until then.
 
+- `measurement(function_id: str, test_cases: Optional[list] = None, concurrency: Optional[int] = None, repeat: Optional[int] = None) -> 'Measurement'`: Compare prompts and models of your choice. Unlike `run()` it records nothing.
 - `run_automated_tests(function_id: str, max_iterations: Optional[int] = None) -> list[TestResult]`: Like `run()`, returning only the individual results.
 - `run_all(**options) -> list[TestRunReport]`: Run every registered function.
 - `get_test_results(function_id: str) -> list[dict[str, Any]]`: Recorded results of a function from all runs, newest first.
@@ -372,6 +549,12 @@ Everything one test run found out.
 - `best_score: float`: the best version tried
 - `best_parameters: dict[str, Any]`
 - `notes: list[str]`
+- `repeat: int`: how often each case ran
+- `is_mock: bool`: the mock provider answered, at least in part
+- `test_pool: Optional[dict[str, Any]]`
+- `stopped: Optional[str]`
+- `incomplete: bool`
+- `usage: dict[str, Any]`
 
 - `passed`: Whether the function reaches the target as it is, without changes.
 - `improved`: Whether a version scored better than the unchanged function.
@@ -396,6 +579,9 @@ Input and outputs are kept in a form that JSON can store.
 - `duration: float`
 - `weight: float`
 - `metadata: dict[str, Any]`
+- `input_tokens: Optional[int]`
+- `output_tokens: Optional[int]`
+- `cached: bool`: at least one reply came from the cache, so the duration says little
 
 - `to_dict() -> dict[str, Any]`: The result as a dict that JSON can store.
 
@@ -405,13 +591,25 @@ Input and outputs are kept in a form that JSON can store.
 TestDataPoolManager(pools_dir: Optional[str] = None)
 ```
 
-Reads and writes pools, one JSON file per pool.
+Reads and writes pools, one JSON file per pool. Every change makes a new version.
 
 - `pools_dir`: Folder of the pool files.
-- `create_pool(pool: TestDataPool) -> bool`: Write a pool, replacing one with the same name.
+- `create_pool(pool: TestDataPool, *, replace: bool = True, author: Optional[str] = None, note: str = '') -> bool`: Write a pool, by default replacing one with the same name.
+
+    To change a stored pool while others may do the same, use `edit()`.
+
+- `edit(name: str, *, author: Optional[str] = None, note: str = '', base_version: Optional[int] = None) -> Iterator[TestDataPool]`: Change a stored pool: `with manager.edit("greet") as pool: ...`.
+
+    Nobody else can change it inside the `with` block, and everything done there becomes one version, or nothing if there is an error. `base_version` is the version that the person making the change has seen. If somebody else changed the same case since then, the result is a PoolConflictError. Changes to other cases do not matter.
+
 - `load_pool(name: str) -> Optional[TestDataPool]`: Read a pool, or return None when there is none with this name.
+- `require_pool(name: str) -> TestDataPool`: Like `load_pool()`, but an error when there is none.
 - `list_pools() -> list[str]`: The names of all pools, sorted.
-- `delete_pool(name: str) -> bool`: Delete a pool. Returns False when there is none with this name.
+- `delete_pool(name: str, purge: bool = False) -> bool`: Delete a pool. Its versions stay and can be restored, unless `purge` is set.
+- `get_versions(name: str, limit: int = 50) -> list[dict[str, Any]]`: The newest versions first, without their cases. Also works for a deleted pool.
+- `get_version(name: str, number: int) -> Optional[dict[str, Any]]`: `version`, `created`, `author`, `note` and the `pool` as it was then.
+- `compare_versions(name: str, old: int, new: Optional[int] = None) -> dict[str, Any]`: What changed between two versions. Without `new`, up to the present state.
+- `restore_version(name: str, number: int, *, author: Optional[str] = None, base_version: Optional[int] = None) -> TestDataPool`: Make an old version the present one, as a new version. Brings back deleted pools.
 - `get_test_case(name: str, case_id: str) -> Optional[TestCase]`: One case of a stored pool, or None.
 - `add_test_case(name: str, test_case: TestCase, case_type: str = 'test_cases') -> bool`: Add a case to a stored pool. Returns False when the pool does not exist.
 - `get_statistics(name: str) -> dict[str, Any]`: Counts, average weight and tags of a stored pool. Empty when there is none.
@@ -427,11 +625,18 @@ A named set of test cases, by default for the function of the same name.
 - `edge_cases: list[TestCase]`
 - `negative_cases: list[TestCase]`
 - `metadata: dict[str, Any]`
+- `version: int`
+- `modified: bool`
 
 - `all_cases`: The cases of all three types.
 - `total_cases`: How many cases there are.
+- `identity() -> dict[str, Any]`: Tells which content this is, for the report of a test run.
 - `average_weight`: The mean weight of the cases. 0 for an empty pool.
-- `add_test_case(input_data: Any, expected_output: Any = None, description: str = '', weight: float = 1.0, tags: Optional[list[str]] = None, case_id: Optional[str] = None, case_type: str = 'test_cases') -> TestCase`: Add a case and return it. An id is generated unless one is given.
+- `add_test_case(input_data: Any, expected_output: Any = None, description: str = '', weight: float = 1.0, tags: Optional[list[str]] = None, case_id: Optional[str] = None, case_type: str = 'test_cases', priority: str = 'normal', category: str = '') -> TestCase`: Add a case and return it. An id is generated unless one is given.
+- `free_id(taken: Collection[str]) -> str`: A new id in the style of the pool that is not in `taken`.
+- `update_test_case(case_id: str, changes: dict[str, Any]) -> TestCase`: Change fields of a case (see CASE_FIELDS) and return the new one.
+- `remove_test_case(case_id: str) -> TestCase`
+- `cases_by_id() -> dict[str, dict[str, Any]]`: Every case as a dict that also has its `type`.
 - `get_cases_by_tag(tag: str) -> list[TestCase]`: The cases that have this tag.
 - `get_cases_by_weight_range(min_weight: float, max_weight: float) -> list[TestCase]`: The cases with a weight between the two, both included.
 - `get_random_case(include_edge: bool = True, include_negative: bool = True) -> TestCase`: Pick a case at random, in proportion to the weights.
@@ -446,6 +651,49 @@ One input and the output expected for it.
 - `weight: float`
 - `tags: list[str]`
 - `description: str`
+- `priority: str`
+- `category: str`
+
+### `PoolAssistant`
+
+```python
+PoolAssistant(runner: TestRunner)
+```
+
+Reads functions through the test runner and asks the LLM.
+
+- `generate(pool: TestDataPool, count: int = 10, function_id: Optional[str] = None, instructions: str = '') -> dict[str, Any]`: Let the LLM write `cases` that the pool does not have yet.
+
+    They come from the description, the prompt and the arguments of a function (by default the loaded one that uses the pool) and from the cases that exist. `is_mock` means that there is no LLM and no case.
+
+- `classify(pool: TestDataPool, method: str = 'auto', overwrite: bool = False) -> dict[str, Any]`: Propose a category and more tags for the cases of a pool.
+
+    `auto` asks the LLM if there is one and follows fixed rules otherwise. Existing tags always stay. Cases that have a category are skipped unless `overwrite` is set.
+
+
+### `PoolConflictError`
+
+```python
+PoolConflictError()
+```
+
+Somebody else changed the same thing in the meantime.
+
+### `NotInPoolError`
+
+```python
+NotInPoolError()
+```
+
+The pool, the case or the version does not exist.
+
+### `check_pool`
+
+```python
+check_pool(pool: TestDataPool, min_cases: int = MIN_CASES) -> list[dict[str, Any]]
+```
+
+What deserves attention: `kind`, `severity`, `message` and `case_ids`.
 
 ## Optimization
 
@@ -466,7 +714,7 @@ Generates prompt variations, scores their outputs and refines the best one.
 - `async refine(best: dict[str, Any], request: Request) -> Optional[str]`: Have the LLM rewrite the best prompt to fix what the judge criticised.
 - `async stream(request: Request, stop_event: Optional[Event] = None) -> AsyncIterator[dict[str, Any]]`: Optimize and yield progress events.
 
-    The last event is `final_results`, or `stopped` when `stop_event` was set. Raises RuntimeError when every variation failed.
+    The last event is `final_results`, or `stopped` when `stop_event` was set. Raises RuntimeError when every variation failed. When a budget is used up, the results are those of the variations measured until then.
 
 - `async optimize(request: Request, on_progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]`: Optimize and return the final results. `on_progress` gets a message per step.
 
@@ -630,6 +878,8 @@ LLMProvider()
 
 Base class. Subclass it and pass an instance to set_provider() for others.
 
+`ask()` should tell the tokens with report_usage(). Otherwise they are unknown.
+
 - `async ask(system_prompt: str, user_input: str, **kwargs) -> str`: Send one request and return the text of the answer. Errors are raised.
 
     `kwargs` holds the extra arguments of ask_llm() that the provider accepts.
@@ -730,6 +980,68 @@ reset_cache()
 ```
 
 Forget the caches of this process. Replies in Redis stay there.
+
+## Usage and budgets
+
+### `Usage`
+
+```python
+Usage(storage: StorageManager)
+```
+
+The recorded usage, the prices of the models and the budgets.
+
+- `record(attempts: list[dict[str, Any]], status: str = 'ok', duration: Optional[float] = None)`: Record one call, of which each model that worked on it has an entry in `attempts`.
+
+    A storage problem must not break the function that made the call.
+
+- `check(model: Optional[str])`: Raise BudgetExceeded if a budget does not allow another call of `model` now.
+- `limit(max_tokens: Optional[int] = None, max_cost: Optional[float] = None) -> Iterator[Ledger]`: A budget for everything that is tested inside the `with` block, together.
+
+    `max_cost` is in US dollars. The result counts what is used.
+
+- `prices() -> dict[str, dict[str, Any]]`
+- `set_price(model: Any, input_price: Any, output_price: Any, cached_input_price: Any = None, cache_write_price: Any = None) -> dict[str, Any]`: Set what a model costs, in US dollars for a million tokens.
+
+    It also applies to usage from before.
+
+- `remove_price(model: str) -> bool`
+- `statistics(days: int = 30, function_id: Optional[str] = None) -> dict[str, Any]`: Tokens and cost of the last `days` days, today included, in UTC.
+
+    `by_day` leaves out days without calls.
+
+
+### `report_usage`
+
+```python
+report_usage(
+    input_tokens: Optional[int],
+    output_tokens: Optional[int],
+    *,
+    model: Optional[str] = None,
+    provider: Optional[str] = None,
+    cached_tokens: Optional[int] = None,
+    cache_write_tokens: Optional[int] = None,
+    duration: Optional[float] = None,
+)
+```
+
+Tell how many tokens an LLM call used. None means unknown.
+
+A provider calls it in `ask()`, more than once if several models worked on the request; the last one gave the answer. A function that uses an SDK without ask_llm() calls it after each request, with the `model`.
+
+- `input_tokens`: All of the input, including the next two.
+- `cached_tokens`: Input that the provider read from its prompt cache.
+- `cache_write_tokens`: Input that the provider wrote to its prompt cache.
+- `duration`: Seconds. ask_llm() measures it.
+
+### `BudgetExceeded`
+
+```python
+BudgetExceeded()
+```
+
+A budget does not allow another LLM call.
 
 ## Plugins
 

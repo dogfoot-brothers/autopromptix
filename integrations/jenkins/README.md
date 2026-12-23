@@ -40,6 +40,7 @@ pipeline {
 | `function` | Only this function | all |
 | `failUnder` | Target score, 0 to 1 | the decorator's |
 | `concurrency` | Test cases at the same time | 1 |
+| `maxTokens`, `maxCost` | Stop when the tests used this many tokens or US dollars | no limit |
 | `improve` | Also search for better prompts | `false` |
 | `unstable` | A missed target makes the build unstable, not failed | `false` |
 | `reportDir` | Folder for the reports | `autopromptix-report` |

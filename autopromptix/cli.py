@@ -13,14 +13,38 @@ from pathlib import Path
 from time import sleep as _wait
 from typing import Optional
 
-from . import config
-from .core import accounts, get_provider, get_test_registry, insights, storage, test_runner
+from . import cli_pool, cli_usage, config
+from .core import (
+    accounts,
+    call_watcher,
+    failure_analysis,
+    get_provider,
+    get_test_registry,
+    insights,
+    monitor,
+    prompt_comparison,
+    refactoring,
+    storage,
+    test_runner,
+    usage,
+    webhooks,
+)
 from .core.accounts import ROLES
+from .core.budgets import BudgetExceeded
+from .core.comparison import GROUPINGS
+from .core.diagnosis import diagnose_run, explain_failures
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
-from .core.reports import prompt_diff, render_reports, write_report
+from .core.quality import assess
+from .core.reports import (
+    describe_usage,
+    pool_label,
+    prompt_diff,
+    render_reports,
+    write_report,
+)
 from .core.runtime import run_sync
-from .core.test_data_pool import load_cases
-from .core.test_runner import BASELINE, better_prompt
+from .core.test_data_pool import PRIORITIES, load_cases
+from .core.test_runner import BASELINE, NoMatchingCasesError, better_prompt
 from .core.values import to_json
 from .version import __version__
 
@@ -68,6 +92,19 @@ def _load_all(targets: list[str]):
         load_target(target)
 
 
+def _matching_functions(name: Optional[str]) -> list[str]:
+    """The loaded functions, or those with this full id or its end, like ``Class.method``."""
+    return [f for f in get_test_registry() if not name or f".{f}".endswith(f".{name}")]
+
+
+def _one_function(name: Optional[str]) -> str:
+    found = _matching_functions(name)
+    if len(found) != 1:
+        choice = f" Choose one with --function: {', '.join(found)}" if found else ""
+        raise ValueError(f"{len(found)} functions match, but exactly one is needed.{choice}")
+    return found[0]
+
+
 def serve(args) -> int:
     # Flask is only needed here.
     from .api import APIServer, DashboardServer
@@ -107,16 +144,16 @@ def serve(args) -> int:
 
 
 def test(args) -> int:
-    """Exit code 0: every function reaches its target. 1: one misses it. 2: one could not run."""
+    """Exit code 0: every function reaches its target. 1: one misses it. 2: one could not run.
+
+    3: a budget ended a run early.
+    """
     _load_all(args.targets)
-    function_ids = list(get_test_registry())
-    if args.function:
-        # The full id or its end, such as "function" or "Class.method".
-        function_ids = [f for f in function_ids if f".{f}".endswith(f".{args.function}")]
+    function_ids = _matching_functions(args.function)
     if not function_ids:
         raise ValueError("No matching functions. Decorate them with @autopromptix.test(...)")
 
-    reports, errors = [], {}
+    reports, errors, skipped = [], {}, []
     for function_id in function_ids:
         try:
             report = test_runner.run(
@@ -125,13 +162,23 @@ def test(args) -> int:
                 target_score=args.fail_under,
                 auto_improve=args.improve,
                 concurrency=args.concurrency,
+                repeat=args.repeat,
+                priority=args.priority,
             )
             reports.append(report)
+        except NoMatchingCasesError as error:
+            skipped.append(str(error))
         except Exception as error:  # The other functions still get their turn.
             errors[function_id] = str(error) or type(error).__name__
 
+    for text in skipped:
+        print(f"SKIP  {text}", file=sys.stderr)
+    if skipped and not reports and not errors:
+        raise ValueError("Nothing was tested")
+
     failed = sum(not report.passed for report in reports)
-    exit_code = 2 if errors else 1 if failed else 0
+    stopped = any(report.stopped for report in reports)
+    exit_code = 2 if errors else cli_usage.OVER_BUDGET if stopped else 1 if failed else 0
     everything = [r.to_dict() for r in reports] + [
         {"function_id": function_id, "passed": False, "error": error}
         for function_id, error in errors.items()
@@ -143,14 +190,21 @@ def test(args) -> int:
         return exit_code
 
     for report in reports:
+        pool = pool_label(report.to_dict())
         print(
-            f"{'PASS' if report.passed else 'FAIL'}  {report.function_id}  "
+            f"{'STOP' if report.incomplete else 'PASS' if report.passed else 'FAIL'}  "
+            f"{report.function_id}  "
             f"score {report.initial_score:.2f} (target {report.target_score:.2f}, "
-            f"{report.case_count} cases)"
+            f"{report.case_count} cases{f', {pool}' if pool else ''})"
         )
+        stored = report.to_dict()
+        advice = {d["test_name"]: d for d in diagnose_run(stored)}
         for result in report.results:
             if result.prompt_version == BASELINE and not result.passed:
                 print(f"      {result.test_name}: {result.error or f'score {result.score:.2f}'}")
+                if result.test_name in advice:
+                    print(f"        {_advice(advice[result.test_name])}")
+        _print_quality(assess(stored))
         if report.improved:
             print(f"      Best version found: {report.best_score:.2f}")
             prompt = better_prompt(report.to_dict())
@@ -158,6 +212,9 @@ def test(args) -> int:
                 print("      Prompt:\n        " + prompt.replace("\n", "\n        "))
             for name, value in report.best_parameters.items():
                 print(f"      {name}: {value}")
+        used = describe_usage(report.to_dict())
+        if used:
+            print(f"      Usage: {used}")
         for note in report.notes:
             print(f"      Note: {note}")
     for function_id, error in errors.items():
@@ -165,6 +222,159 @@ def test(args) -> int:
     summary = f"\n{len(reports) - failed} passed, {failed} failed"
     print(summary + (f", {len(errors)} could not run" if errors else ""))
     return exit_code
+
+
+def _advice(diagnosis: dict) -> str:
+    return f"{diagnosis['label']}. {diagnosis['suggestion']}"
+
+
+def _print_quality(quality: dict):
+    level = "not at all" if quality["level"] == "none" else quality["level"]
+    print(f"      How far to trust the score: {level} ({quality['trust']:.2f})")
+    for reason in quality["reasons"]:
+        if reason["severity"] == "warning":
+            print(f"        {reason['message']}")
+
+
+def failures(args) -> int:
+    """Why the cases of one run failed, or what the failures of several runs have in common."""
+    if args.run_id:
+        run = storage.get_run(args.run_id)
+        if run is None:
+            raise ValueError("Test run not found")
+        found, note = explain_failures(run) if args.llm else (diagnose_run(run), None)
+        for diagnosis in found:
+            print(f"{diagnosis['test_name']}: {diagnosis['label']}. {diagnosis['explanation']}")
+            print(f"    {diagnosis['suggestion']}")
+        print(note or ("" if found else "Every case passed."))
+        return 0
+    if args.llm:
+        raise ValueError("--llm explains one run. Name it with --run")
+    found = failure_analysis.patterns(args.function, args.runs)
+    print(f"{found['failed_cases']} of {found['cases']} cases fail ({found['runs']} runs)")
+    for diagnosis in found["diagnoses"]:
+        names = ", ".join(diagnosis["examples"])
+        print(f"  {diagnosis['cases']}  {diagnosis['label']}: {names}")
+    for text in found["concentrations"]:
+        print(f"WARNING  {text}")
+    if found["failed_cases"] and not found["concentrations"]:
+        print("The failures do not clearly concentrate anywhere.")
+    return 0
+
+
+def compare(args) -> int:
+    _load_all(args.targets)
+    result = prompt_comparison.compare(
+        _one_function(args.function),
+        args.prompts,
+        args.model,
+        args.by,
+        concurrency=args.concurrency,
+        repeat=args.repeat,
+    )
+    if args.json:
+        print(to_json(result, indent=2))
+        return 0
+    for number, variant in enumerate(result["variants"], 1):
+        print(
+            f"[{number}] {variant['label']}: score {variant['score']:.2f}, "
+            f"{variant['passed_cases']} of {result['case_count']} passed, "
+            f"{variant['average_seconds']:.1f} s per call"
+        )
+    print()
+    for scenario in result["scenarios"]:
+        scores = "  ".join(
+            f"[{n}] {'-' if s['score'] is None else format(s['score'], '.2f')}"
+            for n, s in enumerate(scenario["scores"], 1)
+        )
+        if scenario["best"] is None:
+            verdict = "no difference"
+        else:
+            verdict = f"[{scenario['best'] + 1}] leads"
+            verdict += "" if scenario["clear"] else ", but that can be chance"
+        print(f"{scenario['name']} ({scenario['cases']}): {scores}  {verdict}")
+    for note in result["notes"]:
+        print(f"Note: {note}")
+    return 0
+
+
+def refactor(args) -> int:
+    _load_all(args.targets)
+    function_id = _one_function(args.function)
+    if not args.test:
+        advice = refactoring.suggest(function_id, args.prompt)
+        if advice["prompt"] is None:
+            raise ValueError("No prompt was found in the function")
+        for suggestion in advice["suggestions"]:
+            print(suggestion["message"])
+            for detail in suggestion["details"]:
+                print(f"    {detail}")
+        print("Measure them with --test" if advice["suggestions"] else "Nothing to tidy up.")
+        return 0
+    result = refactoring.test(
+        function_id, args.prompt, concurrency=args.concurrency, repeat=args.repeat
+    )
+    for step in result["steps"]:
+        print(
+            f"{'ADOPTED ' if step['adopted'] else 'REJECTED'}  {step['message']} "
+            f"Score {step['score']:.2f}, before {step['score_before']:.2f}"
+        )
+    if result["changed"]:
+        print(
+            f"\n{result['words_before']} words became {result['words_after']}. "
+            f"Saved as version {result['saved_version']}:\n\n{result['prompt']}"
+        )
+    else:
+        print("The prompt stays as it is.")
+    for note in result["notes"]:
+        print(f"Note: {note}")
+    return 0
+
+
+def _seconds(value: Optional[float]) -> str:
+    return "-" if value is None else f"{value:.2f} s"
+
+
+def show_monitoring(args) -> int:
+    """Exit code 1 if there are open alerts, for use in scripts."""
+    found = monitor.overview(args.minutes, args.function)
+    for f in found["functions"]:
+        print(
+            f"{f['function_id']}: {f['calls']} calls, {f['failures']} failed, median "
+            f"{_seconds(f['median_seconds'])}"
+            + (f", {f['calls_missing']} more calls needed to judge" if f["calls_missing"] else "")
+        )
+    if not found["functions"]:
+        print(f"No calls in the last {args.minutes} minutes.")
+    for alert in found["alerts"]:
+        print(f"ALERT  since {alert['timestamp']} UTC: {alert['message']}")
+    if not args.watch:
+        return 1 if found["alerts"] else 0
+
+    @call_watcher.add_listener
+    def show(calls, missed):
+        for call in calls:
+            if args.function in (None, call["function_id"]):
+                state = call["error"] or "ok"
+                note = "" if call["unusual"] in (None, "failed") else f"  {call['unusual']}"
+                print(
+                    f"{call['timestamp']}  {call['function_id']}  {_seconds(call['seconds'])}  "
+                    f"{state}{note}",
+                    flush=True,
+                )
+
+    def show_alert(event, text, data):
+        if event.startswith("alert.") and args.function in (None, data["function_id"]):
+            print(f"ALERT  {text}", flush=True)
+
+    webhooks.add_listener(show_alert)
+    print("Press Ctrl+C to stop", flush=True)
+    try:
+        while True:
+            call_watcher.poll()
+            _wait(config.monitor_seconds() or 2)
+    except KeyboardInterrupt:
+        return 0
 
 
 def report(args) -> int:
@@ -209,15 +419,17 @@ def prompts(args) -> int:
 
 def optimize_file(args) -> int:
     results = run_sync(optimize_many(load_cases(args.file), args.concurrency))
-    failed = sum("error" in result for result in results)
+    stopped = any(result.get("stopped") for result in results)
+    failed = any("error" in result and not result.get("stopped") for result in results)
+    exit_code = 2 if failed else cli_usage.OVER_BUDGET if stopped else 0
     if args.json:
         print(to_json(results, indent=2))
-        return 2 if failed else 0
+        return exit_code
     for number, result in enumerate(results, 1):
         print(f"--- {number}: {result.get('error') or result['message']}")
         if "error" not in result:
             print(result["best_prompt"])
-    return 2 if failed else 0
+    return exit_code
 
 
 def optimize(args) -> int:
@@ -233,13 +445,14 @@ def optimize(args) -> int:
         print(message, file=sys.stderr)
 
     result = run_sync(PromptOptimizer().optimize(request, None if args.json else show))
+    exit_code = cli_usage.OVER_BUDGET if result["stopped"] else 0
     if args.json:
         print(to_json(result, indent=2))
-        return 0
+        return exit_code
     if result["is_mock"]:
         print("Warning: mock provider: the scores mean nothing. Set an API key.", file=sys.stderr)
     print(f"\n{result['message']}\n\n{result['best_prompt']}")
-    return 0
+    return exit_code
 
 
 def _read_password(args) -> str:
@@ -318,6 +531,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
     p.add_argument("--max-iterations", type=int, help="most prompt versions to try (default: 10)")
     p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
+    p.add_argument("--repeat", type=int, help="how often to run each case (default: 1)")
+    p.add_argument(
+        "--priority",
+        choices=PRIORITIES,
+        help="only cases that are at least this important; functions without any are skipped",
+    )
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
     p.add_argument("--json", action="store_true", help="print full reports as JSON")
     p.add_argument(
@@ -327,6 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
     )
+    cli_usage.add_limits(p)
     p.set_defaults(run=test)
 
     p = commands.add_parser("report", help="write a report about recorded test runs")
@@ -347,6 +567,51 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(run=prompts)
 
+    def add_measuring(name: str, run, help: str):
+        p = commands.add_parser(name, help=help)
+        p.add_argument("targets", nargs="+", metavar="FILE_OR_MODULE")
+        p.add_argument("--function", help="name or full id; needed if there are several")
+        p.add_argument("--concurrency", type=int, help="cases to run at the same time")
+        p.add_argument("--repeat", type=int, help="how often to run each case")
+        cli_usage.add_limits(p)
+        p.set_defaults(run=run)
+        return p
+
+    p = add_measuring("compare", compare, "compare saved prompts and models on groups of cases")
+    p.add_argument("--prompts", type=int, nargs="+", default=[], metavar="VERSION")
+    p.add_argument(
+        "--model",
+        action="append",
+        default=[],
+        help="openai, or openai:gpt-4o for a certain model (repeatable)",
+    )
+    p.add_argument("--by", choices=GROUPINGS, default="tag", help="default: %(default)s")
+    p.add_argument("--json", action="store_true")
+
+    p = add_measuring("refactor", refactor, "suggest how to tidy up a prompt")
+    p.add_argument("--prompt", type=int, metavar="VERSION", help="default: the one in the code")
+    p.add_argument(
+        "--test", action="store_true", help="measure the suggestions and save what does no harm"
+    )
+
+    p = commands.add_parser("failures", help="show why cases fail and what they have in common")
+    p.add_argument("--function", help="only this function (full id)")
+    p.add_argument("--runs", type=int, default=10, help="newest runs to look at (default: 10)")
+    p.add_argument("--run", dest="run_id", metavar="RUN_ID", help="explain each case of this run")
+    p.add_argument("--llm", action="store_true", help="with --run: ask the LLM as well")
+    p.set_defaults(run=failures)
+
+    p = commands.add_parser(
+        "monitor", help="show the calls of decorated functions; exit code 1 with open alerts"
+    )
+    p.add_argument("--function", help="only this function (full id)")
+    p.add_argument("--minutes", type=int, default=60, help="how far back (default: 60)")
+    p.add_argument(
+        "--watch", action="store_true",
+        help="keep showing new calls and send alerts, without a server",
+    )  # fmt: skip
+    p.set_defaults(run=show_monitoring)
+
     p = commands.add_parser("optimize", help="turn a request into a better prompt")
     p.add_argument("request", nargs="?", help="what you would ask the model")
     p.add_argument("--file", help="a JSON, JSON Lines or YAML file with several requests")
@@ -362,7 +627,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="further requirement (repeatable)",
     )  # fmt: skip
     p.add_argument("--json", action="store_true", help="print the full result as JSON")
+    cli_usage.add_limits(p)
     p.set_defaults(run=optimize)
+
+    cli_pool.add_commands(commands)
+    cli_usage.add_commands(commands)
 
     users = commands.add_parser("user", help="manage who may use the server")
     actions = users.add_subparsers(dest="action", required=True)
@@ -396,7 +665,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     args = build_parser().parse_args(argv)
     try:
-        return args.run(args)
+        # Commands that call the LLM have these options.
+        with usage.limit(getattr(args, "max_tokens", None), getattr(args, "max_cost", None)):
+            return args.run(args)
+    except BudgetExceeded as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return cli_usage.OVER_BUDGET
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

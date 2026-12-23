@@ -10,8 +10,11 @@ Running the prompt tests for every change shows it before your users do.
 | 0 | All functions reached their target |
 | 1 | At least one function missed its target |
 | 2 | A file could not be loaded, or a function could not be tested. The other functions are tested all the same |
+| 3 | A [budget](USAGE_AND_BUDGETS.md#in-ci) ended a run early |
 
-In CI, functions are only tested, not improved, unless you ask for it with `--improve`.
+In CI, functions are only tested, not improved, unless you ask for it with `--improve`. To limit what
+that costs, use `--max-tokens` or `--max-cost`, and [`--priority high`](TEST_DATA.md#priority-or-weight)
+for the most important cases only.
 
 ## GitHub
 

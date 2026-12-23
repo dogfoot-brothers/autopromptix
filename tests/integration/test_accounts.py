@@ -73,7 +73,7 @@ def test_every_endpoint_but_the_login_is_closed(users):
         for method in rule.methods - {"HEAD", "OPTIONS"}:
             url = rule.rule.replace("<int:", "<").replace("<", "").replace(">", "")
             # Numbers in the path have to look like numbers.
-            for name in ("token_id", "webhook_id", "number"):
+            for name in ("token_id", "webhook_id", "budget_id", "alert_id", "number"):
                 url = url.replace(name, "1")
             status = client.open(url, method=method, json={}).status_code
             assert (status == 401) == (path not in open_paths), rule

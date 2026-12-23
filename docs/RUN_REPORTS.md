@@ -8,7 +8,11 @@ dashboard, as a [file](#reports-as-files), and in Python as the result of `test_
 ```text
 FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
       case_1: score 0.27
+        Extra text around the right answer. Say: reply with only "billing" or the like, no explanation.
       case_2: ConnectionError: the model did not answer
+      How far to trust the score: low (0.23)
+        3 cases: with so few, the share of passed cases in real use can be anywhere from 0% to 56%.
+        The function raised an error in 1 of 3 cases. Their score of 0 says nothing about the prompt.
       Best version found: 1.00
       Prompt:
         Decide which team gets the ticket. Answer with one word.
@@ -18,12 +22,20 @@ FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
 1. **PASS or FAIL**, and the score, are about your function **as it is in the code**. A better version that
    was found does not turn FAIL into PASS.
 2. **The cases listed** are those below the target, with their score or their error. A run can pass
-   although some are listed, since the target is compared with the average.
-3. **Best version found** appears only if something scored better, with the prompt or the parameter
+   although some are listed, since the target is compared with the average. The line below a case is
+   [what probably went wrong](MONITORING.md#why-did-this-case-fail).
+3. **How far to trust the score** rates the evidence and not the prompt, see
+   [Can I trust this score?](MONITORING.md#can-i-trust-this-score)
+4. **Best version found** appears only if something scored better, with the prompt or the parameter
    behind it. Copy it into your code to use it.
-4. **Notes** say what limits the meaning of the scores. Read them before you trust a number.
+5. **Notes** say what limits the meaning of the scores. Read them before you trust a number.
 
-A function that could not be tested at all is shown as `ERROR` with the reason.
+With a pool, the first line also names the pool and its version. If the LLM reported its tokens, a line
+`Usage` shows [what the run needed](USAGE_AND_BUDGETS.md).
+
+`STOP` in place of PASS or FAIL means that a [budget](USAGE_AND_BUDGETS.md#budgets) ended the run before
+every case was measured. A function that could not be tested at all is shown as `ERROR` with the
+reason, and one without a case of the wanted priority as `SKIP`.
 
 ## The scores
 
@@ -36,12 +48,17 @@ A function that could not be tested at all is shown as `ERROR` with the reason.
 | `improved` | `best_score` is higher than `initial_score` |
 | `initial_prompt`, `best_prompt` | The prompts behind the two scores |
 | `best_parameters` | For example `{"temperature": 0.3}`, if another value scored better |
+| `repeat` | How often each case ran |
+| `test_pool` | Name, version and digest of the [pool](TEST_DATA.md) that the cases came from |
+| `usage` | Tokens and cost of the whole run |
+| `stopped`, `incomplete` | Why a budget ended the run, and whether cases of your unchanged function are missing |
+| `is_mock` | The mock model answered, so the scores mean nothing |
 
 Each score is the average over the cases, taking their `weight` into account.
 
 How much is a difference worth? With 5 cases, one single case moves the score by up to 0.20. And a
-model can answer the same question differently each time. Run the test twice without changing
-anything: a difference smaller than what you see then means nothing.
+model can answer the same question differently each time. `--repeat 3` runs each case three times and
+takes the average, so that you see how much the scores vary.
 
 ## The versions
 
@@ -60,8 +77,9 @@ scored; a version with any is never the best one.
 ## The results
 
 `results` has one entry for each case and version, with `test_name`, `prompt_version`, `input`,
-`expected_output`, `actual_output`, `score`, `passed`, `error` and `duration` in seconds. To see what a new
-prompt changed, compare the entries of the same `test_name`:
+`expected_output`, `actual_output`, `score`, `passed`, `error`, `duration` in seconds, `input_tokens` and
+`output_tokens`. If cases were repeated, these are averages, the output is that of the worst attempt,
+and `metadata` has all `attempts`. To see what a new prompt changed, compare the entries of the same `test_name`:
 
 ```python
 from autopromptix import test_runner
@@ -89,6 +107,8 @@ Look at the outputs, not only at the scores. Three patterns are common:
 | The built-in rules have no further suggestion | There is no LLM, and the few fixed additions are used up |
 | No improved prompt could be written | The provider for improvements is missing or not set up |
 | temperature was not tested | The function does not use it, or the provider does not accept it |
+| Only the ... cases with the priority ... or higher ran | The score says nothing about the others |
+| The run was stopped early | A [budget](USAGE_AND_BUDGETS.md#budgets) was used up. What was measured until then is kept |
 
 ## Reports as files
 

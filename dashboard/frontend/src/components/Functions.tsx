@@ -1,95 +1,165 @@
-import { Box, CardActionArea, CardContent, Chip, Grid, Typography } from '@mui/material'
+import { Box, Chip, Link, Typography } from '@mui/material'
 import FunctionsIcon from '@mui/icons-material/Functions'
-import StorageIcon from '@mui/icons-material/Storage'
-import { Link } from 'react-router-dom'
+import SearchOffIcon from '@mui/icons-material/SearchOff'
+import { Link as RouterLink } from 'react-router-dom'
 import { FunctionInfo, getFunctions } from '../services/api'
-import { formatScore, functionPath } from '../format'
-import { useLoad } from '../hooks'
-import { CardDescription, EmptyState, ErrorAlert, HoverCard, Loading, PageHeader } from './ui'
+import { functionPath } from '../format'
+import { useLoad, useUrlState } from '../hooks'
+import { functionStatus, gap } from '../status'
+import ListToolbar from './ListToolbar'
+import ScoreBar from './ScoreBar'
+import StatusChip from './StatusChip'
+import Time from './Time'
+import { DataTable, EmptyState, ErrorAlert, Loading, PageHeader, Section } from './ui'
 
-const FunctionCard: React.FC<{ func: FunctionInfo }> = ({ func }) => (
-  <HoverCard>
-    <CardActionArea component={Link} to={functionPath(func.id)} sx={{ height: '100%' }}>
-      <CardContent sx={{ p: 3 }}>
-        <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
-          {func.name}
-        </Typography>
-        <Typography variant="body2" color="primary.main" sx={{ fontWeight: 500, mb: 2 }}>
-          {func.module}
-        </Typography>
-        <CardDescription>{func.metadata.description}</CardDescription>
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'below', label: 'Below target' },
+  { value: 'passed', label: 'On target' },
+  { value: 'untested', label: 'Not tested' },
+  { value: 'unloaded', label: 'Not loaded' },
+]
 
-        <Box display="flex" gap={1} mb={2} flexWrap="wrap">
-          {func.stats.latest_run && (
-            <Chip
-              label={`Latest score ${formatScore(func.stats.latest_run.initial_score)}`}
-              size="small"
-              variant="outlined"
-            />
-          )}
-          {!func.registered && <Chip label="Not loaded" size="small" variant="outlined" />}
-          <Chip
-            icon={<StorageIcon />}
-            label={func.has_test_pool ? 'Has Test Pool' : 'No Test Pool'}
-            size="small"
-            color={func.has_test_pool ? 'success' : 'default'}
-            variant={func.has_test_pool ? 'filled' : 'outlined'}
-          />
-        </Box>
+const byName = (a: FunctionInfo, b: FunctionInfo) => a.name.localeCompare(b.name)
+const lastRun = (func: FunctionInfo) => func.stats.latest_run?.timestamp ?? ''
+// What can be worked on comes first: loaded functions, those furthest below their target on top.
+const urgency = (func: FunctionInfo) =>
+  !func.registered ? -2 : functionStatus(func) === 'untested' ? 0 : gap(func) || -1
 
-        {func.test_pool_info && (
-          <Box
-            sx={{
-              mt: 2,
-              p: 2,
-              backgroundColor: 'success.50',
-              borderRadius: 1,
-              border: '1px solid',
-              borderColor: 'success.200',
-            }}
-          >
-            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-              Test Pool: {func.test_pool_info.total_cases} cases
-            </Typography>
-            {func.test_pool_info.description && (
-              <Typography variant="body2" color="text.secondary">
-                {func.test_pool_info.description}
-              </Typography>
-            )}
-          </Box>
-        )}
-      </CardContent>
-    </CardActionArea>
-  </HoverCard>
-)
+const ORDERS: Record<string, { label: string; compare: typeof byName }> = {
+  attention: {
+    label: 'Needs attention first',
+    compare: (a, b) => urgency(b) - urgency(a) || byName(a, b),
+  },
+  name: { label: 'Name', compare: byName },
+  score: {
+    label: 'Lowest score first',
+    compare: (a, b) =>
+      (a.stats.latest_run?.initial_score ?? 2) - (b.stats.latest_run?.initial_score ?? 2) ||
+      byName(a, b),
+  },
+  recent: {
+    label: 'Last tested first',
+    compare: (a, b) => lastRun(b).localeCompare(lastRun(a)) || byName(a, b),
+  },
+}
 
 const Functions: React.FC = () => {
-  const { data: functions, error } = useLoad(getFunctions)
+  const { data: functions, error, reload } = useLoad(getFunctions)
+  const [search, setSearch] = useUrlState('q')
+  const [filter, setFilter] = useUrlState('show', 'all')
+  const [order, setOrder] = useUrlState('sort', 'attention')
 
-  if (error) return <ErrorAlert message={error} />
-  if (!functions) return <Loading />
+  if (!functions) return error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />
+
+  const words = search.toLowerCase().split(/\s+/)
+  const shown = functions
+    .filter((func) => {
+      const text = `${func.id} ${func.metadata.description ?? ''}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    .filter(
+      (func) =>
+        filter === 'all' ||
+        (filter === 'unloaded' ? !func.registered : functionStatus(func) === filter),
+    )
+    .sort((ORDERS[order] ?? ORDERS.attention).compare)
 
   return (
     <Box>
-      <PageHeader
-        title="Registered Functions"
-        subtitle="View and manage your AI functions registered with AutoPromptix"
-        icon={FunctionsIcon}
-      />
+      <PageHeader title="Functions" subtitle="The AI functions that AutoPromptix can test" />
 
       {functions.length === 0 ? (
-        <EmptyState icon={FunctionsIcon} title="No Functions Registered">
-          Decorate functions with @autopromptix.test and start the server with{' '}
-          <code>autopromptix serve --load your_module.py</code>
+        <EmptyState icon={FunctionsIcon} title="No functions yet">
+          Mark a function with <code>@autopromptix.test</code> and start the server with{' '}
+          <code>autopromptix serve --load your_module.py</code>. The{' '}
+          <Link component={RouterLink} to="/">
+            dashboard
+          </Link>{' '}
+          shows an example.
         </EmptyState>
       ) : (
-        <Grid container spacing={3}>
-          {functions.map((func) => (
-            <Grid item xs={12} md={6} lg={4} key={func.id}>
-              <FunctionCard func={func} />
-            </Grid>
-          ))}
-        </Grid>
+        <>
+          <ListToolbar
+            label="Search functions"
+            search={search}
+            onSearch={setSearch}
+            choices={[
+              { label: 'Show', value: filter, onChange: setFilter, options: FILTERS },
+              {
+                label: 'Order',
+                value: order in ORDERS ? order : 'attention',
+                onChange: setOrder,
+                options: Object.entries(ORDERS).map(([value, { label }]) => ({ value, label })),
+              },
+            ]}
+            shown={shown.length}
+            total={functions.length}
+          />
+          {shown.length === 0 ? (
+            <EmptyState icon={SearchOffIcon} title="No function matches">
+              Try another word or show all functions.
+            </EmptyState>
+          ) : (
+            <Section title="Results of the last test">
+              <DataTable
+                label="Functions"
+                rows={shown}
+                rowKey={(func) => func.id}
+                columns={[
+                  {
+                    label: 'Function',
+                    longText: true,
+                    value: (func) => (
+                      <>
+                        <Link
+                          component={RouterLink}
+                          to={functionPath(func.id)}
+                          sx={{ fontWeight: 600 }}
+                        >
+                          {func.name}
+                        </Link>
+                        <Typography variant="caption" color="text.secondary" component="div">
+                          {func.module}
+                        </Typography>
+                        {func.metadata.description && (
+                          <Typography variant="body2" color="text.secondary">
+                            {func.metadata.description}
+                          </Typography>
+                        )}
+                      </>
+                    ),
+                  },
+                  {
+                    label: 'Status',
+                    value: (func) => (
+                      <Box sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 0.5 }}>
+                        <StatusChip status={functionStatus(func)} />
+                        {!func.registered && (
+                          <Chip label="Not loaded" size="small" variant="outlined" />
+                        )}
+                      </Box>
+                    ),
+                  },
+                  {
+                    label: 'Score',
+                    value: ({ stats: { latest_run: run } }) =>
+                      run && <ScoreBar score={run.initial_score} target={run.target_score} />,
+                  },
+                  {
+                    label: 'Last test',
+                    value: ({ stats: { latest_run: run } }) =>
+                      run && <Time value={run.timestamp} />,
+                  },
+                  {
+                    label: 'Test pool',
+                    value: ({ test_pool_info: pool }) => pool && `${pool.total_cases} cases`,
+                  },
+                ]}
+              />
+            </Section>
+          )}
+        </>
       )}
     </Box>
   )

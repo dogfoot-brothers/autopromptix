@@ -54,6 +54,9 @@ autopromptix/
 │   │   ├── backends.py         # SQLite, PostgreSQL and MongoDB
 │   │   ├── reports.py          # Runs as HTML, Markdown, CSV, JSON and JUnit
 │   │   ├── insights.py         # Trends and what stands out
+│   │   ├── usage.py            # Records the tokens of LLM calls; tokens.py adds them up
+│   │   ├── budgets.py          # Limits for testing, and their alerts
+│   │   ├── usage_report.py     # Usage as a file; usage_advice.py finds savings
 │   │   ├── accounts.py         # Users, roles, sessions and API tokens
 │   │   ├── webhooks.py         # Events for other systems
 │   │   ├── plugins.py          # Scorers, providers, databases and formats by name
@@ -64,10 +67,11 @@ autopromptix/
 │   │   ├── common.py           # Access control, versions, reading requests
 │   │   ├── team.py             # Login, users, comments, activity
 │   │   ├── analysis.py         # Reports, trends, prompt history
+│   │   ├── usage.py            # Usage, prices, budgets
 │   │   ├── integrations.py     # Webhooks, batch, GraphQL, OpenAPI
 │   │   ├── graphql_schema.py
 │   │   └── openapi.py
-│   ├── cli.py                  # The autopromptix command
+│   ├── cli.py                  # The autopromptix command; cli_usage.py has usage and budgets
 │   └── static/                 # The built dashboard (not in Git)
 ├── dashboard/frontend/         # React + TypeScript UI
 ├── action.yml                  # The GitHub Action

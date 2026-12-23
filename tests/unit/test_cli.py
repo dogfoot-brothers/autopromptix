@@ -167,3 +167,92 @@ class {name}:
     assert main(["test", str(path), "--function", "Second.echo"]) == 0
     output = capsys.readouterr().out
     assert f"{path.stem}.Second.echo" in output and "1 passed" in output
+
+
+LLM_MODULE = """
+import asyncio
+from autopromptix import autopromptix
+from autopromptix.core import ask_llm
+
+@autopromptix.test(test_cases=[("a", "yes"), ("b", "yes")], auto_improve=False)
+def first(text):
+    return asyncio.run(ask_llm("s", text))
+
+@autopromptix.test(test_cases=[("a", "yes"), ("b", "yes")], auto_improve=False)
+def second(text):
+    return asyncio.run(ask_llm("s", text))
+"""
+
+
+@pytest.fixture
+def llm_module(tmp_path, monkeypatch, metered):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    metered()
+    path = tmp_path / f"llm_{next(numbers)}.py"
+    path.write_text(LLM_MODULE)
+    return path
+
+
+def test_a_limit_sets_its_own_exit_code(llm_module, capsys):
+    assert main(["test", str(llm_module), "--max-tokens", "1000"]) == 0
+    assert "Usage: 30 tokens in 2 LLM calls, cost unknown" in capsys.readouterr().out
+    assert main(["test", llm_module.stem, "--max-tokens", "45"]) == 3
+    output = capsys.readouterr().out
+    assert "PASS" in output and "STOP" in output and "45 tokens set for this work" in output
+    # Without a price nobody could tell when to stop.
+    assert main(["test", llm_module.stem, "--max-cost", "1"]) == 3
+    assert "has no price" in capsys.readouterr().out
+    assert main(["test", llm_module.stem, "--max-tokens", "0"]) == 2
+
+
+def test_optimize_with_a_limit(metered, capsys):
+    metered(reply='{"score": 0.5}')
+    assert main(["optimize", "Write a poem", "--max-tokens", "80", "--json"]) == 3
+    assert "80 tokens" in json.loads(capsys.readouterr().out)["stopped"]
+    assert main(["optimize", "Write a poem", "--max-tokens", "1"]) == 3
+    assert "is used up" in capsys.readouterr().err
+
+
+def test_usage_and_prices(llm_module, capsys, tmp_path):
+    main(["test", str(llm_module)])
+    assert main(["price", "small", "--input", "100", "--output", "200", "--cached-input", "1"]) == 0
+    assert main(["prices"]) == 0
+    assert "small: input $100.00, output $200.00, cached input $1.00" in capsys.readouterr().out
+    assert main(["usage"]) == 0
+    output = capsys.readouterr().out
+    assert "60 tokens in 4 LLM calls, $0.0080" in output and "small: 60 tokens" in output
+    for by, name in (("function", "second"), ("purpose", "function"), ("day", "20")):
+        assert main(["usage", "--by", by]) == 0
+        assert name in capsys.readouterr().out
+    assert main(["usage", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["totals"]["tokens"] == 60
+    for name in ("u.html", "deep/u.md", "u.csv", "u.json"):
+        assert main(["usage", "--output", str(tmp_path / name)]) == 0
+        assert "small" in (tmp_path / name).read_text(encoding="utf-8")
+    assert main(["usage", "--output", str(tmp_path / "u.pdf")]) == 2
+    assert main(["usage", "--days", "0"]) == 2
+    assert main(["price", "small"]) == 2
+    assert main(["price", "small", "--remove"]) == 0
+    assert main(["price", "small", "--remove"]) == 2
+    capsys.readouterr()
+    main(["prices"])
+    assert "No prices yet" in capsys.readouterr().out
+
+
+def test_budget_commands(llm_module, capsys):
+    assert main(["budget", "list"]) == 0
+    assert "No budgets yet" in capsys.readouterr().out
+    assert main(["budget", "add", "60", "--per", "day"]) == 0
+    assert "Added budget 1: 60 tokens per day for all functions" in capsys.readouterr().out
+    assert main(["budget", "check"]) == 0
+    main(["test", str(llm_module)])
+    capsys.readouterr()
+    assert main(["budget", "check"]) == 3
+    assert "is used up" in capsys.readouterr().out
+    main(["budget", "list"])
+    assert "used: 60 tokens  EXCEEDED" in capsys.readouterr().out
+    assert main(["budget", "change", "1", "--amount", "100", "--unknown", "allow"]) == 0
+    assert main(["budget", "check"]) == 0
+    assert main(["budget", "remove", "1"]) == 0
+    assert main(["budget", "remove", "1"]) == main(["budget", "change", "1"]) == 2
+    assert main(["budget", "add", "-5"]) == 2

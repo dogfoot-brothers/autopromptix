@@ -78,13 +78,22 @@ example a piece of JSON.
 tries several values. `top_k` works alike. A parameter that the provider does not accept is not
 tried: neither of them for Claude, `top_k` for OpenAI.
 
+### What can be decorated
+
+Functions, async functions, generators that stream their answer, and methods. The pieces of a stream
+are collected first. For a method, a test run makes a new object without arguments for every case. If
+your class needs arguments, decorate a small function that creates the object and calls the method.
+
+The order of several decorators does not matter for AutoPromptix. One of your own between two of ours
+is tested too, if it uses `functools.wraps`.
+
+A decorated function behaves like the original. Calls are logged when they are finished; of a
+stream, the log keeps the first 1000 parts.
+
 ### What to watch out for
 
 - **The function really runs**, once per case and prompt. If it sends mail or writes to a database, put
   the part that asks the model into a function of its own and decorate that one.
-- **Methods.** Put a small function around them that creates the object.
-- **Streaming.** If the function yields its answer in pieces, they are collected first.
-- **`async def`** works like any other function.
 - **Secrets.** Every call of a decorated function is recorded with its arguments and result in your
   database, also in normal use. Do not decorate functions that handle secrets.
 - **An error is a result.** A function that raises an error scores 0 for that case, and the other
@@ -96,7 +105,7 @@ tried: neither of them for Claude, `top_k` for OpenAI.
 |---|---|
 | `"text"` | Only an input |
 | `("input", "expected")` | An input and the expected output. In JSON and YAML: `["input", "expected"]` |
-| `{"input": ..., "expected_output": ..., "weight": 2}` | The same with more settings: `id`, `weight`, `tags`, `description` |
+| `{"input": ..., "expected_output": ..., "weight": 2}` | The same with more settings: `id`, `weight`, `priority`, `tags`, `category`, `description` |
 
 The input is passed as the function's first argument, not counting the prompt and the parameters
 under test. If it is a dict whose keys are all parameters of the function, it is passed as keyword
@@ -107,10 +116,14 @@ The score of a run is the average over its cases. A case with `weight` 2 counts 
 A case without an expected output, in a function without a scorer, counts as 1 if the function runs
 without an error. That finds crashes, but says nothing about the answers. The report says so.
 
+Cases with `"priority": "high"` run first, and `autopromptix test --priority high` runs only them, see
+[Priority or weight?](TEST_DATA.md#priority-or-weight)
+
 ### From a file
 
 `test_cases` can be the path of a `.csv`, `.json`, `.jsonl` or `.yaml` file. A CSV file needs a column
-`input`; `expected_output`, `weight`, `tags` (separated by `;`), `id` and `description` are optional.
+`input`; `expected_output`, `weight`, `priority`, `tags` (separated by `;`), `category`, `id` and
+`description` are optional.
 For example `tickets.csv`:
 
 ```csv
@@ -146,7 +159,8 @@ test_data_manager.create_pool(pool)
 ```
 
 This writes `test_data_pools/route_ticket_test_cases.json`. Put the pools into Git, so that everybody
-tests with the same cases.
+tests with the same cases. [Test data pools](TEST_DATA.md) shows how to edit, generate, check and
+compare them.
 
 ## All settings of `@autopromptix.test`
 
@@ -160,13 +174,17 @@ tests with the same cases.
 | `max_iterations` | `10` | Most prompt versions per run |
 | `auto_improve` | `True` | Whether a run looks for better prompts. `autopromptix test` does so only with `--improve` |
 | `concurrency` | `1` | Cases to run at the same time, up to 64. The function must allow that |
+| `repeat` | `1` | How often to run each case, up to 20. Its score is the average, see [Can I trust this score?](MONITORING.md#can-i-trust-this-score) |
 | `test_types` | none | Also try `system_prompt` variations, `temperature` or `top_k` values |
 | `prompt_variations` | three built-in additions | Complete prompts to try with `test_types=["system_prompt"]` |
 | `client` | by API key | Provider that writes improved prompts and grades with `scorer="llm"`: `openai`, `anthropic`, `gemini`, `mock`, or one from a plugin |
 | `config_file` | none | JSON or YAML file with any of these settings. Its values win |
 
-`@autopromptix(role=..., temperature=..., max_tokens=...)` accepts the same settings and makes the
-model settings available through `use_param()`.
+`@autopromptix(role=..., temperature=..., max_tokens=..., top_k=...)` accepts the same settings and
+makes the model settings available through `use_param()`.
+
+A setting that can never work, such as `target_score=85`, is an error as soon as the module is
+loaded. Without settings, the parentheses are optional.
 
 With `config_file`, people who do not write Python can change the tests. For example `route.yaml`:
 

@@ -37,6 +37,8 @@ AUTOPROMPTIX_PLUGINS=my_plugin:setup autopromptix test my_app.py
 
 ```text
 PASS  my_app.shout  score 1.00 (target 0.85, 1 cases)
+      How far to trust the score: low (0.17)
+        1 case: with so few, the share of passed cases in real use can be anywhere from 21% to 100%.
 
 1 passed, 0 failed
 ```
