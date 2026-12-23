@@ -179,6 +179,7 @@ describe('Usage', () => {
       cache_write_price: null,
     })
     await waitFor(() => expect(mocks.getUsage).toHaveBeenCalledTimes(2))
+    expect(mocks.getBudgets).toHaveBeenCalledTimes(2)
   })
 
   it('lets only admins change something', async () => {

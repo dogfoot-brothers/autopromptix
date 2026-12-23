@@ -137,19 +137,33 @@ const Daily: React.FC<{ usage: UsageStatistics }> = ({ usage }) => {
           format={cost ? formatMoney : formatCompact}
         />
       </Box>
-      <DataTable
-        label="Usage per day"
-        rows={[...usage.by_day].reverse()}
-        rowKey={(row) => row.day}
-        columns={[{ label: 'Day (UTC)', value: (row) => row.day }, ...NUMBERS]}
-      />
+      {/* Up to 90 rows would push everything else far down. */}
+      <Box
+        role="region"
+        aria-label="Usage per day, scrollable"
+        tabIndex={0}
+        sx={{ maxHeight: 320, overflow: 'auto' }}
+      >
+        <DataTable
+          label="Usage per day"
+          rows={[...usage.by_day].reverse()}
+          rowKey={(row) => row.day}
+          columns={[{ label: 'Day (UTC)', value: (row) => row.day }, ...NUMBERS]}
+        />
+      </Box>
     </Section>
   )
 }
 
 const Usage: React.FC = () => {
   const [days, setDays] = useState(30)
+  const [priceChanges, setPriceChanges] = useState(0)
   const { data, error, reload } = useLoad(LOADERS[days])
+
+  const showNewCosts = async () => {
+    setPriceChanges((count) => count + 1)
+    await reload()
+  }
 
   if (!data) return error ? <ErrorAlert message={error} /> : <Loading />
 
@@ -245,8 +259,9 @@ const Usage: React.FC = () => {
         </>
       )}
 
-      <Budgets />
-      <Prices missing={usage.models_without_price} onChange={reload} />
+      {/* The key loads the budgets again, since those in dollars depend on the prices. */}
+      <Budgets key={priceChanges} />
+      <Prices missing={usage.models_without_price} onChange={showNewCosts} />
     </Box>
   )
 }
