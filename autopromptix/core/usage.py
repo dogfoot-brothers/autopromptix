@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Awaitable, Callable, Iterator, Optional
 
-from .budgets import DEFAULT_WARN_AT, ORDINARY, Budgets, new_budget
+from .budgets import DEFAULT_WARN_AT, ORDINARY, BudgetExceeded, Budgets, new_budget
 from .storage import StorageManager, timestamp
 from .tokens import CACHED, FAILED, Ledger, check_price, group, summarize
 
@@ -224,7 +224,7 @@ class Usage:
             return
         try:
             self.budgets.check(scope.function_id, scope.ledgers, model)
-        except RuntimeError as error:
+        except BudgetExceeded as error:
             scope.refusals.append(str(error))
             raise
 

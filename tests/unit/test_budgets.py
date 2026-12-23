@@ -342,6 +342,19 @@ def test_an_optimization_keeps_what_it_has(metered):
     assert {part["purpose"] for part in result["usage"]["by_purpose"]} == {"optimizer"}
 
 
+def test_an_optimization_can_stop_at_any_call(metered):
+    metered(reply='{"score": 0.5, "prompt": "Better"}')
+    budget = usage.budgets.add(1)
+    trials = []
+    for calls in range(3, 20):
+        usage.budgets.change(budget["id"], amount=15 * calls)
+        result = asyncio.run(PromptOptimizer().optimize(build_request("Write a poem")))
+        assert result["best_prompt"]
+        assert result["usage"]["calls"] == calls or not result["stopped"]
+        trials.append(len(result["all_trials"]))
+    assert trials == sorted(trials) and not result["stopped"]
+
+
 def test_an_optimization_without_any_result_fails(metered):
     metered()
     with pytest.raises(BudgetExceeded):

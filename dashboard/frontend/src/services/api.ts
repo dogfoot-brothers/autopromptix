@@ -123,7 +123,7 @@ export interface RunReport {
   improved: boolean
   /** Runs of older versions lack these. */
   stopped?: string | null
-  incomplete?: boolean
+  incomplete?: RunSummary['incomplete']
   usage?: UsageSummary & { by_purpose: (UsageSummary & { purpose: string })[] }
 }
 
