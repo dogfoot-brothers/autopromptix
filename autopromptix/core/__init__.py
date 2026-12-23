@@ -55,6 +55,7 @@ from .scorer import (
 from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPool, TestDataPoolManager
 from .test_runner import TestResult, TestRunner, TestRunReport
+from .webhooks import Webhooks
 
 # Shared instances. They touch the disk on first use, not on import.
 storage = StorageManager()
@@ -63,6 +64,8 @@ prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
 test_runner = TestRunner(storage, prompt_improver, test_data_manager)
 insights = Insights(storage, prompt_improver)
+webhooks = Webhooks(storage)
+test_runner.add_run_callback(webhooks.run_finished)
 
 __all__ = [
     # Decorators
@@ -92,6 +95,7 @@ __all__ = [
     "test_runner",
     "test_data_manager",
     "insights",
+    "webhooks",
     # Classes
     "StorageManager",
     "Accounts",
@@ -100,6 +104,7 @@ __all__ = [
     "PromptAnalysis",
     "TestRunner",
     "Insights",
+    "Webhooks",
     "TestRunReport",
     "TestResult",
     "TestDataPoolManager",

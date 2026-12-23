@@ -1,0 +1,200 @@
+"""Describes the API for machines, in OpenAPI 3.1.
+
+Addresses, methods, roles and descriptions come from the endpoints themselves.
+Only what they read from a request is written down here.
+"""
+
+import inspect
+import re
+from typing import Any
+
+from flask import Flask
+
+from ..core.accounts import ROLES
+from ..core.prompt_improver import IMPROVEMENT_TYPES
+from ..core.reports import MIME_TYPES
+from ..core.webhooks import EVENTS
+from ..version import __version__
+from .common import API_VERSION, SESSION_COOKIE, needed_role
+
+STRING = {"type": "string"}
+STRINGS = {"type": "array", "items": STRING}
+INTEGER = {"type": "integer", "minimum": 1}
+SCORE = {"type": "number", "minimum": 0, "maximum": 1}
+ANY: dict[str, Any] = {}
+
+
+def _object(required: tuple = (), **properties: Any) -> dict[str, Any]:
+    schema = {"type": "object", "properties": properties}
+    return {**schema, "required": list(required)} if required else schema
+
+
+CASE = _object(
+    ("input",),
+    input=ANY,
+    expected_output=ANY,
+    description=STRING,
+    weight={"type": "number", "exclusiveMinimum": 0},
+    tags=STRINGS,
+    id=STRING,
+    type={"enum": ["test_cases", "edge_cases", "negative_cases"]},
+)
+OPTIMIZATION = _object(
+    ("user_input",),
+    user_input=STRING,
+    expected_output=STRING,
+    product_name=STRING,
+    exclude_keywords=STRINGS,
+    custom_mutators=STRINGS,
+    evaluation_weights={"type": "object", "additionalProperties": {"type": "number"}},
+)
+IMPROVE = _object(prompt=STRING, improvement_type={"enum": list(IMPROVEMENT_TYPES)})
+ROLE = {"enum": list(ROLES)}
+
+# Name of the endpoint's function -> schema of the JSON body.
+BODIES = {
+    "test_function": _object(
+        max_iterations=INTEGER,
+        target_score=SCORE,
+        auto_improve={"type": "boolean"},
+        test_cases={"type": "array"},
+        concurrency=INTEGER,
+    ),
+    "improve_function": IMPROVE,
+    "improve_function_v0": IMPROVE,
+    "save_prompt": _object(("prompt",), prompt=STRING, note=STRING),
+    "test_prompt": _object(),
+    "create_pool": _object(
+        ("name",),
+        name=STRING,
+        description=STRING,
+        category=STRING,
+        test_cases={"type": "array", "items": CASE},
+    ),
+    "add_pool_case": CASE,
+    "optimize": OPTIMIZATION,
+    "optimize_batch": _object(("requests",), requests={"type": "array", "items": OPTIMIZATION}),
+    "login": _object(("username", "password"), username=STRING, password=STRING),
+    "logout": _object(),
+    "change_password": _object(
+        ("current_password", "new_password"), current_password=STRING, new_password=STRING
+    ),
+    "create_token": _object(("name",), name=STRING),
+    "add_user": _object(("username", "password"), username=STRING, password=STRING, role=ROLE),
+    "change_user": _object(role=ROLE, password=STRING),
+    "add_comment": _object(("text",), text=STRING),
+    "add_webhook": _object(
+        ("url",), url=STRING, events={"type": "array", "items": {"enum": list(EVENTS)}}
+    ),
+    "test_webhook": _object(),
+    "batch": _object(
+        ("operations",),
+        operations={
+            "type": "array",
+            "items": _object(
+                ("path",),
+                method={"enum": ["GET", "POST", "PATCH", "DELETE"]},
+                path=STRING,
+                body={"type": "object"},
+            ),
+        },
+    ),
+    "graphql": _object(
+        ("query",), query=STRING, variables={"type": "object"}, operationName=STRING
+    ),
+}
+
+# Name of the endpoint's function -> parameters after the question mark.
+QUERIES = {
+    "list_results": {"function_id": STRING, "page": INTEGER, "limit": INTEGER},
+    "run_report": {"format": STRING},
+    "reports": {"format": STRING, "function_id": STRING, "limit": INTEGER},
+    "timeline": {"function_id": STRING, "days": INTEGER},
+    "list_insights": {"function_id": STRING},
+    "compare_prompts": {"from": INTEGER, "to": INTEGER},
+    "list_activity": {"limit": INTEGER},
+}
+
+_FILES = ("run_report", "reports")
+_CREATE = (
+    "create_pool", "add_pool_case", "save_prompt", "create_token", "add_user", "add_comment",
+    "add_webhook",
+)  # fmt: skip
+
+
+def _operation(view: Any, name: str, method: str, arguments: dict[str, str]) -> dict[str, Any]:
+    text = inspect.getdoc(view) or f"{name.replace('_', ' ').capitalize()}."
+    summary, _, details = text.partition("\n\n")
+    role = needed_role(view, method)
+    parameters = [
+        {
+            "name": argument,
+            "in": "path",
+            "required": True,
+            "schema": {"type": "integer"} if kind == "int" else STRING,
+        }
+        for argument, kind in arguments.items()
+    ] + [
+        {"name": parameter, "in": "query", "schema": schema}
+        for parameter, schema in QUERIES.get(name, {}).items()
+    ]
+    kinds = MIME_TYPES.values() if name in _FILES else ["application/json"]
+    error = {"$ref": "#/components/responses/Error"}
+    operation = {
+        "operationId": name,
+        "summary": " ".join(summary.split()),
+        "description": f"{details}\n\nNeeds: {role}.".strip(),
+        "parameters": parameters,
+        "responses": {
+            "201" if name in _CREATE and method == "POST" else "200": {
+                "description": "Success",
+                "content": {kind: {"schema": ANY} for kind in kinds},
+            },
+            "default": error,
+        },
+    }
+    if name in BODIES:
+        content = {"application/json": {"schema": BODIES[name]}}
+        operation["requestBody"] = {"required": True, "content": content}
+    if role == "anyone":
+        operation["security"] = []
+    if getattr(view, "deprecated", False):
+        operation["deprecated"] = True
+    return operation
+
+
+def describe(app: Flask) -> dict[str, Any]:
+    prefix = f"/api/v{API_VERSION}"
+    paths: dict[str, Any] = {}
+    for rule in app.url_map.iter_rules():
+        if not rule.rule.startswith(f"{prefix}/"):
+            continue
+        view = app.view_functions[rule.endpoint]
+        arguments = {
+            name: kind for kind, name in re.findall(r"<(?:(\w+):)?(\w+)>", rule.rule)
+        }
+        path = re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", rule.rule.removeprefix(prefix))
+        for method in rule.methods - {"HEAD", "OPTIONS"}:
+            name = rule.endpoint.rpartition(".")[2]
+            paths.setdefault(path, {})[method.lower()] = _operation(view, name, method, arguments)
+    return {
+        "openapi": "3.1.0",
+        "info": {"title": "AutoPromptix API", "version": __version__},
+        "servers": [{"url": prefix}],
+        "security": [{"token": []}, {"session": []}],
+        "paths": dict(sorted(paths.items())),
+        "components": {
+            "securitySchemes": {
+                "token": {"type": "http", "scheme": "bearer"},
+                "session": {"type": "apiKey", "in": "cookie", "name": SESSION_COOKIE},
+            },
+            "responses": {
+                "Error": {
+                    "description": "What went wrong",
+                    "content": {
+                        "application/json": {"schema": _object(("error",), error=STRING)}
+                    },
+                }
+            },
+        },
+    }

@@ -30,6 +30,7 @@ from ..core import (
     storage,
     test_data_manager,
     test_runner,
+    webhooks,
 )
 from ..core.accounts import UnknownUserError, allows
 from ..core.backends import DuplicateError
@@ -39,7 +40,7 @@ from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
 from ..core.values import is_number, to_json
 from ..version import __version__
-from . import analysis, team  # noqa: F401  (they add their endpoints)
+from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
 from .common import (
     API_VERSION,
     api,
@@ -381,6 +382,11 @@ _OPTIMIZATION_FIELDS = (
 )  # fmt: skip
 
 
+def _announce(result: dict[str, Any]):
+    data = {name: result[name] for name in ("best_prompt", "best_score", "score_improvement")}
+    webhooks.send("optimization.completed", result["message"], data)
+
+
 # Few enough to answer before a proxy gives up waiting.
 MAX_BATCH = 20
 
@@ -396,10 +402,12 @@ def _optimization_request(data: Any):
 def optimize():
     optimization = _optimization_request(body())
     try:
-        return jsonify(run_sync(PromptOptimizer().optimize(optimization)))
+        result = run_sync(PromptOptimizer().optimize(optimization))
     except RuntimeError as error:
         # The LLM calls failed. The message says why, for example a wrong key.
         abort(502, str(error))
+    _announce(result)
+    return jsonify(result)
 
 
 @api.post("/prompt-optimization/batch")
@@ -527,6 +535,8 @@ def _register_socket_handlers(socketio: SocketIO):
                     send("optimization_stopped", update["data"])
                     return
                 send("optimization_update", update)
+                if update["type"] == "final_results":
+                    _announce(update["data"])
             send("optimization_complete", {"message": "Optimization completed"})
 
         def work():

@@ -5,7 +5,7 @@ import time
 
 from flask import abort, g, jsonify, request
 
-from ..core import accounts, storage
+from ..core import accounts, storage, webhooks
 from ..core.accounts import SESSION_LIFETIME
 from .common import (
     SESSION_COOKIE,
@@ -209,6 +209,8 @@ def add_comment(run_id):
         abort(400, f"A comment may have at most {MAX_COMMENT_LENGTH} characters")
     storage.add_comment(run_id, username(), text.strip())
     record("comment.added", run_id)
+    author = username() or "Somebody"
+    webhooks.send("comment.added", f"{author} commented on a test run", {"run_id": run_id})
     return jsonify({"comments": storage.get_comments(run_id)}), 201
 
 

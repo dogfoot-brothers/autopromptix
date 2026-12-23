@@ -165,10 +165,15 @@ class TestRunner:
         self.prompt_improver = prompt_improver
         self.pools = pool_manager or TestDataPoolManager()
         self._callbacks: list[Callable[[TestResult], None]] = []
+        self._run_callbacks: list[Callable[[TestRunReport], None]] = []
 
     def add_test_callback(self, callback: Callable[[TestResult], None]):
         """Call ``callback`` with every result as soon as it is known."""
         self._callbacks.append(callback)
+
+    def add_run_callback(self, callback: Callable[[TestRunReport], None]):
+        """Call ``callback`` with the report of every run when it is finished."""
+        self._run_callbacks.append(callback)
 
     # Public entry points ---------------------------------------------------
 
@@ -650,6 +655,11 @@ class TestRunner:
 
     def _finish(self, report: TestRunReport) -> TestRunReport:
         self.storage.save_run(report.to_dict())
+        for callback in self._run_callbacks:
+            try:
+                callback(report)
+            except Exception:
+                logger.exception("A run callback failed")
         return report
 
 
