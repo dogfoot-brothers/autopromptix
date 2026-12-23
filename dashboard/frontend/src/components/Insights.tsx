@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Alert, Box, Button, Link, MenuItem, TextField, Typography } from '@mui/material'
-import InsightsIcon from '@mui/icons-material/Insights'
-import { Link as RouterLink } from 'react-router-dom'
+import { Box, Button, MenuItem, TextField, Typography } from '@mui/material'
+import DownloadIcon from '@mui/icons-material/Download'
 import { getInsights, getTimeline, reportUrl } from '../services/api'
-import { formatScore, functionPath } from '../format'
+import { formatPercent, formatScore } from '../format'
 import { useLoad } from '../hooks'
+import InsightList from './InsightList'
 import { LineChart } from './ScoreChart'
+import { useShowMore } from './ShowMore'
 import { DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
 
 const PERIODS = [7, 30, 90, 365]
@@ -20,26 +21,25 @@ const LOADERS = Object.fromEntries(
   ]),
 )
 
-const percent = (share: number) => `${Math.round(share * 100)}%`
-
 const Insights: React.FC = () => {
   const [days, setDays] = useState(30)
-  const { data, error } = useLoad(LOADERS[days])
+  const { data, error, loading, reload } = useLoad(LOADERS[days])
+  const { shown, button } = useShowMore(data?.insights ?? [], 8, 'findings')
 
-  if (!data) return error ? <ErrorAlert message={error} /> : <Loading />
+  if (!data) return error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />
 
   return (
     <Box>
       <PageHeader
         title="Insights"
-        icon={InsightsIcon}
+        subtitle="What the test runs show over time"
         action={
-          <Button href={reportUrl()} variant="outlined">
+          <Button href={reportUrl()} variant="outlined" startIcon={<DownloadIcon />}>
             Download report
           </Button>
         }
       />
-      <ErrorAlert message={error} />
+      <ErrorAlert message={error} onRetry={reload} />
 
       <Section title="What stands out">
         {data.insights.length === 0 && (
@@ -47,44 +47,34 @@ const Insights: React.FC = () => {
             Nothing yet. Most findings need at least three earlier runs of the same cases.
           </Typography>
         )}
-        {data.insights.map((insight) => (
-          <Alert
-            key={`${insight.kind} ${insight.function_id} ${insight.message}`}
-            severity={insight.severity}
-            sx={{ mb: 1 }}
-          >
-            {insight.function_id && (
-              <>
-                <Link component={RouterLink} to={functionPath(insight.function_id)}>
-                  {insight.function_id}
-                </Link>
-                {': '}
-              </>
-            )}
-            {insight.message}
-          </Alert>
-        ))}
+        <InsightList insights={shown} withFunction />
+        {button}
       </Section>
 
-      <Section title="Average score per day">
-        <TextField
-          select
-          size="small"
-          label="Period"
-          value={days}
-          onChange={(event) => setDays(Number(event.target.value))}
-          sx={{ mb: 2, minWidth: 140 }}
-        >
-          {PERIODS.map((period) => (
-            <MenuItem key={period} value={period}>
-              {period} days
-            </MenuItem>
-          ))}
-        </TextField>
+      <Section
+        title="Average score per day"
+        action={
+          <TextField
+            select
+            size="small"
+            label="Period"
+            value={days}
+            onChange={(event) => setDays(Number(event.target.value))}
+            sx={{ minWidth: 140 }}
+          >
+            {PERIODS.map((period) => (
+              <MenuItem key={period} value={period}>
+                Last {period} days
+              </MenuItem>
+            ))}
+          </TextField>
+        }
+      >
         {data.timeline.length === 0 ? (
           <Typography color="text.secondary">No test runs in this period.</Typography>
         ) : (
-          <>
+          // The old period stays visible until the new one is there.
+          <Box sx={{ opacity: loading ? 0.5 : 1 }} aria-busy={loading}>
             <Box sx={{ mb: 2 }}>
               <LineChart
                 label={`Average score on ${data.timeline.length} days`}
@@ -92,7 +82,7 @@ const Insights: React.FC = () => {
                   key: day.date,
                   score: day.average_score,
                   name: day.date,
-                  details: `${day.runs} runs, ${percent(day.success_rate)} reached the target`,
+                  details: `${day.runs} runs, ${formatPercent(day.success_rate)} reached the target`,
                 }))}
               />
             </Box>
@@ -112,11 +102,11 @@ const Insights: React.FC = () => {
                 {
                   label: 'Reached target',
                   align: 'right',
-                  value: (day) => percent(day.success_rate),
+                  value: (day) => formatPercent(day.success_rate),
                 },
               ]}
             />
-          </>
+          </Box>
         )}
       </Section>
     </Box>

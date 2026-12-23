@@ -27,6 +27,8 @@ incompatible changes.
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications
+- Dashboard design: what needs attention first, light and dark mode, search, filters and sorting, a
+  comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 

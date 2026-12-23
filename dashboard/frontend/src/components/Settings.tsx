@@ -9,7 +9,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import SettingsIcon from '@mui/icons-material/Settings'
 import {
   addWebhook,
   changePassword,
@@ -23,6 +22,7 @@ import {
 import { formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
+import CopyButton from './CopyButton'
 import { DataTable, ErrorAlert, PageHeader, PromptText, Section } from './ui'
 
 /** A secret that the server shows only once. */
@@ -31,6 +31,7 @@ const Secret: React.FC<{ value: string | null; children: string }> = ({ value, c
     <Alert severity="success" sx={{ my: 2 }}>
       {children}
       <PromptText>{value}</PromptText>
+      <CopyButton text={value} color="inherit" sx={{ mt: 0.5 }} />
     </Alert>
   )
 
@@ -107,6 +108,7 @@ const Tokens: React.FC = () => {
       <DataTable
         label="API tokens"
         rows={tokens ?? []}
+        empty={tokens ? 'You have no tokens.' : undefined}
         rowKey={(token) => String(token.id)}
         columns={[
           { label: 'Name', value: (token) => token.name },
@@ -119,12 +121,15 @@ const Tokens: React.FC = () => {
                 size="small"
                 color="error"
                 aria-label={`Delete the token ${token.name}`}
-                onClick={() =>
+                onClick={() => {
+                  if (!window.confirm(`Delete ${token.name}? Scripts that use it stop working.`)) {
+                    return
+                  }
                   attempt(async () => {
                     await deleteToken(token.id)
                     await reload()
                   })
-                }
+                }}
               >
                 Delete
               </Button>
@@ -133,7 +138,11 @@ const Tokens: React.FC = () => {
         ]}
       />
       <Secret value={created}>Copy the token now. It is not shown again.</Secret>
-      <Box component="form" onSubmit={create} sx={{ mt: 2, display: 'flex', gap: 2 }}>
+      <Box
+        component="form"
+        onSubmit={create}
+        sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 2 }}
+      >
         <TextField
           size="small"
           label="Name of the new token"
@@ -181,6 +190,7 @@ const Webhooks: React.FC = () => {
       <DataTable
         label="Webhooks"
         rows={data?.webhooks ?? []}
+        empty={data ? 'There are no webhooks.' : undefined}
         rowKey={(hook) => String(hook.id)}
         columns={[
           { label: 'Address', longText: true, value: (hook) => hook.url },
@@ -191,10 +201,23 @@ const Webhooks: React.FC = () => {
             align: 'right',
             value: (hook) => (
               <>
-                <Button size="small" onClick={() => change(() => testWebhook(hook.id))}>
+                <Button
+                  size="small"
+                  onClick={() => change(() => testWebhook(hook.id))}
+                  aria-label={`Send test to ${hook.url}`}
+                >
                   Send test
                 </Button>
-                <Button size="small" color="error" onClick={() => change(() => deleteWebhook(hook.id))}>
+                <Button
+                  size="small"
+                  color="error"
+                  aria-label={`Delete ${hook.url}`}
+                  onClick={() => {
+                    if (window.confirm(`Send no more events to ${hook.url}?`)) {
+                      change(() => deleteWebhook(hook.id))
+                    }
+                  }}
+                >
                   Delete
                 </Button>
               </>
@@ -247,7 +270,7 @@ const Settings: React.FC = () => {
   const { user, can } = useSession()
   return (
     <Box>
-      <PageHeader title="Settings" icon={SettingsIcon} />
+      <PageHeader title="Settings" subtitle="Your access, and what is connected to this server" />
       {user && <Password />}
       {user && <Tokens />}
       {can('admin') && <Webhooks />}

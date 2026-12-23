@@ -1,4 +1,5 @@
 /** Who is using the dashboard. Shows the login page first if the server wants one. */
+import { Box } from '@mui/material'
 import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
 import { getMe, logout, onSessionEnd, Role, User } from './services/api'
 import { useLoad } from './hooks'
@@ -41,7 +42,13 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [me, logOut])
 
-  if (!me) return error ? <ErrorAlert message={error} /> : <Loading />
+  if (!me) {
+    return (
+      <Box sx={{ p: 2, maxWidth: 600, mx: 'auto' }}>
+        {error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />}
+      </Box>
+    )
+  }
   if (me.login_required && !me.user) return <Login onLogin={reload} />
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
 }

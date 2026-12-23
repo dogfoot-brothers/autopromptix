@@ -1,13 +1,18 @@
 import { useState } from 'react'
-import { Alert, Box, Button, MenuItem, TextField } from '@mui/material'
-import TeamIcon from '@mui/icons-material/Group'
+import { Alert, Box, Button, MenuItem, TextField, Typography } from '@mui/material'
 import { addUser, changeUser, getActivity, getUsers, removeUser, Role } from '../services/api'
 import { formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
-import { DataTable, ErrorAlert, PageHeader, Section } from './ui'
+import { useShowMore } from './ShowMore'
+import Time from './Time'
+import { DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
 
 const ROLES: Role[] = ['viewer', 'member', 'admin']
+
+const MEANINGS =
+  'A viewer sees everything. A member also runs tests and changes prompts and pools. An admin ' +
+  'also manages users and webhooks.'
 
 const RoleSelect: React.FC<{ label: string; role: Role; onChange: (role: Role) => void }> = ({
   label,
@@ -61,7 +66,10 @@ const Users: React.FC = () => {
 
   return (
     <Section title="Users">
-      <ErrorAlert message={error ?? loadError} />
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        {MEANINGS}
+      </Typography>
+      <ErrorAlert message={error ?? loadError} onRetry={error ? undefined : reload} />
       <DataTable
         label="Users"
         rows={users ?? []}
@@ -129,12 +137,13 @@ const Users: React.FC = () => {
 }
 
 const Team: React.FC = () => {
-  const { data: activity, error } = useLoad(getActivity)
+  const { data: activity, error, reload } = useLoad(getActivity)
+  const { shown, button } = useShowMore(activity ?? [], 15, 'entries')
   const { user, can } = useSession()
 
   return (
     <Box>
-      <PageHeader title="Team" icon={TeamIcon} />
+      <PageHeader title="Team" subtitle="Who uses this server, and who did what" />
       {!user && (
         <Alert severity="info" sx={{ mb: 3 }}>
           This server has no login: everybody who can reach it may do everything. Add the first user
@@ -143,19 +152,27 @@ const Team: React.FC = () => {
       )}
       {user && can('admin') && <Users />}
       <Section title="Activity">
-        <ErrorAlert message={error} />
-        <DataTable
-          label="Activity"
-          rows={activity ?? []}
-          rowKey={(item) => String(item.id)}
-          columns={[
-            { label: 'Time', value: (item) => formatTime(item.timestamp) },
-            { label: 'Who', value: (item) => item.username ?? '-' },
-            { label: 'What', value: (item) => item.action.replace('.', ' ') },
-            { label: 'Where', longText: true, value: (item) => item.target },
-            { label: 'Details', longText: true, value: (item) => item.detail },
-          ]}
-        />
+        <ErrorAlert message={error} onRetry={reload} />
+        {!activity && !error && <Loading />}
+        {activity?.length === 0 && (
+          <Typography color="text.secondary">
+            Nothing yet. Test runs and changes of prompts, pools and users appear here.
+          </Typography>
+        )}
+        {shown.length > 0 && (        <DataTable
+            label="Activity"
+            rows={shown}
+            rowKey={(item) => String(item.id)}
+            columns={[
+              { label: 'Time', value: (item) => <Time value={item.timestamp} /> },
+              { label: 'Who', value: (item) => item.username ?? '-' },
+              { label: 'What', value: (item) => item.action.replace('.', ' ') },
+              { label: 'Where', longText: true, value: (item) => item.target },
+              { label: 'Details', longText: true, value: (item) => item.detail },
+            ]}
+          />
+        )}
+        {button}
       </Section>
     </Box>
   )

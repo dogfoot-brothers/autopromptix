@@ -68,7 +68,7 @@ earlier activity.
       "stats": {
         "execution_count": 12, "failure_count": 0, "avg_execution_time": 0.8,
         "improvement_count": 1, "test_count": 30, "avg_score": 0.71,
-        "latest_run": {"initial_score": 0.5, "best_score": 1.0, "timestamp": "2026-01-01 12:00:00"}
+        "latest_run": {"initial_score": 0.5, "best_score": 1.0, "target_score": 0.8, "timestamp": "2026-01-01 12:00:00"}
       },
       "has_test_pool": false,
       "test_pool_info": null

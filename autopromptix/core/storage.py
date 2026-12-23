@@ -350,7 +350,7 @@ class StorageManager:
 
     def get_function_stats(self, function_id: str) -> dict[str, Any]:
         backend, where = self.backend, {"function_id": function_id}
-        columns = ("initial_score", "best_score", "timestamp")
+        columns = ("initial_score", "best_score", "target_score", "timestamp")
         latest = backend.find("test_runs", where, columns, limit=1)
         return {
             "execution_count": backend.count("test_executions", where),
