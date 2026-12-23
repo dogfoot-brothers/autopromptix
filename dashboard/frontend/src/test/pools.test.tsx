@@ -300,9 +300,9 @@ describe('Proposals', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Add 2 accepted' }))
     const changes = mocks.changePoolCases.mock.calls[0][1]
-    expect(changes.note).toBe('2 generated cases accepted')
+    expect(changes.note).toBe('Generated cases accepted: 2')
     expect(changes.add?.map((item) => item.expected_output)).toEqual(['Hi Bob', 'Hi Cid'])
-    expect(await screen.findByText('2 cases added.')).toBeTruthy()
+    expect(await screen.findByText('Cases added: 2')).toBeTruthy()
     expect(screen.getByText('Dee')).toBeTruthy()
   })
 
@@ -341,7 +341,7 @@ describe('Proposals', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change 1 accepted' }))
     expect(mocks.changePoolCases).toHaveBeenCalledWith('greet', {
       update: [{ id: '2', category: 'question', tags: ['short'] }],
-      note: '1 cases classified',
+      note: 'Cases classified: 1',
       base_version: 3,
     })
   })

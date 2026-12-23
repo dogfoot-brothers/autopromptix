@@ -115,10 +115,10 @@ export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
   const accept = () =>
     work(async () => {
       const add = cases.filter((_, index) => accepted.has(index))
-      await changePoolCases(pool.name, { add, note: `${add.length} generated cases accepted` })
+      await changePoolCases(pool.name, { add, note: `Generated cases accepted: ${add.length}` })
       setCases(cases.filter((_, index) => !accepted.has(index)))
       setAccepted(new Set())
-      setMessage({ text: `${add.length} cases added.`, warning: false })
+      setMessage({ text: `Cases added: ${add.length}`, warning: false })
       await reload()
     })
 
@@ -227,7 +227,7 @@ export const ClassifyCases: React.FC<Props> = ({ pool, reload }) => {
         .map(({ id, category, tags }) => ({ id, category, tags }))
       await changePoolCases(pool.name, {
         update,
-        note: `${update.length} cases classified`,
+        note: `Cases classified: ${update.length}`,
         base_version: version,
       })
       setFound(null)

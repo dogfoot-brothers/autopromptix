@@ -282,7 +282,7 @@ def generate(args) -> int:
     if not accepted:
         print("Nothing was accepted")
         return 0
-    with _edit(args, f"{len(accepted)} generated cases accepted", pool.version) as pool:
+    with _edit(args, f"Generated cases accepted: {len(accepted)}", pool.version) as pool:
         for case in accepted:
             add_case(pool, case)
     return _saved(pool, f"Added {len(accepted)} cases")
@@ -309,7 +309,7 @@ def classify(args) -> int:
     if not accepted:
         print("Nothing was accepted")
         return 0
-    with _edit(args, f"{len(accepted)} cases classified", pool.version) as pool:
+    with _edit(args, f"Cases classified: {len(accepted)}", pool.version) as pool:
         for change in accepted:
             pool.update_test_case(
                 change["id"], {"category": change["category"], "tags": change["tags"]}
