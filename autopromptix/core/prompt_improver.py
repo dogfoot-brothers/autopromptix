@@ -5,8 +5,10 @@ cases. Without one, fixed rules add whichever common element is missing. Either
 way the result is a proposal: only a test run shows whether it is better.
 """
 
+import json
 import logging
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
@@ -17,6 +19,10 @@ from .values import to_text
 
 logger = logging.getLogger(__name__)
 
+# What a prompt can contain, see parse_system_prompt.
+ELEMENTS = ("roles", "instructions", "output_format", "constraints", "examples", "context")
+# A change has to be measured this often before it counts as a pattern.
+MIN_ATTEMPTS = 3
 IMPROVEMENT_TYPES = ("auto", "clarity", "specificity", "completeness", "performance")
 
 
@@ -182,6 +188,43 @@ class PromptImprover:
             suggested_improvements=[advice for _, advice in missing],
         )
 
+    # Learning --------------------------------------------------------------
+
+    def learn(self, function_id: str, before: str, after: str, gain: float):
+        """Remember how much a change of the prompt gained in a test. It can be negative."""
+        old, new = self.parse_system_prompt(before), self.parse_system_prompt(after)
+        added = [name for name in ELEMENTS if new[name] and not old[name]]
+        self.storage.save_knowledge(
+            function_id,
+            "prompt_change",
+            ", ".join(added) or "another wording",
+            {"added": added, "gain": gain},
+        )
+
+    def patterns(self) -> list[dict[str, Any]]:
+        """Which kinds of changes helped in the last 500 attempts, the best first."""
+        gains = defaultdict(list)
+        for row in self.storage.get_knowledge(knowledge_type="prompt_change", limit=500):
+            data = json.loads(row["metadata"])
+            for name in data["added"] or ["another wording"]:
+                gains[name.replace("_", " ")].append(data["gain"])
+        found = [
+            {
+                "change": name,
+                "tried": len(values),
+                "helped": sum(value > 0 for value in values),
+                "average_gain": sum(values) / len(values),
+            }
+            for name, values in gains.items()
+        ]
+        return sorted(found, key=lambda pattern: -pattern["average_gain"])
+
+    def _experience(self) -> dict[str, float]:
+        """Average gain of the changes that were measured often enough."""
+        return {
+            p["change"]: p["average_gain"] for p in self.patterns() if p["tried"] >= MIN_ATTEMPTS
+        }
+
     # Improvement -----------------------------------------------------------
 
     def improve_prompt(
@@ -265,6 +308,9 @@ class PromptImprover:
                 for text, score in list(tried.items())[-5:]
                 if text != prompt
             ],
+            "average_gain_of_earlier_changes": {
+                change: round(gain, 3) for change, gain in self._experience().items()
+            },
         }
         message = json_task(
             "You improve system prompts for AI functions. Rewrite current_prompt so that the "
@@ -291,7 +337,10 @@ class PromptImprover:
     ) -> PromptImprovement:
         """Add the first missing element that has not been tried yet."""
         parsed = self.parse_system_prompt(prompt)
-        for kind, element, text, position in self._RULES:
+        experience = self._experience()
+        # What helped before comes first, what did harm last.
+        rules = sorted(self._RULES, key=lambda r: -experience.get(r[1].replace("_", " "), 0))
+        for kind, element, text, position in rules:
             if improvement_type not in ("auto", "performance", kind) or parsed[element]:
                 continue
             improved = f"{text} {prompt}" if position == "start" else f"{prompt.rstrip()}\n\n{text}"

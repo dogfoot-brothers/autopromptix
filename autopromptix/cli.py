@@ -14,11 +14,13 @@ from time import sleep as _wait
 from typing import Optional
 
 from . import config
-from .core import accounts, get_provider, get_test_registry, test_runner
+from .core import accounts, get_provider, get_test_registry, insights, storage, test_runner
 from .core.accounts import ROLES
-from .core.prompt_optimizer import PromptOptimizer, build_request
+from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
+from .core.reports import prompt_diff, render_reports, write_report
 from .core.runtime import run_sync
-from .core.test_runner import BASELINE
+from .core.test_data_pool import load_cases
+from .core.test_runner import BASELINE, better_prompt
 from .core.values import to_json
 from .version import __version__
 
@@ -130,12 +132,14 @@ def test(args) -> int:
 
     failed = sum(not report.passed for report in reports)
     exit_code = 2 if errors else 1 if failed else 0
+    everything = [r.to_dict() for r in reports] + [
+        {"function_id": function_id, "passed": False, "error": error}
+        for function_id, error in errors.items()
+    ]
+    for path in args.report:
+        write_report(everything, path)
     if args.json:
-        could_not_run = [
-            {"function_id": function_id, "passed": False, "error": error}
-            for function_id, error in errors.items()
-        ]
-        print(to_json([r.to_dict() for r in reports] + could_not_run, indent=2))
+        print(to_json(everything, indent=2))
         return exit_code
 
     for report in reports:
@@ -149,8 +153,9 @@ def test(args) -> int:
                 print(f"      {result.test_name}: {result.error or f'score {result.score:.2f}'}")
         if report.improved:
             print(f"      Best version found: {report.best_score:.2f}")
-            if report.best_prompt != report.initial_prompt:
-                print("      Prompt:\n        " + report.best_prompt.replace("\n", "\n        "))
+            prompt = better_prompt(report.to_dict())
+            if prompt:
+                print("      Prompt:\n        " + prompt.replace("\n", "\n        "))
             for name, value in report.best_parameters.items():
                 print(f"      {name}: {value}")
         for note in report.notes:
@@ -162,7 +167,64 @@ def test(args) -> int:
     return exit_code
 
 
+def report(args) -> int:
+    reports = storage.get_run_reports(args.function, args.limit)
+    if not reports:
+        raise ValueError("There are no recorded test runs")
+    if args.output:
+        write_report(reports, args.output)
+    else:
+        print(render_reports(reports, "md"), end="")
+    return 0
+
+
+def show_insights(args) -> int:
+    found = insights.find(args.function)
+    for insight in found:
+        label = "WARNING" if insight["severity"] == "warning" else "INFO   "
+        print(f"{label}  {insight['function_id'] or 'all functions'}: {insight['message']}")
+    if not found:
+        print("Nothing stands out in the recorded runs.")
+    return 0
+
+
+def prompts(args) -> int:
+    def version(number: int) -> str:
+        found = storage.get_prompt_version(args.function, number)
+        if found is None:
+            raise ValueError(f"{args.function} has no prompt version {number}")
+        return found["prompt"]
+
+    if args.diff:
+        print(prompt_diff(*map(version, args.diff)) or "They are the same")
+    elif args.show:
+        print(version(args.show))
+    else:
+        for v in storage.get_prompt_versions(args.function):
+            score = "not measured" if v["score"] is None else f"score {v['score']:.2f}"
+            origin = " ".join(filter(None, [v["source"], v["username"], v["note"]]))
+            print(f"{v['version']}  {v['timestamp']}  {score}  {origin}")
+    return 0
+
+
+def optimize_file(args) -> int:
+    results = run_sync(optimize_many(load_cases(args.file), args.concurrency))
+    failed = sum("error" in result for result in results)
+    if args.json:
+        print(to_json(results, indent=2))
+        return 2 if failed else 0
+    for number, result in enumerate(results, 1):
+        print(f"--- {number}: {result.get('error') or result['message']}")
+        if "error" not in result:
+            print(result["best_prompt"])
+    return 2 if failed else 0
+
+
 def optimize(args) -> int:
+    if args.file:
+        return optimize_file(args)
+    if not args.request:
+        raise ValueError("Give a request, or a file with --file")
     request = build_request(
         args.request, args.expected, args.product, args.exclude, args.require
     )
@@ -255,10 +317,35 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--report",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
+    )
     p.set_defaults(run=test)
 
+    p = commands.add_parser("report", help="write a report about recorded test runs")
+    p.add_argument("--function", help="only this function (full id)")
+    p.add_argument("--limit", type=int, default=20, help="newest runs to include (default: 20)")
+    p.add_argument("--output", metavar="FILE", help="default: Markdown on the screen")
+    p.set_defaults(run=report)
+
+    p = commands.add_parser("insights", help="show what stands out in recorded test runs")
+    p.add_argument("--function", help="only this function (full id)")
+    p.set_defaults(run=show_insights)
+
+    p = commands.add_parser("prompts", help="show the prompt history of a function")
+    p.add_argument("function", help="full id")
+    p.add_argument("--show", type=int, metavar="VERSION")
+    p.add_argument("--diff", type=int, nargs=2, metavar=("OLD", "NEW"))
+    p.set_defaults(run=prompts)
+
     p = commands.add_parser("optimize", help="turn a request into a better prompt")
-    p.add_argument("request")
+    p.add_argument("request", nargs="?")
+    p.add_argument("--file", help="a JSON, JSON Lines or YAML file with several requests")
+    p.add_argument("--concurrency", type=int, default=3, help="requests at the same time")
     p.add_argument("--expected", default="", help="what a good result looks like")
     p.add_argument("--product", default="", help="name that must appear")
     p.add_argument("--exclude", action="append", default=[], metavar="WORD")

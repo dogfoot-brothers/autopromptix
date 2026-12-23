@@ -19,6 +19,7 @@ from .decorators import (
 )
 from .accounts import Accounts
 from .cache import reset_cache
+from .insights import Insights
 from .llm_integration import (
     AnthropicProvider,
     GeminiProvider,
@@ -33,7 +34,13 @@ from .llm_integration import (
 )
 from .plugins import plugins
 from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
-from .prompt_optimizer import PromptOptimizer, optimize_prompt_simple, optimize_prompt_streaming
+from .prompt_optimizer import (
+    PromptOptimizer,
+    optimize_many,
+    optimize_prompt_simple,
+    optimize_prompt_streaming,
+)
+from .reports import render_reports, write_report
 from .runtime import use_param, use_prompt
 from .scorer import (
     composite_score,
@@ -55,6 +62,7 @@ accounts = Accounts(storage)
 prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
 test_runner = TestRunner(storage, prompt_improver, test_data_manager)
+insights = Insights(storage, prompt_improver)
 
 __all__ = [
     # Decorators
@@ -83,6 +91,7 @@ __all__ = [
     "prompt_improver",
     "test_runner",
     "test_data_manager",
+    "insights",
     # Classes
     "StorageManager",
     "Accounts",
@@ -90,6 +99,7 @@ __all__ = [
     "PromptImprovement",
     "PromptAnalysis",
     "TestRunner",
+    "Insights",
     "TestRunReport",
     "TestResult",
     "TestDataPoolManager",
@@ -97,8 +107,12 @@ __all__ = [
     "TestCase",
     # Optimization
     "PromptOptimizer",
+    "optimize_many",
     "optimize_prompt_simple",
     "optimize_prompt_streaming",
+    # Reports
+    "render_reports",
+    "write_report",
     # Scoring
     "similarity_score",
     "cosine_similarity",

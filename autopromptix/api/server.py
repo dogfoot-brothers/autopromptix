@@ -33,13 +33,13 @@ from ..core import (
 )
 from ..core.accounts import UnknownUserError, allows
 from ..core.backends import DuplicateError
-from ..core.prompt_optimizer import PromptOptimizer, build_request
+from ..core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from ..core.runtime import run_sync
 from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
 from ..core.values import is_number, to_json
 from ..version import __version__
-from . import team  # noqa: F401  (adds its endpoints)
+from . import analysis, team  # noqa: F401  (they add their endpoints)
 from .common import (
     API_VERSION,
     api,
@@ -157,7 +157,6 @@ def improve_function(function_id):
         data.get("improvement_type", "auto"),
         provider_type=get_test_registry()[function_id]["metadata"].get("client"),
     )
-    analysis = prompt_improver.analyze_prompt(prompt)
     return jsonify(
         {
             "original_prompt": prompt,
@@ -166,7 +165,7 @@ def improve_function(function_id):
             "reason": improvement.improvement_reason,
             "confidence": improvement.confidence_score,
             "method": improvement.method,
-            "analysis": vars(analysis),
+            "analysis": vars(prompt_improver.analyze_prompt(prompt)),
         }
     )
 
@@ -382,6 +381,10 @@ _OPTIMIZATION_FIELDS = (
 )  # fmt: skip
 
 
+# Few enough to answer before a proxy gives up waiting.
+MAX_BATCH = 20
+
+
 def _optimization_request(data: Any):
     if not isinstance(data, dict):
         raise ValueError("The request must be a JSON object")
@@ -397,6 +400,15 @@ def optimize():
     except RuntimeError as error:
         # The LLM calls failed. The message says why, for example a wrong key.
         abort(502, str(error))
+
+
+@api.post("/prompt-optimization/batch")
+def optimize_batch():
+    """Several requests at once. A failed one has an ``error`` in place of its result."""
+    requests = body().get("requests")
+    if not isinstance(requests, list) or len(requests) > MAX_BATCH:
+        abort(400, f"requests must be a list of at most {MAX_BATCH} requests")
+    return jsonify({"results": run_sync(optimize_many(requests))})
 
 
 @api.get("/prompt-optimization/examples")

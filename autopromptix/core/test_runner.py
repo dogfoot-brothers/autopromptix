@@ -22,7 +22,7 @@ from .runtime import (
 )
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
-from .test_data_pool import TestCase, TestDataPoolManager
+from .test_data_pool import TestCase, TestDataPoolManager, load_cases
 from .values import check_known, is_number, to_plain
 
 logger = logging.getLogger(__name__)
@@ -121,6 +121,12 @@ class _Run:
         self.report.notes.append(text)
 
 
+def better_prompt(report: dict[str, Any]) -> Optional[str]:
+    """The prompt that a run found to be better than the current one, if it found any."""
+    prompt = report["best_prompt"]
+    return prompt if report["improved"] and prompt != report["initial_prompt"] else None
+
+
 def resolve_expected_output(reference: Any) -> Any:
     """Turn the decorator's ``expected_output`` into the expected value.
 
@@ -174,13 +180,18 @@ class TestRunner:
         auto_improve: Optional[bool] = None,
         test_cases: Optional[list] = None,
         concurrency: Optional[int] = None,
+        prompts: Optional[list[str]] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
         The unchanged function is measured first (version ``v0``). Every other
         version is compared with it on the same cases. Arguments left at None
-        come from the decorator.
+        come from the decorator. ``prompts`` are measured in any case, also
+        without ``auto_improve``.
         """
+        prompts = [] if prompts is None else prompts
+        if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
+            raise ValueError("prompts must be a list of strings")
         entry = self._entry(function_id)
         metadata = entry["metadata"]
 
@@ -222,16 +233,17 @@ class TestRunner:
             )
             return self._finish(report)
 
-        if improve or "system_prompt" in sweeps:
+        if improve or prompts or "system_prompt" in sweeps:
             if obstacle:
                 run.note(obstacle)
             else:
                 variations = self._variations(run) if "system_prompt" in sweeps else []
-                self._search_prompts(run, variations, iterations if improve else 1)
+                self._search_prompts(run, prompts + variations, iterations if improve else 1)
 
         for name in SWEEPS:
             if name in sweeps:
                 self._sweep(run, name)
+        self._record_prompts(report, prompts)
         return self._finish(report)
 
     def run_automated_tests(
@@ -295,7 +307,7 @@ class TestRunner:
         default_expected = resolve_expected_output(metadata.get("expected_output"))
 
         cases: list[TestCase] = []
-        raw = extra if extra is not None else metadata.get("test_cases") or []
+        raw = extra if extra is not None else load_cases(metadata.get("test_cases") or [])
         for number, item in enumerate(raw, 1):
             cases.append(self._to_case(item, f"case_{number}"))
 
@@ -544,6 +556,10 @@ class TestRunner:
             before, count = report.best_score, len(report.results)
             entry = self._run_version(run, version, {"system_prompt": candidate})
             tried[candidate] = score = entry["score"]
+            if not entry["scoring_errors"]:
+                self.prompt_improver.learn(
+                    report.function_id, report.best_prompt, candidate, score - before
+                )
             if not self._is_better(run, entry):
                 return False
             self.storage.save_prompt_improvement(
@@ -614,6 +630,23 @@ class TestRunner:
             if self._is_better(run, entry):
                 report.best_score = entry["score"]
                 report.best_parameters[name] = value
+
+    def _record_prompts(self, report: TestRunReport, given: list[str]):
+        """Add the prompts that matter to the function's history, with their scores."""
+        if report.initial_prompt is None:
+            return
+        for entry in report.versions:
+            prompt = entry["prompt"] or report.initial_prompt
+            if entry["parameters"] or entry["scoring_errors"]:
+                continue
+            if prompt in (report.initial_prompt, report.best_prompt, *given):
+                self.storage.save_prompt_version(
+                    report.function_id,
+                    prompt,
+                    "code" if entry["version"] == BASELINE else "run",
+                    run_id=report.run_id,
+                    score=entry["score"],
+                )
 
     def _finish(self, report: TestRunReport) -> TestRunReport:
         self.storage.save_run(report.to_dict())

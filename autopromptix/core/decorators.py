@@ -124,7 +124,7 @@ def test(
     auto_improve: Optional[bool] = None,
     prompt_variations: Optional[list[str]] = None,
     config_file: Optional[str] = None,
-    test_cases: Optional[list] = None,
+    test_cases: Union[list, Callable[[], Any], str, None] = None,
     test_data_pool: Optional[str] = None,
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
@@ -142,7 +142,8 @@ def test(
         auto_improve: Whether a run may try improved prompts (default True).
         prompt_variations: Complete alternative prompts to try.
         config_file: JSON or YAML file with any of these settings. Its values win.
-        test_cases: Inputs, ``(input, expected)`` pairs, or dicts with ``input``
+        test_cases: A list, a function that returns one, or a CSV, JSON, JSON Lines
+            or YAML file. It holds inputs, ``(input, expected)`` pairs, or dicts with ``input``
             and ``expected_output``. A dict input is passed as keyword arguments.
             Any list counts as a pair, so write a list input as ``{"input": [...]}``.
         test_data_pool: Pool to take cases from (default: one named like the

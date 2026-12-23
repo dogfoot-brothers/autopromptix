@@ -254,10 +254,13 @@ class StorageManager:
         )
 
     def get_knowledge(
-        self, function_id: str, knowledge_type: Optional[str] = None
+        self,
+        function_id: Optional[str] = None,
+        knowledge_type: Optional[str] = None,
+        limit: Optional[int] = None,
     ) -> list[dict[str, Any]]:
         where = _given(function_id=function_id, knowledge_type=knowledge_type)
-        return self.backend.find("knowledge_base", where)
+        return self.backend.find("knowledge_base", where, limit=limit)
 
     def _chat_file(self, session_id: str) -> Path:
         if not re.fullmatch(r"[\w\-]+", session_id):

@@ -72,7 +72,7 @@ def test_every_endpoint_but_the_login_is_closed(users):
         path = rule.rule.removeprefix("/api").removeprefix("/v1")
         for method in rule.methods - {"HEAD", "OPTIONS"}:
             url = rule.rule.replace("<int:", "<").replace("<", "").replace(">", "")
-            url = "/".join("1" if part.endswith("_id") else part for part in url.split("/"))
+            url = "/".join("1" if part.endswith("_id") or part == "number" else part for part in url.split("/"))
             status = client.open(url, method=method, json={}).status_code
             assert (status == 401) == (path not in open_paths), rule
             checked += 1
