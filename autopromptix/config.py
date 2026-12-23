@@ -16,6 +16,11 @@ def storage_dir() -> str:
     return os.getenv("AUTOPROMPTIX_STORAGE_DIR") or "autopromptix_data"
 
 
+def database_url() -> str:
+    """``postgresql://`` or ``mongodb://`` address. Empty: SQLite in the storage folder."""
+    return os.getenv("AUTOPROMPTIX_DATABASE_URL") or ""
+
+
 def pools_dir() -> str:
     return os.getenv("AUTOPROMPTIX_POOLS_DIR") or "test_data_pools"
 

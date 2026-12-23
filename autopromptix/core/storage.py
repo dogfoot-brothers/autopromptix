@@ -1,68 +1,19 @@
-"""Local persistence: call logs, test runs, improvements and knowledge (SQLite)."""
+"""What AutoPromptix remembers: calls, test runs, prompts, people and what they did.
+
+The rows are in a :class:`~.backends.Backend`: a SQLite file by default, or the
+database in ``AUTOPROMPTIX_DATABASE_URL``.
+"""
 
 import json
 import re
-import sqlite3
 import threading
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 from .. import config
+from .backends import Backend, DuplicateError, SQLiteBackend, open_backend
 from .values import to_json, to_text
-
-_TABLES = {
-    "test_executions": """
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        function_id TEXT NOT NULL,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-        args TEXT, kwargs TEXT, result TEXT, execution_time REAL, success BOOLEAN
-    """,
-    "prompt_improvements": """
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        function_id TEXT NOT NULL,
-        original_prompt TEXT, improved_prompt TEXT, improvement_reason TEXT,
-        performance_score REAL,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-    """,
-    "test_results": """
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        function_id TEXT NOT NULL,
-        test_name TEXT, prompt_version TEXT, expected_output TEXT, actual_output TEXT,
-        score REAL,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-        test_config TEXT
-    """,
-    "test_runs": """
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id TEXT NOT NULL UNIQUE,
-        function_id TEXT NOT NULL,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
-        initial_score REAL, best_score REAL, target_score REAL,
-        case_count INTEGER, report TEXT
-    """,
-    "knowledge_base": """
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        function_id TEXT NOT NULL,
-        knowledge_type TEXT, content TEXT, metadata TEXT,
-        timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
-    """,
-}
-
-# Columns added after the first release. Older databases get them on open.
-_ADDED_COLUMNS = {
-    "test_results": {
-        "run_id": "TEXT",
-        "input": "TEXT",
-        "success": "BOOLEAN",
-        "passed": "BOOLEAN",
-        "error": "TEXT",
-        "execution_time": "REAL",
-    },
-    # NULL: the score is an estimate, not a measurement.
-    "prompt_improvements": {"baseline_score": "REAL"},
-}
 
 # Columns that hold the report's and the results' fields of the same name.
 _RUN_COLUMNS = (
@@ -71,41 +22,24 @@ _RUN_COLUMNS = (
 _RESULT_COLUMNS = ("test_name", "prompt_version", "score", "success", "passed", "error")
 
 
-@contextmanager
-def _open(path: Path):
-    """A connection that commits at the end of the block, or rolls back on an error."""
-    connection = sqlite3.connect(path, timeout=30)
-    connection.row_factory = sqlite3.Row
-    try:
-        with connection:
-            yield connection
-    finally:
-        connection.close()
+def timestamp(ago: timedelta = timedelta()) -> str:
+    """The time in UTC, in a form that sorts as text."""
+    return (datetime.now(timezone.utc) - ago).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _insert(connection: sqlite3.Connection, table: str, *rows: dict[str, Any]):
-    """Insert rows. Table and column names are never user input."""
-    if rows:
-        columns = ", ".join(rows[0])
-        values = ", ".join(f":{name}" for name in rows[0])
-        connection.executemany(f"INSERT INTO {table} ({columns}) VALUES ({values})", rows)
-
-
-def _where(**conditions: Any) -> tuple[str, tuple]:
-    """WHERE clause and parameters for the conditions that are not empty."""
-    given = {name: value for name, value in conditions.items() if value}
-    if not given:
-        return "", ()
-    return "WHERE " + " AND ".join(f"{name} = ?" for name in given), tuple(given.values())
+def _given(**conditions: Any) -> dict[str, Any]:
+    """The conditions that are not empty."""
+    return {name: value for name, value in conditions.items() if value}
 
 
 class StorageManager:
-    """SQLite storage. Nothing is created on disk until the first use."""
+    """Stores and reads everything. Nothing is created until the first use."""
 
-    def __init__(self, storage_dir: Optional[str] = None):
+    def __init__(self, storage_dir: Optional[str] = None, backend: Optional[Backend] = None):
         self._storage_dir = storage_dir
-        self._ready: set[Path] = set()
-        self._lock = threading.Lock()
+        self._own_backend = backend
+        self._backends: dict[str, Backend] = {}
+        self._lock = threading.RLock()
 
     @property
     def storage_dir(self) -> Path:
@@ -113,33 +47,30 @@ class StorageManager:
 
     @property
     def db_path(self) -> Path:
+        """The SQLite file, if no other database is configured."""
         return self.storage_dir / "autopromptix.db"
 
-    @contextmanager
-    def _connect(self):
-        path = self.db_path.resolve()
+    @property
+    def backend(self) -> Backend:
+        """The database that is configured now."""
+        if self._own_backend is not None:
+            return self._own_backend
+        url = "" if self._storage_dir else config.database_url()
+        key = url or str(self.db_path.resolve())
         with self._lock:
-            if path not in self._ready or not path.exists():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                self._create_schema(path)
-                self._ready.add(path)
-        with _open(path) as connection:
-            yield connection
+            if key not in self._backends:
+                self._backends[key] = open_backend(url) if url else SQLiteBackend(Path(key))
+            return self._backends[key]
 
-    @staticmethod
-    def _create_schema(path: Path):
-        with _open(path) as connection:
-            for table, columns in _TABLES.items():
-                connection.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns})")
-            for table, columns in _ADDED_COLUMNS.items():
-                existing = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
-                for name, kind in columns.items():
-                    if name not in existing:
-                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    def close(self):
+        """Close the connections to a database server. The next use opens them again."""
+        with self._lock:
+            for backend in self._backends.values():
+                backend.close()
+            self._backends.clear()
 
-    def _query(self, sql: str, parameters: tuple = ()) -> list[dict[str, Any]]:
-        with self._connect() as connection:
-            return [dict(row) for row in connection.execute(sql, parameters)]
+    def _insert(self, table: str, **row: Any):
+        self.backend.insert({table: [{"timestamp": timestamp(), **row}]})
 
     # Calls -----------------------------------------------------------------
 
@@ -152,88 +83,81 @@ class StorageManager:
         execution_time: Optional[float] = None,
         success: bool = True,
     ):
-        with self._connect() as connection:
-            _insert(
-                connection,
-                "test_executions",
-                {
-                    "function_id": function_id,
-                    "args": to_json(args),
-                    "kwargs": to_json(kwargs),
-                    "result": to_json(result),
-                    "execution_time": execution_time,
-                    "success": success,
-                },
-            )
+        self._insert(
+            "test_executions",
+            function_id=function_id,
+            args=to_json(args),
+            kwargs=to_json(kwargs),
+            result=to_json(result),
+            execution_time=execution_time,
+            success=success,
+        )
 
     def get_execution_history(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
-        return self._query(
-            "SELECT * FROM test_executions WHERE function_id = ? ORDER BY id DESC LIMIT ?",
-            (function_id, limit),
-        )
+        return self.backend.find("test_executions", {"function_id": function_id}, limit=limit)
 
     # Test runs -------------------------------------------------------------
 
     def save_run(self, report: dict[str, Any]):
-        """Save a finished run and its individual results in one transaction."""
-        with self._connect() as connection:
-            _insert(
-                connection,
-                "test_runs",
-                {**{name: report[name] for name in _RUN_COLUMNS}, "report": to_json(report)},
-            )
-            _insert(
-                connection,
-                "test_results",
-                *(
-                    {
-                        "run_id": report["run_id"],
-                        "function_id": report["function_id"],
-                        **{name: result[name] for name in _RESULT_COLUMNS},
-                        "input": to_text(result["input"]),
-                        "expected_output": to_text(result["expected_output"]),
-                        "actual_output": to_text(result["actual_output"]),
-                        "execution_time": result["duration"],
-                        "test_config": to_json(result["metadata"]),
-                    }
-                    for result in report["results"]
-                ),
-            )
+        """Save a finished run and its individual results together."""
+        now = timestamp()
+        run = {name: report[name] for name in _RUN_COLUMNS}
+        results = [
+            {
+                "timestamp": now,
+                "run_id": report["run_id"],
+                "function_id": report["function_id"],
+                **{name: result[name] for name in _RESULT_COLUMNS},
+                "input": to_text(result["input"]),
+                "expected_output": to_text(result["expected_output"]),
+                "actual_output": to_text(result["actual_output"]),
+                "execution_time": result["duration"],
+                "test_config": to_json(result["metadata"]),
+            }
+            for result in report["results"]
+        ]
+        self.backend.insert(
+            {
+                "test_results": results,
+                "test_runs": [{"timestamp": now, **run, "report": to_json(report)}],
+            }
+        )
 
     def get_runs(self, function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
         """Newest runs first, without the full report."""
-        where, parameters = _where(function_id=function_id)
-        return self._query(
-            f"SELECT {', '.join(_RUN_COLUMNS)}, timestamp FROM test_runs {where} "
-            "ORDER BY id DESC LIMIT ?",
-            (*parameters, limit),
-        )
+        columns = (*_RUN_COLUMNS, "timestamp")
+        return self.backend.find("test_runs", _given(function_id=function_id), columns, limit)
 
     def get_run(self, run_id: str) -> Optional[dict[str, Any]]:
-        rows = self._query("SELECT timestamp, report FROM test_runs WHERE run_id = ?", (run_id,))
-        if not rows:
-            return None
-        return {**json.loads(rows[0]["report"]), "timestamp": rows[0]["timestamp"]}
+        rows = self.backend.find("test_runs", {"run_id": run_id})
+        return self._full_report(rows[0]) if rows else None
+
+    def get_run_reports(
+        self, function_id: Optional[str] = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        """Newest runs first, with their full reports."""
+        rows = self.backend.find("test_runs", _given(function_id=function_id), limit=limit)
+        return [self._full_report(row) for row in rows]
+
+    @staticmethod
+    def _full_report(row: dict[str, Any]) -> dict[str, Any]:
+        return {**json.loads(row["report"]), "timestamp": row["timestamp"]}
 
     def get_latest_run(self, function_id: str) -> Optional[dict[str, Any]]:
         """The newest run with its full report."""
-        runs = self.get_runs(function_id, limit=1)
-        return self.get_run(runs[0]["run_id"]) if runs else None
+        return next(iter(self.get_run_reports(function_id, limit=1)), None)
 
     def get_test_results(
         self, function_id: Optional[str] = None, limit: int = 1000, offset: int = 0
     ) -> list[dict[str, Any]]:
-        where, parameters = _where(function_id=function_id)
-        return self._query(
-            f"SELECT * FROM test_results {where} ORDER BY id DESC LIMIT ? OFFSET ?",
-            (*parameters, limit, offset),
+        return self.backend.find(
+            "test_results", _given(function_id=function_id), limit=limit, offset=offset
         )
 
     def count_test_results(self, function_id: Optional[str] = None) -> int:
-        where, parameters = _where(function_id=function_id)
-        return self._query(f"SELECT COUNT(*) AS n FROM test_results {where}", parameters)[0]["n"]
+        return self.backend.count("test_results", _given(function_id=function_id))
 
-    # Improvements ----------------------------------------------------------
+    # Prompts ---------------------------------------------------------------
 
     def save_prompt_improvement(
         self,
@@ -249,25 +173,68 @@ class StorageManager:
         With ``baseline_score`` both scores were measured by a test run. Without
         it ``performance_score`` is only the improver's confidence.
         """
-        with self._connect() as connection:
-            _insert(
-                connection,
-                "prompt_improvements",
-                {
-                    "function_id": function_id,
-                    "original_prompt": original_prompt,
-                    "improved_prompt": improved_prompt,
-                    "improvement_reason": improvement_reason,
-                    "performance_score": performance_score,
-                    "baseline_score": baseline_score,
-                },
-            )
-
-    def get_prompt_improvements(self, function_id: str) -> list[dict[str, Any]]:
-        return self._query(
-            "SELECT * FROM prompt_improvements WHERE function_id = ? ORDER BY id DESC",
-            (function_id,),
+        self._insert(
+            "prompt_improvements",
+            function_id=function_id,
+            original_prompt=original_prompt,
+            improved_prompt=improved_prompt,
+            improvement_reason=improvement_reason,
+            performance_score=performance_score,
+            baseline_score=baseline_score,
         )
+
+    def get_prompt_improvements(self, function_id: Optional[str] = None) -> list[dict[str, Any]]:
+        return self.backend.find("prompt_improvements", _given(function_id=function_id))
+
+    def save_prompt_version(
+        self,
+        function_id: str,
+        prompt: str,
+        source: str,
+        note: str = "",
+        username: Optional[str] = None,
+        run_id: Optional[str] = None,
+        score: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Add a prompt to the function's history and return the entry.
+
+        A prompt that is already there keeps its number and only gets the new
+        score. ``source`` tells where it comes from: ``code``, ``run`` or ``user``.
+        """
+        for _ in range(10):
+            history = self.get_prompt_versions(function_id)
+            known = next((v for v in history if v["prompt"] == prompt), None)
+            if known:
+                if score is not None:
+                    measured = {"score": score, "run_id": run_id}
+                    self.backend.update("prompt_versions", {"id": known["id"]}, measured)
+                    known.update(measured)
+                return known
+            number = history[0]["version"] + 1 if history else 1
+            try:
+                self._insert(
+                    "prompt_versions",
+                    function_id=function_id,
+                    version=number,
+                    prompt=prompt,
+                    source=source,
+                    note=note,
+                    username=username,
+                    run_id=run_id,
+                    score=score,
+                )
+            except DuplicateError:
+                continue  # Somebody else took the number.
+            return self.get_prompt_version(function_id, number)
+        raise RuntimeError("The prompt could not be saved: too many changes at the same time")
+
+    def get_prompt_versions(self, function_id: str) -> list[dict[str, Any]]:
+        """The function's prompts, newest first."""
+        return self.backend.find("prompt_versions", {"function_id": function_id})
+
+    def get_prompt_version(self, function_id: str, version: int) -> Optional[dict[str, Any]]:
+        where = {"function_id": function_id, "version": version}
+        return next(iter(self.backend.find("prompt_versions", where)), None)
 
     # Knowledge and chat ----------------------------------------------------
 
@@ -278,23 +245,19 @@ class StorageManager:
         content: str,
         metadata: Optional[dict[str, Any]] = None,
     ):
-        with self._connect() as connection:
-            _insert(
-                connection,
-                "knowledge_base",
-                {
-                    "function_id": function_id,
-                    "knowledge_type": knowledge_type,
-                    "content": content,
-                    "metadata": to_json(metadata or {}),
-                },
-            )
+        self._insert(
+            "knowledge_base",
+            function_id=function_id,
+            knowledge_type=knowledge_type,
+            content=content,
+            metadata=to_json(metadata or {}),
+        )
 
     def get_knowledge(
         self, function_id: str, knowledge_type: Optional[str] = None
     ) -> list[dict[str, Any]]:
-        where, parameters = _where(function_id=function_id, knowledge_type=knowledge_type)
-        return self._query(f"SELECT * FROM knowledge_base {where} ORDER BY id DESC", parameters)
+        where = _given(function_id=function_id, knowledge_type=knowledge_type)
+        return self.backend.find("knowledge_base", where)
 
     def _chat_file(self, session_id: str) -> Path:
         if not re.fullmatch(r"[\w\-]+", session_id):
@@ -317,68 +280,98 @@ class StorageManager:
             return None
         return json.loads(path.read_text(encoding="utf-8")).get("messages", [])
 
+    # People and teamwork ---------------------------------------------------
+
+    def add_user(self, username: str, password_hash: str, role: str):
+        """Raises DuplicateError if the name is taken."""
+        self._insert("users", username=username, password_hash=password_hash, role=role)
+
+    def get_users(self) -> list[dict[str, Any]]:
+        return self.backend.find("users")
+
+    def get_user(self, username: str) -> Optional[dict[str, Any]]:
+        return next(iter(self.backend.find("users", {"username": username})), None)
+
+    def update_user(self, username: str, **values: Any) -> int:
+        return self.backend.update("users", {"username": username}, values)
+
+    def delete_user(self, username: str) -> int:
+        """Delete a user and their tokens. What they wrote stays."""
+        self.backend.delete("tokens", {"username": username})
+        return self.backend.delete("users", {"username": username})
+
+    def add_token(self, token_hash: str, username: str, name: str):
+        self._insert("tokens", token_hash=token_hash, username=username, name=name)
+
+    def get_tokens(self, **where: Any) -> list[dict[str, Any]]:
+        return self.backend.find("tokens", where)
+
+    def delete_tokens(self, **where: Any) -> int:
+        return self.backend.delete("tokens", where)
+
+    def add_comment(self, run_id: str, username: Optional[str], text: str):
+        self._insert("comments", run_id=run_id, username=username, text=text)
+
+    def get_comments(self, run_id: str) -> list[dict[str, Any]]:
+        """Oldest first, as in a conversation."""
+        return self.backend.find("comments", {"run_id": run_id})[::-1]
+
+    def log_activity(self, username: Optional[str], action: str, target: str, detail: str = ""):
+        self._insert("activity", username=username, action=action, target=target, detail=detail)
+
+    def get_activity(self, limit: int = 50) -> list[dict[str, Any]]:
+        return self.backend.find("activity", limit=limit)
+
+    # Webhooks --------------------------------------------------------------
+
+    def add_webhook(self, url: str, events: list[str], secret: str) -> dict[str, Any]:
+        self._insert("webhooks", url=url, events=",".join(events), secret=secret)
+        return self.get_webhooks()[0]
+
+    def get_webhooks(self) -> list[dict[str, Any]]:
+        rows = self.backend.find("webhooks")
+        return [{**row, "events": row["events"].split(",")} for row in rows]
+
+    def set_webhook_status(self, webhook_id: int, status: str):
+        self.backend.update("webhooks", {"id": webhook_id}, {"last_status": status})
+
+    def delete_webhook(self, webhook_id: int) -> int:
+        return self.backend.delete("webhooks", {"id": webhook_id})
+
     # Statistics ------------------------------------------------------------
 
     def get_all_functions(self) -> list[str]:
         """Every function with recorded activity."""
-        rows = self._query(
-            "SELECT function_id FROM test_executions UNION SELECT function_id FROM test_results "
-            "ORDER BY function_id"
-        )
-        return [row["function_id"] for row in rows]
+        tables = ("test_executions", "test_results")
+        return sorted({name for t in tables for name in self.backend.distinct(t, "function_id")})
 
     def get_function_stats(self, function_id: str) -> dict[str, Any]:
-        with self._connect() as connection:
-            calls, failures, average_time = connection.execute(
-                "SELECT COUNT(*), COALESCE(SUM(success = 0), 0), AVG(execution_time) "
-                "FROM test_executions WHERE function_id = ?",
-                (function_id,),
-            ).fetchone()
-            improvements = connection.execute(
-                "SELECT COUNT(*) FROM prompt_improvements WHERE function_id = ?", (function_id,)
-            ).fetchone()[0]
-            tests, average_score = connection.execute(
-                "SELECT COUNT(*), AVG(score) FROM test_results WHERE function_id = ?",
-                (function_id,),
-            ).fetchone()
-            latest = connection.execute(
-                "SELECT initial_score, best_score, timestamp FROM test_runs "
-                "WHERE function_id = ? ORDER BY id DESC LIMIT 1",
-                (function_id,),
-            ).fetchone()
+        backend, where = self.backend, {"function_id": function_id}
+        columns = ("initial_score", "best_score", "timestamp")
+        latest = backend.find("test_runs", where, columns, limit=1)
         return {
-            "execution_count": calls,
-            "failure_count": failures,
-            "avg_execution_time": average_time,
-            "improvement_count": improvements,
-            "test_count": tests,
-            "avg_score": average_score or 0,
-            "latest_run": dict(latest) if latest else None,
+            "execution_count": backend.count("test_executions", where),
+            "failure_count": backend.count("test_executions", {**where, "success": 0}),
+            "avg_execution_time": backend.average("test_executions", "execution_time", where),
+            "improvement_count": backend.count("prompt_improvements", where),
+            "test_count": backend.count("test_results", where),
+            "avg_score": backend.average("test_results", "score", where) or 0,
+            "latest_run": latest[0] if latest else None,
         }
 
     def get_summary(self) -> dict[str, Any]:
         """Totals over all functions."""
-        with self._connect() as connection:
-            calls, failures = connection.execute(
-                "SELECT COUNT(*), COALESCE(SUM(success = 0), 0) FROM test_executions"
-            ).fetchone()
-            runs = connection.execute("SELECT COUNT(*) FROM test_runs").fetchone()[0]
-            tests, passed = connection.execute(
-                "SELECT COUNT(*), COALESCE(SUM(passed), 0) FROM test_results"
-            ).fetchone()
+        backend = self.backend
         return {
-            "total_calls": calls,
-            "failed_calls": failures,
-            "total_runs": runs,
-            "total_results": tests,
-            "passed_results": passed,
+            "total_calls": backend.count("test_executions"),
+            "failed_calls": backend.count("test_executions", {"success": 0}),
+            "total_runs": backend.count("test_runs"),
+            "total_results": backend.count("test_results"),
+            "passed_results": backend.count("test_results", {"passed": 1}),
         }
 
     def cleanup_old_data(self, days_old: int = 30):
         """Delete calls, results and runs older than ``days_old`` days."""
-        age = f"-{int(days_old)} days"
-        with self._connect() as connection:
-            for table in ("test_executions", "test_results", "test_runs"):
-                connection.execute(
-                    f"DELETE FROM {table} WHERE timestamp < datetime('now', ?)", (age,)
-                )
+        limit = timestamp(timedelta(days=int(days_old)))
+        for table in ("test_executions", "test_results", "test_runs"):
+            self.backend.delete_before(table, limit)
