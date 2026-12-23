@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .budgets import BudgetExceeded
-from .decorators import get_test_registry, runtime_defaults
+from .decorators import check_settings, get_test_registry, runtime_defaults, testable
 from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
@@ -26,7 +26,7 @@ from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPoolManager, load_cases
 from .tokens import CACHED, Ledger
 from .usage import Scope, Usage, current_scope, working
-from .values import check_known, is_number, to_plain
+from .values import is_number, to_plain
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,6 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
-MAX_CONCURRENCY = 64
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -232,13 +231,12 @@ class TestRunner:
         improve = setting(auto_improve, "auto_improve", True)
         workers = setting(concurrency, "concurrency", 1)
         sweeps = metadata.get("test_types") or []
-        check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
-        if iterations < 1:
-            raise ValueError("max_iterations must be at least 1")
-        if not isinstance(workers, int) or not 1 <= workers <= MAX_CONCURRENCY:
-            raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
-        if not 0 <= target <= 1:
-            raise ValueError("target_score must be between 0 and 1")
+        check_settings({
+            "test_types": sweeps,
+            "max_iterations": iterations,
+            "concurrency": workers,
+            "target_score": target,
+        })  # fmt: skip
 
         cases = self._collect_cases(function_id, entry, test_cases)
         report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
@@ -358,7 +356,7 @@ class TestRunner:
         registry = get_test_registry()
         if function_id not in registry:
             raise KeyError(f"Function is not registered: {function_id}")
-        return registry[function_id]
+        return {**registry[function_id], "function": testable(function_id)}
 
     def _collect_cases(
         self, function_id: str, entry: dict[str, Any], extra: Optional[list]
@@ -374,7 +372,12 @@ class TestRunner:
 
         if extra is None:
             pool_name = metadata.get("test_data_pool")
-            pool = self.pools.load_pool(pool_name or entry["function"].__name__)
+            try:
+                pool = self.pools.load_pool(pool_name or function_id.rpartition(".")[2])
+            except ValueError:
+                if pool_name:
+                    raise
+                pool = None  # "<lambda>" cannot be the name of a pool.
             if pool_name and pool is None:
                 raise ValueError(f"Test data pool not found: {pool_name}")
             if pool:
@@ -443,7 +446,8 @@ class TestRunner:
 
         Raises BudgetExceeded after recording what was measured until then.
         """
-        sessions = [Session(overrides, runtime_defaults(run.metadata)) for _ in run.cases]
+        defaults = runtime_defaults(run.metadata)
+        sessions = [Session(overrides, defaults, run.report.function_id) for _ in run.cases]
         if version == BASELINE:
             run.sessions = sessions
         ledger = Ledger()
