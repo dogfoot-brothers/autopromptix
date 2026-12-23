@@ -14,9 +14,11 @@ MAX_PROMPT_LENGTH = 100_000
 
 def _download(reports: list, name: str) -> Response:
     format = request.args.get("format", "html")
-    response = Response(
-        render_reports(reports, format), mimetype=MIME_TYPES.get(format, "text/plain")
-    )
+    return download(render_reports(reports, format), name, format)
+
+
+def download(text: str, name: str, format: str) -> Response:
+    response = Response(text, mimetype=MIME_TYPES.get(format, "text/plain"))
     response.headers["Content-Disposition"] = f'attachment; filename="{name}.{format}"'
     # Reports hold what models answered. Whatever that is, it must not run as a script here.
     response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"

@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from .. import config
 from .backends import Backend, DuplicateError, SQLiteBackend, open_backend
+from .tokens import COUNTED
 from .values import to_json, to_text
 
 # Columns that hold the report's and the results' fields of the same name.
@@ -106,6 +107,7 @@ class StorageManager:
         if pool:
             run["pool_name"] = pool["name"]
             run["pool_version"] = None if pool["modified"] else pool["version"]
+        run["incomplete"] = report.get("incomplete", False)
         results = [
             {
                 "timestamp": now,
@@ -129,7 +131,7 @@ class StorageManager:
 
     def get_runs(self, function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
         """Newest runs first, without the full report."""
-        columns = (*_RUN_COLUMNS, "timestamp", "pool_name", "pool_version")
+        columns = (*_RUN_COLUMNS, "incomplete", "timestamp", "pool_name", "pool_version")
         return self.backend.find("test_runs", _given(function_id=function_id), columns, limit)
 
     def get_run(self, run_id: str) -> Optional[dict[str, Any]]:
@@ -345,6 +347,49 @@ class StorageManager:
     def delete_webhook(self, webhook_id: int) -> int:
         return self.backend.delete("webhooks", {"id": webhook_id})
 
+    # Usage and budgets -----------------------------------------------------
+
+    def add_usage(self, row: dict[str, Any]):
+        now = timestamp()
+        self.backend.insert({"llm_usage": [{"timestamp": now, "day": now[:10], **row}]})
+
+    def get_usage(
+        self, by: tuple[str, ...], since: str, function_id: Optional[str] = None
+    ) -> list[dict[str, Any]]:
+        """The recorded usage since a time, added up by the columns in ``by``."""
+        where = _given(function_id=function_id)
+        return self.backend.totals("llm_usage", by, COUNTED, where, since)
+
+    def set_price(self, model: str, price: dict[str, Optional[float]]):
+        for _ in range(2):
+            if self.backend.update("model_prices", {"model": model}, price):
+                return
+            try:
+                return self._insert("model_prices", model=model, **price)
+            except DuplicateError:
+                continue  # Somebody else added the model just now.
+
+    def get_prices(self) -> dict[str, dict[str, Any]]:
+        """Model -> its prices, see tokens.PRICES."""
+        return {row["model"]: row for row in self.backend.find("model_prices")}
+
+    def delete_price(self, model: str) -> int:
+        return self.backend.delete("model_prices", {"model": model})
+
+    def add_budget(self, **values: Any) -> dict[str, Any]:
+        self._insert("budgets", warned_for="", exceeded_for="", **values)
+        return self.backend.find("budgets", limit=1)[0]
+
+    def get_budgets(self) -> list[dict[str, Any]]:
+        return self.backend.find("budgets")
+
+    def update_budget(self, budget_id: int, where: dict[str, Any], values: dict[str, Any]) -> int:
+        """Change a budget if it still has the values in ``where``."""
+        return self.backend.update("budgets", {"id": budget_id, **where}, values)
+
+    def delete_budget(self, budget_id: int) -> int:
+        return self.backend.delete("budgets", {"id": budget_id})
+
     # Statistics ------------------------------------------------------------
 
     def get_all_functions(self) -> list[str]:
@@ -354,7 +399,7 @@ class StorageManager:
 
     def get_function_stats(self, function_id: str) -> dict[str, Any]:
         backend, where = self.backend, {"function_id": function_id}
-        columns = ("initial_score", "best_score", "timestamp")
+        columns = ("initial_score", "best_score", "target_score", "timestamp")
         latest = backend.find("test_runs", where, columns, limit=1)
         return {
             "execution_count": backend.count("test_executions", where),
@@ -378,7 +423,11 @@ class StorageManager:
         }
 
     def cleanup_old_data(self, days_old: int = 30):
-        """Delete calls, results and runs older than ``days_old`` days."""
+        """Delete calls, results, runs and usage older than ``days_old`` days.
+
+        Usage stays for at least 31 days, since budgets for the month need it.
+        """
         limit = timestamp(timedelta(days=int(days_old)))
         for table in ("test_executions", "test_results", "test_runs"):
             self.backend.delete_before(table, limit)
+        self.backend.delete_before("llm_usage", min(limit, timestamp(timedelta(days=31))))

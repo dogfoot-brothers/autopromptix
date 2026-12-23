@@ -28,6 +28,8 @@ TABLES: dict[str, dict[str, str]] = {
         "target_score": "REAL", "case_count": "INTEGER", "report": "TEXT",
         # NULL: no pool. Without a version: the file of the pool was edited by hand.
         "pool_name": "TEXT", "pool_version": "INTEGER",
+        # A budget stopped the run before the unchanged function was measured on every case.
+        "incomplete": "INTEGER",
     },
     "test_results": {
         "run_id": "TEXT", "function_id": "TEXT", "test_name": "TEXT", "prompt_version": "TEXT",
@@ -53,6 +55,24 @@ TABLES: dict[str, dict[str, str]] = {
     "comments": {"run_id": "TEXT", "username": "TEXT", "text": "TEXT"},
     "activity": {"username": "TEXT", "action": "TEXT", "target": "TEXT", "detail": "TEXT"},
     "webhooks": {"url": "TEXT", "events": "TEXT", "secret": "TEXT", "last_status": "TEXT"},
+    # Calls of an LLM, see tokens.py. "day" is there to group by.
+    "llm_usage": {
+        "day": "TEXT", "run_id": "TEXT", "function_id": "TEXT", "prompt_version": "TEXT",
+        "test_name": "TEXT", "purpose": "TEXT", "provider": "TEXT", "model": "TEXT",
+        "status": "TEXT", "calls": "INTEGER", "unknown": "INTEGER", "timed": "INTEGER",
+        "duration": "DOUBLE PRECISION", "input_tokens": "INTEGER", "output_tokens": "INTEGER",
+        "cached_tokens": "INTEGER", "cache_write_tokens": "INTEGER",
+    },
+    "model_prices": {
+        "model": "TEXT", "input_price": "DOUBLE PRECISION", "output_price": "DOUBLE PRECISION",
+        "cached_input_price": "DOUBLE PRECISION", "cache_write_price": "DOUBLE PRECISION",
+    },
+    # Empty function_id: for everything. The last two say for which period an alert was sent.
+    "budgets": {
+        "function_id": "TEXT", "period": "TEXT", "unit": "TEXT", "amount": "DOUBLE PRECISION",
+        "warn_at": "DOUBLE PRECISION", "unknown_usage": "TEXT", "warned_for": "TEXT",
+        "exceeded_for": "TEXT",
+    },
 }  # fmt: skip
 
 UNIQUE = {
@@ -60,12 +80,14 @@ UNIQUE = {
     "users": ("username",),
     "tokens": ("token_hash",),
     "prompt_versions": ("function_id", "version"),
+    "model_prices": ("model",),
 }
 INDEXES = {
     "test_executions": "function_id",
     "test_runs": "function_id",
     "test_results": "function_id",
     "comments": "run_id",
+    "llm_usage": "timestamp",
 }
 
 
@@ -98,6 +120,28 @@ class Backend:
 
     def average(self, table: str, column: str, where: Optional[Row] = None) -> Optional[float]:
         raise NotImplementedError
+
+    def totals(
+        self,
+        table: str,
+        by: Iterable[str],
+        sums: Iterable[str],
+        where: Optional[Row] = None,
+        since: str = "",
+    ) -> list[Row]:
+        """The sums of columns for every combination of values that ``by`` has.
+
+        Empty values count as 0. A database can do this faster than the loop here.
+        """
+        by, sums = tuple(by), tuple(sums)
+        groups: dict[tuple, Row] = {}
+        for row in self.find(table, where, ("timestamp", *by, *sums)):
+            if row["timestamp"] >= since:
+                key = tuple(row[name] for name in by)
+                group = groups.setdefault(key, {**dict(zip(by, key)), **dict.fromkeys(sums, 0)})
+                for name in sums:
+                    group[name] += row[name] or 0
+        return list(groups.values())
 
     def distinct(self, table: str, column: str) -> list[Any]:
         raise NotImplementedError
@@ -193,6 +237,13 @@ class _SQLBackend(Backend):
     def average(self, table, column, where=None):
         condition, parameters = self._where(where)
         return self._run(f"SELECT AVG({column}) AS n FROM {table}{condition}", parameters)[0]["n"]
+
+    def totals(self, table, by, sums, where=None, since=""):
+        condition, parameters = self._where(where)
+        condition += f" {'AND' if condition else 'WHERE'} timestamp >= {self.placeholder}"
+        columns = ", ".join([*by, *(f"COALESCE(SUM({name}), 0) AS {name}" for name in sums)])
+        sql = f"SELECT {columns} FROM {table}{condition} GROUP BY {', '.join(by)}"
+        return self._run(sql, (*parameters, since))
 
     def distinct(self, table, column):
         return [row[column] for row in self._run(f"SELECT DISTINCT {column} FROM {table}")]
@@ -362,6 +413,23 @@ class MongoBackend(Backend):
         stages = [{"$match": where or {}}, {"$group": {"_id": None, "n": {"$avg": f"${column}"}}}]
         rows = list(self._db[table].aggregate(stages))
         return rows[0]["n"] if rows else None
+
+    def totals(self, table, by, sums, where=None, since=""):
+        stages = [
+            {"$match": {**(where or {}), "timestamp": {"$gte": since}}},
+            {
+                "$group": {
+                    "_id": {name: f"${name}" for name in by},
+                    **{name: {"$sum": f"${name}"} for name in sums},
+                }
+            },
+        ]
+        rows = self._db[table].aggregate(stages)
+        # What a document lacks is also missing in "_id".
+        return [
+            {**{name: row["_id"].get(name) for name in by}, **{name: row[name] for name in sums}}
+            for row in rows
+        ]
 
     def distinct(self, table, column):
         return self._db[table].distinct(column)

@@ -1,6 +1,5 @@
 /** Notifications of this device about test runs, while the dashboard is open or in the background. */
 import { useCallback, useEffect, useState } from 'react'
-import { io } from 'socket.io-client'
 import { functionPath } from './format'
 
 const KEY = 'autopromptix.notifications'
@@ -35,10 +34,18 @@ export const useNotifications = () => {
 
   useEffect(() => {
     if (!enabled) return
-    const socket = io()
-    socket.on('event', show)
+    let stop = () => {}
+    let stopped = false
+    // Only fetched by those who want notifications.
+    import('socket.io-client').then(({ io }) => {
+      if (stopped) return
+      const socket = io()
+      socket.on('event', show)
+      stop = () => socket.disconnect()
+    }, console.error)
     return () => {
-      socket.disconnect()
+      stopped = true
+      stop()
     }
   }, [enabled])
 

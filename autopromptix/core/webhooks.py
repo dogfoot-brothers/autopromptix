@@ -29,6 +29,8 @@ EVENTS = (
     "prompt.improved",
     "optimization.completed",
     "comment.added",
+    "budget.warning",
+    "budget.exceeded",
 )
 TIMEOUT_SECONDS = 10
 RETRY_AFTER_SECONDS = (1, 4)
@@ -130,10 +132,14 @@ class Webhooks:
             "target_score": report.target_score,
             "best_score": report.best_score,
             "case_count": report.case_count,
+            # Why a budget ended the run early, or None.
+            "stopped": report.stopped,
         }
         name, score = report.function_id, f"{report.initial_score:.2f}"
         if report.passed:
             self.send("run.passed", f"{name} passed with a score of {score}", data)
+        elif report.incomplete:
+            self.send("run.failed", f"{name} was not completely tested. {report.stopped}", data)
         else:
             text = f"{name} missed its target: {score} instead of {report.target_score:.2f}"
             self.send("run.failed", text, data)

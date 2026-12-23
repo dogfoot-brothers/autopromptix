@@ -10,12 +10,14 @@ import json
 import re
 from typing import Any, Optional
 
+from .budgets import BudgetExceeded
 from .decorators import get_test_registry
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .pool_files import add_case
 from .runtime import prompt_parameter, run_sync
 from .test_data_pool import CASE_GROUPS, PRIORITIES, TestCase, TestDataPool
 from .test_runner import TestRunner
+from .usage import working_as
 from .values import to_json, to_plain, to_text
 
 MAX_GENERATED = 50
@@ -110,7 +112,7 @@ class PoolAssistant:
             material,
             "write tests for",
         )
-        proposed = self._ask(message, client, "cases")
+        proposed = self._ask(message, client, "cases", function_id)
         cases = self._usable(pool, proposed)[:count]
         left_out = len(proposed) - len(cases)
         text = f"{len(cases)} proposed. Check the expected outputs: the LLM can be wrong."
@@ -132,9 +134,17 @@ class PoolAssistant:
         }
 
     @staticmethod
-    def _ask(message: tuple[str, str], client: Optional[str], field: str) -> list[Any]:
+    def _ask(
+        message: tuple[str, str],
+        client: Optional[str],
+        field: str,
+        function_id: Optional[str] = None,
+    ) -> list[Any]:
         try:
-            reply = run_sync(ask_llm(*message, client))
+            with working_as("test_data", function_id):
+                reply = run_sync(ask_llm(*message, client))
+        except BudgetExceeded:
+            raise
         except Exception as error:
             raise RuntimeError(f"The LLM call failed: {error}") from error
         found = parse_json_object(reply).get(field)

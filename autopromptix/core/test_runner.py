@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .decorators import get_test_registry, runtime_defaults
+from .budgets import BudgetExceeded
+from .decorators import check_settings, get_test_registry, runtime_defaults, testable
 from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
@@ -23,7 +24,9 @@ from .runtime import (
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
 from .test_data_pool import PRIORITIES, TestCase, TestDataPool, TestDataPoolManager, load_cases
-from .values import check_known, is_number, to_plain
+from .tokens import CACHED, Ledger
+from .usage import Scope, Usage, current_scope, working
+from .values import is_number, to_plain
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +34,6 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
-MAX_CONCURRENCY = 64
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -66,6 +68,11 @@ class TestResult:
     duration: float = 0.0
     weight: float = 1.0
     metadata: dict[str, Any] = field(default_factory=dict)
+    # What the function needed for this case, without the scorer. None: unknown, or no LLM call
+    # was seen.
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    cached: bool = False  # at least one reply came from the cache, so the duration says little
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -92,11 +99,18 @@ class TestRunReport:
     # Where cases came from: name, version, digest of the content, and modified: the file was
     # edited by hand since that version.
     test_pool: Optional[dict[str, Any]] = None
+    # Why a budget ended the run early.
+    stopped: Optional[str] = None
+    # It ended before the unchanged function was measured on every case. The scores are then
+    # those of the cases that were.
+    incomplete: bool = False
+    # Tokens and cost of the whole run, see tokens.Ledger.summary.
+    usage: dict[str, Any] = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
         """Whether the function reaches the target as it is, without changes."""
-        return self.initial_score >= self.target_score
+        return not self.incomplete and self.initial_score >= self.target_score
 
     @property
     def improved(self) -> bool:
@@ -119,6 +133,12 @@ class _Run:
     sessions: list[Session] = field(default_factory=list)
     # Parameters that had no effect, see Session.ignored.
     ignored: set[str] = field(default_factory=set)
+    # On whose behalf the LLM is called.
+    scope: Scope = field(default_factory=Scope)
+
+    @property
+    def ledger(self) -> Ledger:
+        return self.scope.ledgers[0]
 
     def note(self, text: str):
         self.report.notes.append(text)
@@ -167,10 +187,12 @@ class TestRunner:
         storage_manager: StorageManager,
         prompt_improver: PromptImprover,
         pool_manager: Optional[TestDataPoolManager] = None,
+        usage: Optional[Usage] = None,
     ):
         self.storage = storage_manager
         self.prompt_improver = prompt_improver
         self.pools = pool_manager or TestDataPoolManager()
+        self.usage = usage or Usage(storage_manager)
         self._callbacks: list[Callable[[TestResult], None]] = []
         self._run_callbacks: list[Callable[[TestRunReport], None]] = []
 
@@ -201,7 +223,9 @@ class TestRunner:
         version is compared with it on the same cases. Arguments left at None
         come from the decorator. ``prompts`` are measured in any case, also
         without ``auto_improve``. With ``priority`` only cases that are at least
-        this important run. The most important ones always come first.
+        this important run. The most important ones always come first. When a budget
+        is used up, the run ends before the next LLM call and the report has what was
+        measured until then.
         """
         prompts = [] if prompts is None else prompts
         if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
@@ -217,13 +241,12 @@ class TestRunner:
         improve = setting(auto_improve, "auto_improve", True)
         workers = setting(concurrency, "concurrency", 1)
         sweeps = metadata.get("test_types") or []
-        check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
-        if iterations < 1:
-            raise ValueError("max_iterations must be at least 1")
-        if not isinstance(workers, int) or not 1 <= workers <= MAX_CONCURRENCY:
-            raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
-        if not 0 <= target <= 1:
-            raise ValueError("target_score must be between 0 and 1")
+        check_settings({
+            "test_types": sweeps,
+            "max_iterations": iterations,
+            "concurrency": workers,
+            "target_score": target,
+        })  # fmt: skip
 
         cases, pool = self._collect_cases(function_id, entry, test_cases)
         available = len(cases)
@@ -243,18 +266,51 @@ class TestRunner:
                 "function runs without an error, whatever it answers."
             )
 
+        outer = current_scope()
+        run.scope = replace(
+            outer,
+            function_id=function_id,
+            run_id=report.run_id,
+            ledgers=(Ledger(report.run_id), *outer.ledgers),
+            usage=self.usage,
+        )
+        try:
+            with working(run.scope):
+                complete = self._explore(run, prompts, improve, iterations, sweeps)
+        except BudgetExceeded as error:
+            report.stopped = str(error)
+            run.note(f"The run was stopped early. {error}")
+            if report.incomplete:
+                run.note(
+                    f"Only {len(report.results)} of {len(cases)} cases were measured, so the "
+                    "function did not pass and the score is not comparable."
+                )
+                self._find_prompt(run)
+            complete = not report.incomplete
+        if complete:
+            self._record_prompts(report, prompts)
+        report.notes += self.usage.budgets.remarks(
+            function_id, run.ledger, outer.ledgers, bool(report.stopped)
+        )
+        report.usage = run.ledger.summary(self.usage.prices())
+        return self._finish(report)
+
+    def _explore(
+        self, run: _Run, prompts: list[str], improve: bool, iterations: int, sweeps: list[str]
+    ) -> bool:
+        """Measure the function and then other versions. False if the first showed no score."""
+        report, cases = run.report, run.cases
         baseline = self._run_version(run, BASELINE, {})
-        report.initial_score = report.best_score = baseline["score"]
         obstacle = self._find_prompt(run)
         if all(not result.success for result in report.results):
             run.note("Every case failed with an error, so no other version was tried.")
-            return self._finish(report)
+            return False
         if baseline["scoring_errors"]:
             run.note(
                 f"{baseline['scoring_errors']} of {len(cases)} cases could not be scored and count "
                 "as 0. Nothing can be compared with that, so no other version was tried."
             )
-            return self._finish(report)
+            return False
 
         if improve or prompts or "system_prompt" in sweeps:
             if obstacle:
@@ -266,8 +322,7 @@ class TestRunner:
         for name in SWEEPS:
             if name in sweeps:
                 self._sweep(run, name)
-        self._record_prompts(report, prompts)
-        return self._finish(report)
+        return True
 
     def run_automated_tests(
         self, function_id: str, max_iterations: Optional[int] = None
@@ -284,7 +339,7 @@ class TestRunner:
 
     def get_function_performance(self, function_id: str) -> dict[str, Any]:
         """How the unchanged function scored over its recorded runs, newest first."""
-        runs = self.storage.get_runs(function_id)
+        runs = [run for run in self.storage.get_runs(function_id) if not run["incomplete"]]
         if not runs:
             return {"total_runs": 0, "avg_score": 0.0, "success_rate": 0.0, "latest_score": 0.0}
         scores = [run["initial_score"] for run in runs]
@@ -320,7 +375,7 @@ class TestRunner:
         registry = get_test_registry()
         if function_id not in registry:
             raise KeyError(f"Function is not registered: {function_id}")
-        return registry[function_id]
+        return {**registry[function_id], "function": testable(function_id)}
 
     def _collect_cases(
         self, function_id: str, entry: dict[str, Any], extra: Optional[list]
@@ -337,7 +392,12 @@ class TestRunner:
 
         if extra is None:
             pool_name = metadata.get("test_data_pool")
-            pool = self.pools.load_pool(pool_name or entry["function"].__name__)
+            try:
+                pool = self.pools.load_pool(pool_name or function_id.rpartition(".")[2])
+            except ValueError:
+                if pool_name:
+                    raise
+                pool = None  # "<lambda>" cannot be the name of a pool.
             if pool_name and pool is None:
                 raise ValueError(f"Test data pool not found: {pool_name}")
             if pool:
@@ -426,12 +486,25 @@ class TestRunner:
     def _run_version(
         self, run: _Run, version: str, overrides: dict[str, Any]
     ) -> dict[str, Any]:
-        """Run every case with ``overrides`` and return the version's entry in the report."""
-        sessions = [Session(overrides, runtime_defaults(run.metadata)) for _ in run.cases]
+        """Run every case with ``overrides`` and return the version's entry in the report.
+
+        Raises BudgetExceeded after recording what was measured until then.
+        """
+        defaults = runtime_defaults(run.metadata)
+        sessions = [Session(overrides, defaults, run.report.function_id) for _ in run.cases]
         if version == BASELINE:
             run.sessions = sessions
+        ledger = Ledger()
+        scope = replace(
+            run.scope,
+            prompt_version=version,
+            ledgers=(*run.scope.ledgers, ledger),
+            refusals=[],
+        )
         results = []
-        for result in self._run_cases(run, version, sessions):
+        for result in self._run_cases(run, version, sessions, scope):
+            if result is None:
+                continue
             results.append(result)
             for callback in self._callbacks:
                 try:
@@ -441,7 +514,9 @@ class TestRunner:
         run.report.results.extend(results)
         run.ignored.update(*(session.ignored for session in sessions))
 
-        score = sum(r.score * r.weight for r in results) / sum(r.weight for r in results)
+        incomplete = bool(scope.refusals)
+        total = sum(r.weight for r in results)
+        score = sum(r.score * r.weight for r in results) / total if total else 0.0
         entry = {
             "version": version,
             "score": score,
@@ -450,8 +525,18 @@ class TestRunner:
             "scoring_errors": sum(r.success and r.error is not None for r in results),
             "prompt": overrides.get("system_prompt"),
             "parameters": {k: v for k, v in overrides.items() if k != "system_prompt"},
+            # A budget ended the run before every case was measured.
+            "incomplete": incomplete,
+            # Of the function alone, as if nothing came from the cache. None: unknown.
+            **ledger.needed(self.usage.prices()),
         }
-        run.report.versions.append(entry)
+        if results:
+            run.report.versions.append(entry)
+        if version == BASELINE:
+            run.report.initial_score = run.report.best_score = score
+            run.report.incomplete = incomplete
+        if incomplete:
+            raise BudgetExceeded(scope.refusals[0])
         return entry
 
     @staticmethod
@@ -465,11 +550,13 @@ class TestRunner:
             return False
         return entry["score"] > run.report.best_score
 
-    def _run_cases(self, run: _Run, version: str, sessions: list[Session]):
-        """Yield the results in the order of the cases."""
+    def _run_cases(self, run: _Run, version: str, sessions: list[Session], scope: Scope):
+        """Yield the results in the order of the cases, None for those a budget did not allow."""
 
-        def run_case(case: TestCase, session: Session) -> TestResult:
-            return self._run_case(run, case, version, session)
+        def run_case(case: TestCase, session: Session) -> Optional[TestResult]:
+            if scope.refusals:
+                return None
+            return self._run_case(run, case, version, session, scope)
 
         if run.concurrency == 1:
             # In this thread, for functions that are bound to it.
@@ -478,7 +565,9 @@ class TestRunner:
         with ThreadPoolExecutor(run.concurrency, "autopromptix") as pool:
             yield from pool.map(run_case, run.cases, sessions)
 
-    def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
+    def _run_case(
+        self, run: _Run, case: TestCase, version: str, session: Session, scope: Scope
+    ) -> Optional[TestResult]:
         result = TestResult(
             run.report.function_id,
             case.id,
@@ -488,23 +577,46 @@ class TestRunner:
             weight=case.weight,
         )
         output = None
+        ledger, refusals = Ledger(), []
+        function_scope = replace(
+            scope,
+            purpose="function",
+            test_name=case.id,
+            ledgers=(*scope.ledgers, ledger),
+            refusals=refusals,
+        )
         started = time.perf_counter()
         try:
             args, kwargs = self._arguments(run, case, session.overrides)
-            output = call_in_session(run.func, args, kwargs, session)
+            with working(function_scope):
+                if run.ledger.self_reported:
+                    # Its calls do not go through ask_llm(), so nothing else checks the budgets.
+                    self.usage.check(run.ledger.reported_model)
+                output = call_in_session(run.func, args, kwargs, session)
             result.success = True
         except Exception as error:
             result.error = to_plain(f"{type(error).__name__}: {error}")
         result.duration = time.perf_counter() - started
+        needed = ledger.needed({})
+        result.input_tokens, result.output_tokens = needed["input_tokens"], needed["output_tokens"]
+        result.cached = any(row["status"] == CACHED for row in ledger.rows())
 
-        if result.success:
+        if result.success and not refusals:
+            judge_scope = replace(function_scope, purpose="judge", ledgers=run.scope.ledgers)
             try:
-                result.score, result.metadata["scoring"] = self._score(run.metadata, case, output)
+                with working(judge_scope):
+                    result.score, result.metadata["scoring"] = self._score(
+                        run.metadata, case, output
+                    )
             except Exception as error:
                 result.error = to_plain(f"Scoring failed: {type(error).__name__}: {error}")
             # Only now: the scorer gets the real object.
             result.actual_output = to_plain(output)
             result.passed = result.error is None and result.score >= run.report.target_score
+        if refusals:
+            # The function or its scorer missed an answer, whatever they made of that.
+            scope.refusals.extend(refusals)
+            return None
         return result
 
     def _arguments(
@@ -685,7 +797,7 @@ class TestRunner:
             return
         for entry in report.versions:
             prompt = entry["prompt"] or report.initial_prompt
-            if entry["parameters"] or entry["scoring_errors"]:
+            if entry["parameters"] or entry["scoring_errors"] or entry["incomplete"]:
                 continue
             if prompt in (report.initial_prompt, report.best_prompt, *given):
                 self.storage.save_prompt_version(

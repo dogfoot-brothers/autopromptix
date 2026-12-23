@@ -12,6 +12,8 @@ import {
   IconButton,
   TextField,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
@@ -34,6 +36,9 @@ const CASE_FIELDS = [
   ['expected_output', 'Expected Output'],
   ['description', 'Description'],
 ] as const
+
+/** Dialogs with long forms need the whole screen of a phone. */
+const usePhone = () => useMediaQuery(useTheme().breakpoints.down('sm'))
 
 const CaseFields: React.FC<{ value: NewTestCase; onChange: (value: NewTestCase) => void }> = ({
   value,
@@ -63,6 +68,7 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
   const [pool, setPool] = useState(EMPTY_POOL)
   const [template, setTemplate] = useState('')
   const { error, attempt } = useAttempt()
+  const phone = usePhone()
 
   const setCases = (change: (cases: NewTestCase[]) => NewTestCase[]) =>
     setPool((current) => ({ ...current, test_cases: change(current.test_cases) }))
@@ -86,7 +92,7 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
     })
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth fullScreen={phone}>
       <DialogTitle>Create New Test Pool</DialogTitle>
       <DialogContent>
         <TextField
@@ -100,7 +106,9 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
         <PoolTemplateField value={template} onChange={setTemplate} />
 
         <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
-          <Typography variant="h6">Test Cases</Typography>
+          <Typography variant="h6" component="h3">
+            Test Cases
+          </Typography>
           <Button
             startIcon={<AddIcon />}
             onClick={() => setCases((cases) => [...cases, EMPTY_CASE])}
@@ -110,7 +118,7 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
         </Box>
 
         {pool.test_cases.map((testCase, index) => (
-          <Accordion key={index} defaultExpanded sx={{ mb: 1 }}>
+          <Accordion key={index} defaultExpanded>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
               <Box display="flex" alignItems="center" justifyContent="space-between" width="100%">
                 <Typography>{testCase.input || `Test Case ${index + 1}`}</Typography>

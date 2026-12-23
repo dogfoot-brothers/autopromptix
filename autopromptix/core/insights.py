@@ -39,7 +39,7 @@ class Insights:
         since = timestamp(timedelta(days=days))
         by_day = defaultdict(list)
         for run in self._storage.get_runs(function_id, limit=10_000):
-            if run["timestamp"] >= since:
+            if run["timestamp"] >= since and not run["incomplete"]:
                 by_day[run["timestamp"][:10]].append(run)
         return [
             {
@@ -58,6 +58,7 @@ class Insights:
         found = []
         for name in names:
             runs = self._storage.get_run_reports(name, limit=RECENT_RUNS)
+            runs = [run for run in runs if not run.get("incomplete")]
             if runs:
                 found += [{"function_id": name, **insight} for insight in self._about(runs)]
         if function_id is None:

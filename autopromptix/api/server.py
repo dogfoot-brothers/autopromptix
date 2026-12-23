@@ -35,13 +35,14 @@ from ..core import (
 )
 from ..core.accounts import UnknownUserError, allows
 from ..core.backends import DuplicateError
+from ..core.budgets import BudgetExceeded
 from ..core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from ..core.runtime import run_sync
 from ..core.test_data_pool import NotInPoolError, PoolConflictError
 from ..core.test_runner import BASELINE
 from ..core.values import to_json
 from ..version import __version__
-from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
+from . import analysis, integrations, team, usage  # noqa: F401  (they add their endpoints)
 from . import pools as _pools  # noqa: F401
 from .common import (
     API_VERSION,
@@ -311,6 +312,8 @@ def optimize():
     optimization = _optimization_request(body())
     try:
         result = run_sync(PromptOptimizer().optimize(optimization))
+    except BudgetExceeded:
+        raise
     except RuntimeError as error:
         # The LLM calls failed. The message says why, for example a wrong key.
         abort(502, str(error))
@@ -499,6 +502,10 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
     def not_in_pool(error):
         return jsonify({"error": str(error)}), 404
 
+    @app.errorhandler(BudgetExceeded)
+    def over_budget(error):
+        return jsonify({"error": str(error)}), 402
+
     @app.errorhandler(PoolConflictError)
     @app.errorhandler(DuplicateError)
     def duplicate(error):
@@ -529,6 +536,9 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
                 )
             # Client-side routes such as /functions all load the same page.
             name = path if path and (STATIC_DIR / path).is_file() else "index.html"
+            # An open page can ask for a file of the version before. The page itself is no answer.
+            if name != path and path.startswith("assets/"):
+                abort(404, "No such file. Reload the page.")
             return send_from_directory(STATIC_DIR, name)
 
     else:

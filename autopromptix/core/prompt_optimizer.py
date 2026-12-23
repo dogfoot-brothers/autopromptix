@@ -3,10 +3,12 @@
 import asyncio
 import inspect
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Event
-from typing import Any, AsyncIterator, Callable, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
+from uuid import uuid4
 
+from .budgets import BudgetExceeded
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .scorer import (
     contains,
@@ -16,6 +18,8 @@ from .scorer import (
     structure_score,
     tokenize,
 )
+from .tokens import Ledger
+from .usage import active_usage, current_scope, working
 from .values import check_known, is_number
 
 logger = logging.getLogger(__name__)
@@ -273,8 +277,20 @@ class PromptOptimizer:
         """Optimize and yield progress events.
 
         The last event is ``final_results``, or ``stopped`` when ``stop_event``
-        was set. Raises RuntimeError when every variation failed.
+        was set. Raises RuntimeError when every variation failed. When a budget is
+        used up, the results are those of the variations measured until then.
         """
+        ledger = Ledger(uuid4().hex)
+        scope = current_scope()
+        scope = replace(
+            scope, purpose="optimizer", run_id=ledger.id, ledgers=(ledger, *scope.ledgers)
+        )
+        over_budget: Optional[BudgetExceeded] = None
+
+        async def paid(answer: Awaitable[Any]) -> Any:
+            # Not around a yield: there, the caller's code would run with this scope.
+            with working(scope):
+                return await answer
 
         def event(kind: str, message: str, **data) -> dict[str, Any]:
             return {"type": kind, "data": {**data, "message": message}}
@@ -284,7 +300,7 @@ class PromptOptimizer:
 
         provider = get_provider()
         yield event("status", "Analyzing the request...", step="analysis")
-        analysis = await self.analyze_user_input(request.user_input)
+        analysis = await paid(self.analyze_user_input(request.user_input))
         yield event("analysis", f"Direction: {analysis['direction']}", analysis=analysis)
 
         queue = self.generate_mutations(request, analysis)
@@ -310,12 +326,15 @@ class PromptOptimizer:
                     total=len(queue),
                 )
                 try:
-                    output = await ask_llm(prompt, request.user_input)
+                    output = await paid(ask_llm(prompt, request.user_input))
                     yield event(
                         "llm_response", f"Got the response for {name}",
                         name=name, prompt=prompt, output=output,
                     )  # fmt: skip
-                    evaluation = await self.evaluate_output(output, request)
+                    evaluation = await paid(self.evaluate_output(output, request))
+                except BudgetExceeded as error:
+                    over_budget = error
+                    break
                 except Exception as error:
                     logger.warning("Variation %s failed: %s", name, error)
                     errors.append(f"{name}: {error}")
@@ -325,6 +344,8 @@ class PromptOptimizer:
                 trials.append(trial)
                 yield event("evaluation_result", f"{name}: {trial['score']:.3f}", trial=trial)
 
+            if over_budget and not trials:
+                raise over_budget
             if not trials:
                 raise RuntimeError("Every variation failed. " + "; ".join(errors))
             best = max(trials, key=lambda trial: trial["score"])
@@ -332,6 +353,7 @@ class PromptOptimizer:
                 generation >= self.max_generations
                 or best["score"] >= self.target_score
                 or provider.is_mock
+                or over_budget
             ):
                 break
             if stopped():
@@ -340,7 +362,10 @@ class PromptOptimizer:
 
             yield event("status", "Refining the best variation...", step="refinement")
             try:
-                refined = await self.refine(best, request)
+                refined = await paid(self.refine(best, request))
+            except BudgetExceeded as error:
+                over_budget = error
+                break
             except Exception as error:
                 logger.warning("Refining failed: %s", error)
                 refined = None
@@ -356,6 +381,8 @@ class PromptOptimizer:
         message = f"Best: {best['name']} with {best['score']:.3f}"
         if improvement is not None:
             message += f" ({improvement:+.3f} against the plain request)"
+        if over_budget:
+            message += f". Stopped early. {over_budget}"
         yield event(
             "final_results",
             message,
@@ -374,6 +401,9 @@ class PromptOptimizer:
             # Mock output ignores the prompt, so its scores compare nothing.
             is_mock=provider.is_mock,
             evaluation_method=best["method"],
+            usage=ledger.summary(active_usage().prices()),
+            # Why a budget ended it early, or None.
+            stopped=str(over_budget) if over_budget else None,
         )
 
     async def optimize(
@@ -421,7 +451,8 @@ async def optimize_many(
                 return await PromptOptimizer().optimize(request)
             except Exception as error:
                 logger.warning("An optimization failed: %s", error)
-                return {"error": str(error)}
+                stopped = {"stopped": str(error)} if isinstance(error, BudgetExceeded) else {}
+                return {"error": str(error), **stopped}
 
     return list(await asyncio.gather(*map(work, checked)))
 

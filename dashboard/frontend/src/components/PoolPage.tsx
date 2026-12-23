@@ -23,7 +23,7 @@ const PoolPage: React.FC = () => {
   const [tab, setTab] = useState('cases')
   const [dialog, setDialog] = useState<'details' | 'import' | null>(null)
 
-  if (!pool) return error ? <ErrorAlert message={error} /> : <Loading />
+  if (!pool) return error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />
 
   const editable = can('member')
   const close = () => setDialog(null)
