@@ -298,3 +298,33 @@ def test_the_backend_interface_is_abstract():
         with pytest.raises(NotImplementedError):
             call()
     backend.close()
+
+
+def test_alerts(storage):
+    problem = {"value": 1.0, "limit": 0.5}
+    assert storage.open_alert("app.f", "slower", "slow", problem)
+    assert not storage.open_alert("app.f", "slower", "slow", problem)
+    assert storage.open_alert("app.g", "slower", "slow", problem)
+    [alert] = storage.get_alerts(function_id="app.f", status="open")
+    assert (alert["data"], alert["message"], alert["closed"]) == (problem, "slow", None)
+    assert storage.close_alert(alert, "accepted", 7, "ann")
+    assert not storage.close_alert(alert, "resolved")
+    assert storage.open_alert("app.f", "slower", "again", problem)
+    newest, _, first = storage.get_alerts()
+    assert (newest["message"], first["status"], first["last_call"]) == ("again", "accepted", 7)
+
+
+def test_comparisons(storage):
+    for number in range(3):
+        storage.save_comparison({"comparison_id": str(number), "function_id": "app.f"})
+    assert [c["comparison_id"] for c in storage.get_comparisons(2)] == ["2", "1"]
+    assert storage.get_comparisons(comparison_id="0")[0]["timestamp"]
+    storage.cleanup_old_data(-1)
+    assert storage.get_comparisons() == []
+
+
+def test_newest_calls_of_all_functions(storage):
+    for name in ("app.f", "app.g", "app.f"):
+        storage.log_execution(name, (), {}, "x", 0.5, True)
+    assert [set(row) for row in storage.get_calls(limit=2, columns=("id",))] == [{"id"}] * 2
+    assert len(storage.get_calls("app.f")) == 2

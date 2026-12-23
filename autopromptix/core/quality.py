@@ -101,9 +101,8 @@ def assess(report: dict[str, Any], others: Iterable[dict[str, Any]] = ()) -> dic
         )
 
     attempts = defaultdict(list)
-    for run in (report, *(o for o in others if _same_test(report, o))):
-        if run is not report and run["run_id"] == report["run_id"]:
-            continue
+    earlier = [o for o in others if o["run_id"] != report["run_id"] and _same_test(report, o)]
+    for run in (report, *earlier):
         for result in _baseline(run):
             attempts[_key(result)] += _attempts(result)
     repeats = min((len(a) for a in attempts.values()), default=0)

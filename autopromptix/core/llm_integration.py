@@ -199,8 +199,9 @@ _PROVIDERS = {
 class ProviderUse:
     """Which provider stands in for the default one, and which ones were asked."""
 
-    def __init__(self, provider: Optional[LLMProvider] = None):
+    def __init__(self, provider: Optional[LLMProvider] = None, fresh: bool = False):
         self.provider = provider
+        self.fresh = fresh
         self.asked: list[LLMProvider] = []
 
 
@@ -208,13 +209,14 @@ _use: ContextVar[Optional[ProviderUse]] = ContextVar("autopromptix_provider", de
 
 
 @contextmanager
-def observe_provider(provider: Optional[LLMProvider] = None):
+def observe_provider(provider: Optional[LLMProvider] = None, fresh: bool = False):
     """Note which providers are asked inside the ``with`` block.
 
     With ``provider``, everything that names no provider asks this one. That is how the same
-    function can be measured with several models.
+    function can be measured with several models. With ``fresh`` the cache is left out, so that
+    equal requests can get different replies.
     """
-    use = ProviderUse(provider)
+    use = ProviderUse(provider, fresh)
     token = _use.set(use)
     try:
         yield use
@@ -298,7 +300,7 @@ async def ask_llm(
     if use is not None:
         use.asked.append(provider)
     kwargs = provider.accepted(kwargs)
-    cache = get_cache()
+    cache = None if use is not None and use.fresh else get_cache()
     if cache is None:
         return await provider.ask(prompt, user_input, **kwargs)
     key = cache_key(provider.name, getattr(provider, "model", None), prompt, user_input, kwargs)

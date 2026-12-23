@@ -322,6 +322,7 @@ not decorate functions that handle secrets.
 ## Documentation
 
 - [API reference](docs/API.md)
+- [Analysis and monitoring](docs/MONITORING.md): trust in scores, failures, comparing prompts, alerts
 - [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md)
 - [Jenkins](integrations/jenkins/README.md)
 - [Dashboard development](dashboard/README.md)

@@ -7,7 +7,11 @@ import { getFunction, getRun, runReportUrl, RunReport, runTest } from '../servic
 import { formatScore, formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
+import FailurePatterns from './FailurePatterns'
+import PromptComparison from './PromptComparison'
 import PromptHistory from './PromptHistory'
+import PromptRefactoring from './PromptRefactoring'
+import RunAnalysis from './RunAnalysis'
 import RunComments from './RunComments'
 import RunReportView from './RunReportView'
 import RunsTable from './RunsTable'
@@ -85,6 +89,7 @@ const FunctionDetail: React.FC = () => {
       {report && (
         <Section title="Test run">
           <RunReportView report={report} />
+          <RunAnalysis key={report.run_id} runId={report.run_id} />
           <Button href={runReportUrl(report.run_id)} size="small" sx={{ mt: 2 }}>
             Download report
           </Button>
@@ -136,6 +141,13 @@ const FunctionDetail: React.FC = () => {
         runnable={details.registered}
         onTested={showTested}
       />
+      {details.registered && (
+        <>
+          <PromptRefactoring functionId={id} onAdopted={reload} />
+          <PromptComparison key={`compare ${details.runs[0]?.run_id}`} functionId={id} />
+        </>
+      )}
+      <FailurePatterns key={`failures ${details.runs[0]?.run_id}`} functionId={id} />
 
       {details.improvements.length > 0 && (
         <Section title="Prompt improvements">

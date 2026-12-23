@@ -7,6 +7,7 @@ import FunctionDetail from './components/FunctionDetail'
 import Optimize from './components/Optimize'
 import TestPools from './components/TestPools'
 import Insights from './components/Insights'
+import Monitoring from './components/Monitoring'
 import Team from './components/Team'
 import Settings from './components/Settings'
 
@@ -21,6 +22,7 @@ function App() {
           <Route path="/optimize" element={<Optimize />} />
           <Route path="/test-pools" element={<TestPools />} />
           <Route path="/insights" element={<Insights />} />
+          <Route path="/monitoring" element={<Monitoring />} />
           <Route path="/team" element={<Team />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>

@@ -27,6 +27,9 @@ incompatible changes.
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications
+- Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
+  failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
+  and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 

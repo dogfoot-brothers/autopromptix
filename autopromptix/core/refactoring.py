@@ -274,12 +274,12 @@ class Refactoring:
         if report.is_mock:
             usable = False
             notes.insert(0, "The mock provider answered, not a real LLM, so nothing is adopted.")
-        elif not measurement.judged:
-            usable = False
-            notes.append("No answer is judged, so a worse prompt would go unnoticed.")
         elif reference["scoring_errors"]:
             usable = False
             notes.append("Some answers could not be scored, so nothing can be compared.")
+        elif not measurement.judged:
+            usable = False
+            notes.append("No answer is judged, so a worse prompt would go unnoticed.")
 
         best, best_score = original, reference["score"]
 

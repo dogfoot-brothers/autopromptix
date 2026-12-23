@@ -5,6 +5,7 @@ import { Link as RouterLink } from 'react-router-dom'
 import { getInsights, getTimeline, reportUrl } from '../services/api'
 import { formatScore, functionPath } from '../format'
 import { useLoad } from '../hooks'
+import FailurePatterns from './FailurePatterns'
 import { LineChart } from './ScoreChart'
 import { DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
 
@@ -65,6 +66,8 @@ const Insights: React.FC = () => {
           </Alert>
         ))}
       </Section>
+
+      <FailurePatterns />
 
       <Section title="Average score per day">
         <TextField

@@ -10,7 +10,6 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .cache import get_cache
 from .decorators import get_test_registry, runtime_defaults
 from .llm_integration import LLMProvider, observe_provider
 from .plugins import plugins
@@ -281,11 +280,6 @@ class TestRunner:
                 "Some cases have no expected output and no scorer. They count as 1 when the "
                 "function runs without an error, whatever it answers."
             )
-        if times > 1 and get_cache() is not None:
-            run.note(
-                "The cache of LLM replies is on, so repeated cases get the same reply and show no "
-                "spread. Turn AUTOPROMPTIX_CACHE off to measure it."
-            )
         return run
 
     def measurement(
@@ -521,7 +515,7 @@ class TestRunner:
         )  # fmt: skip
         output = None
         started = time.perf_counter()
-        with observe_provider(provider) as use:
+        with observe_provider(provider, fresh=run.repeat > 1) as use:
             try:
                 args, kwargs = self._arguments(run, case, session.overrides)
                 output = call_in_session(run.func, args, kwargs, session)
