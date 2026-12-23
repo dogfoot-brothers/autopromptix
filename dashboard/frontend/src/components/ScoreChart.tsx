@@ -32,6 +32,8 @@ interface LineChartProps {
   max?: number
   /** How values are written. */
   format?: (value: number) => string
+  /** The same for the scale, where little space is left. */
+  formatTick?: (value: number) => string
 }
 
 /** A score over time. The page also has to show the numbers in a table. */
@@ -41,6 +43,7 @@ export const LineChart: React.FC<LineChartProps> = ({
   target,
   max = 1,
   format = formatScore,
+  formatTick = String,
 }) => {
   const [active, setActive] = useState<number | null>(null)
   const x = (index: number) =>
@@ -86,7 +89,7 @@ export const LineChart: React.FC<LineChartProps> = ({
           <g key={tick}>
             <line x1={LEFT} x2={WIDTH - RIGHT} y1={y(tick)} y2={y(tick)} stroke={GRID} />
             <text x={LEFT - 8} y={y(tick) + 4} textAnchor="end" fontSize={12} fill={TEXT}>
-              {tick}
+              {formatTick(tick)}
             </text>
           </g>
         ))}

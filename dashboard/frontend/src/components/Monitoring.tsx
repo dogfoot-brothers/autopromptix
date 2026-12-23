@@ -210,6 +210,7 @@ const Monitoring: React.FC = () => {
             <LineChart
               label={`Share of calls without a failure in ${timeline.length} parts of the period`}
               format={percent}
+              formatTick={percent}
               points={timeline.map((part) => ({
                 key: part.start,
                 score: working(part),
@@ -231,6 +232,12 @@ const Monitoring: React.FC = () => {
                   details: details(part),
                 }))}
               />
+              {overview.functions.length > 1 && (
+                <Typography variant="body2" color="text.secondary">
+                  This also changes when fast and slow functions are called in another proportion.
+                  Choose a function to see only its own time.
+                </Typography>
+              )}
             </Section>
           )}
           <Section title="Numbers over time">

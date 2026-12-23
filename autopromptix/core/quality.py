@@ -67,6 +67,13 @@ def assess(report: dict[str, Any], others: Iterable[dict[str, Any]] = ()) -> dic
             f"{_count(count, 'case')}: with so few, the share of passed cases in real use "
             f"can be anywhere from {low:.0%} to {high:.0%}.",
         )
+    else:
+        reason(
+            "interval",
+            f"{_count(count, 'case')}: the share of passed cases in real use is probably between "
+            f"{low:.0%} and {high:.0%}. More cases narrow this down.",
+            "info",
+        )
     if different < count:
         reason("repeated_inputs", f"{count - different} of {count} cases repeat another input.")
     if even < 0.5 * count:

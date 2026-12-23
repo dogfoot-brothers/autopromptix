@@ -112,7 +112,8 @@ def kinds(quality):
 
 def test_many_stable_cases_are_trusted():
     quality = assess(run_cases([(f"q{n}", f"q{n}") for n in range(30)], repeat=3))
-    assert (quality["level"], quality["spread"], kinds(quality)) == ("high", 0, {"stable"})
+    assert (quality["level"], quality["spread"]) == ("high", 0)
+    assert kinds(quality) == {"interval", "stable"}
 
 
 def test_few_cases_are_not_trusted():

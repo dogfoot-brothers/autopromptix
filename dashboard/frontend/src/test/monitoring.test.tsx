@@ -236,6 +236,22 @@ describe('A function', () => {
   })
 
   it('explains how far a score can be trusted and why cases failed', async () => {
+    mocks.getRun.mockResolvedValue({
+      ...(await mocks.getRun('r1')),
+      results: [
+        {
+          test_name: 'case_1',
+          prompt_version: 'v0',
+          input: 'the input',
+          expected_output: 'Hello',
+          actual_output: 'Hello you',
+          score: 0,
+          success: true,
+          passed: false,
+          error: null,
+        } as api.TestResult,
+      ],
+    })
     mocks.getRunAnalysis.mockResolvedValue({
       quality: {
         trust: 0.21,
@@ -255,6 +271,8 @@ describe('A function', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Open the run/ }))
     expect(await screen.findByText(/can hardly be trusted \(0.21 of 1\)/)).toBeTruthy()
     expect(screen.getByText('Only one case.')).toBeTruthy()
+    const failed = screen.getByRole('table', { name: 'Why cases failed' })
+    expect(within(failed).getByText('the input')).toBeTruthy()
     expect(screen.getByText('Reply with only the word.')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /Ask the LLM/ }))
     expect(await screen.findByText('The LLM says so.')).toBeTruthy()
@@ -303,7 +321,8 @@ describe('A function', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Measure the suggestions' }))
     expect(await screen.findByText(/Saved as version 3: 1 instead of 2 words/)).toBeTruthy()
     expect(screen.getByText(/Adopted: Too wordy/)).toBeTruthy()
-    expect(mocks.getFunction).toHaveBeenCalledTimes(2)
+    // The history and the comparison show the new version.
+    await waitFor(() => expect(mocks.getPrompts).toHaveBeenCalledTimes(4))
   })
 
   it('shows where failures concentrate', async () => {

@@ -26,6 +26,9 @@ const FunctionDetail: React.FC = () => {
   const { can } = useSession()
   const [report, setReport] = useState<RunReport | null>(null)
   const [running, setRunning] = useState<'test' | 'improve' | null>(null)
+  // Count new prompt versions, so that the other sections load them.
+  const [adopted, setAdopted] = useState(0)
+  const [saved, setSaved] = useState(0)
 
   const run = async (improve: boolean) => {
     setRunning(improve ? 'improve' : 'test')
@@ -89,7 +92,7 @@ const FunctionDetail: React.FC = () => {
       {report && (
         <Section title="Test run">
           <RunReportView report={report} />
-          <RunAnalysis key={report.run_id} runId={report.run_id} />
+          <RunAnalysis key={report.run_id} report={report} />
           <Button href={runReportUrl(report.run_id)} size="small" sx={{ mt: 2 }}>
             Download report
           </Button>
@@ -136,15 +139,19 @@ const FunctionDetail: React.FC = () => {
       </Section>
 
       <PromptHistory
-        key={details.runs[0]?.run_id}
+        key={`${details.runs[0]?.run_id} ${adopted}`}
         functionId={id}
         runnable={details.registered}
         onTested={showTested}
+        onSaved={() => setSaved((count) => count + 1)}
       />
       {details.registered && (
         <>
-          <PromptRefactoring functionId={id} onAdopted={reload} />
-          <PromptComparison key={`compare ${details.runs[0]?.run_id}`} functionId={id} />
+          <PromptRefactoring functionId={id} onAdopted={() => setAdopted((count) => count + 1)} />
+          <PromptComparison
+            key={`compare ${details.runs[0]?.run_id} ${adopted} ${saved}`}
+            functionId={id}
+          />
         </>
       )}
       <FailurePatterns key={`failures ${details.runs[0]?.run_id}`} functionId={id} />

@@ -17,10 +17,11 @@ interface Props {
   /** Whether the server can run the function. */
   runnable: boolean
   onTested: (report: RunReport) => Promise<void>
+  onSaved: () => void
 }
 
 /** Every prompt the function had or could have, newest first. */
-const PromptHistory: React.FC<Props> = ({ functionId, runnable, onTested }) => {
+const PromptHistory: React.FC<Props> = ({ functionId, runnable, onTested, onSaved }) => {
   const load = useCallback(() => getPrompts(functionId), [functionId])
   const { data: versions, error: loadError, reload } = useLoad(load)
   const { error, attempt } = useAttempt()
@@ -56,6 +57,7 @@ const PromptHistory: React.FC<Props> = ({ functionId, runnable, onTested }) => {
       await savePrompt(functionId, draft, note)
       setDraft('')
       setNote('')
+      onSaved()
       await reload()
     })
   }

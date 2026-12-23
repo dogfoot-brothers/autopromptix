@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Alert, Box, Button, Typography } from '@mui/material'
-import { Diagnosis, explainRun, getRunAnalysis } from '../services/api'
-import { formatScore } from '../format'
+import { Diagnosis, explainRun, getRunAnalysis, RunReport } from '../services/api'
+import { formatScore, formatValue } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
 import { DataTable, ErrorAlert } from './ui'
@@ -14,7 +14,8 @@ const LEVELS = {
 } as const
 
 /** How far the score of a run can be trusted, and why its cases failed. */
-const RunAnalysis: React.FC<{ runId: string }> = ({ runId }) => {
+const RunAnalysis: React.FC<{ report: RunReport }> = ({ report }) => {
+  const runId = report.run_id
   const load = useCallback(() => getRunAnalysis(runId), [runId])
   const { data, error: loadError } = useLoad(load)
   const { error, attempt } = useAttempt()
@@ -26,6 +27,8 @@ const RunAnalysis: React.FC<{ runId: string }> = ({ runId }) => {
 
   const { quality } = data
   const diagnoses = explained?.diagnoses ?? data.diagnoses
+  const inputOf = (name: string) =>
+    report.results.find((result) => result.test_name === name)?.input ?? name
   const { severity, text } = LEVELS[quality.level]
 
   const explain = async () => {
@@ -54,7 +57,11 @@ const RunAnalysis: React.FC<{ runId: string }> = ({ runId }) => {
             rows={diagnoses}
             rowKey={(item) => item.test_name}
             columns={[
-              { label: 'Case', value: (item) => item.test_name },
+              {
+                label: 'Input',
+                longText: true,
+                value: (item) => formatValue(inputOf(item.test_name)),
+              },
               { label: 'Diagnosis', value: (item) => item.label },
               { label: 'What happened', longText: true, value: (item) => item.explanation },
               { label: 'What to do', longText: true, value: (item) => item.suggestion },

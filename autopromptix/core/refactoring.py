@@ -202,9 +202,8 @@ def find_suggestions(prompt: str, func: Optional[Callable] = None) -> list[dict[
     shorter = shorten_phrases(prompt)
     if shorter != prompt:
         saved = len(prompt.split()) - len(shorter.split())
-        suggest(
-            "wordy", "It can say the same with fewer words.", [f"{saved} words fewer"], shorter
-        )
+        details = [f"{saved} word{'' if saved == 1 else 's'} fewer"]
+        suggest("wordy", "It can say the same with fewer words.", details, shorter)
     words = len(prompt.split())
     if words > LONG_PROMPT_WORDS:
         suggest(

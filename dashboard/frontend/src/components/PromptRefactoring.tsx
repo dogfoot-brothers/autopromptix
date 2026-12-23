@@ -8,7 +8,7 @@ import { ErrorAlert, PromptText, Section } from './ui'
 
 interface Props {
   functionId: string
-  onAdopted: () => Promise<void>
+  onAdopted: () => void
 }
 
 /** What could be tidied up in the prompt of the code. Only what does no harm is adopted. */
@@ -28,7 +28,7 @@ const PromptRefactoring: React.FC<Props> = ({ functionId, onAdopted }) => {
     await attempt(async () => {
       const tested = await testRefactoring(functionId)
       setResult(tested)
-      if (tested.changed) await onAdopted()
+      if (tested.changed) onAdopted()
     })
     setBusy(false)
   }
