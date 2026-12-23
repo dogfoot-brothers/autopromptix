@@ -1,0 +1,47 @@
+/** Who is using the dashboard. Shows the login page first if the server wants one. */
+import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
+import { getMe, logout, onSessionEnd, Role, User } from './services/api'
+import { useLoad } from './hooks'
+import Login from './components/Login'
+import { ErrorAlert, Loading } from './components/ui'
+
+const ROLES: Role[] = ['viewer', 'member', 'admin']
+
+interface Session {
+  /** null: the server has no login, and everybody may do everything. */
+  user: User | null
+  can: (role: Role) => boolean
+  logOut: () => Promise<void>
+}
+
+const SessionContext = createContext<Session>({
+  user: null,
+  can: () => true,
+  logOut: async () => {},
+})
+
+export const useSession = () => useContext(SessionContext)
+
+export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { data: me, error, reload } = useLoad(getMe)
+
+  useEffect(() => onSessionEnd(reload), [reload])
+
+  const logOut = useCallback(async () => {
+    await logout()
+    await reload()
+  }, [reload])
+
+  const session = useMemo<Session>(() => {
+    const user = me?.user ?? null
+    return {
+      user,
+      can: (role) => !user || ROLES.indexOf(user.role) >= ROLES.indexOf(role),
+      logOut,
+    }
+  }, [me, logOut])
+
+  if (!me) return error ? <ErrorAlert message={error} /> : <Loading />
+  if (me.login_required && !me.user) return <Login onLogin={reload} />
+  return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
+}

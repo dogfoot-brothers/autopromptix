@@ -9,6 +9,7 @@ import logging
 import math
 import socket
 import threading
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -480,6 +481,16 @@ def _same_host(origin: Optional[str], environ: dict[str, Any]) -> bool:
     return bool(origin) and urlsplit(origin).netloc == environ.get("HTTP_HOST")
 
 
+# The Socket.IO servers of this process. Open dashboards hear from them about events.
+_sockets: "weakref.WeakSet[SocketIO]" = weakref.WeakSet()
+
+
+@webhooks.add_listener
+def _tell_dashboards(event: str, text: str, data: dict[str, Any]):
+    for socketio in list(_sockets):
+        socketio.emit("event", {"event": event, "text": text, "data": data})
+
+
 def _register_socket_handlers(socketio: SocketIO):
     sessions: dict[str, threading.Event] = {}
     lock = threading.Lock()
@@ -631,6 +642,7 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
         ),
     )
     _register_socket_handlers(socketio)
+    _sockets.add(socketio)
     # Outermost, so that it also covers Socket.IO.
     names = {"localhost", (host or config.host()).lower(), *config.allowed_hosts()}
     app.wsgi_app = _HostCheck(app.wsgi_app, names)

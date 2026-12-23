@@ -3,9 +3,12 @@ import { useParams } from 'react-router-dom'
 import { Alert, Box, Button, Typography } from '@mui/material'
 import RunIcon from '@mui/icons-material/PlayArrow'
 import ImproveIcon from '@mui/icons-material/AutoFixHigh'
-import { getFunction, getRun, RunReport, runTest } from '../services/api'
+import { getFunction, getRun, runReportUrl, RunReport, runTest } from '../services/api'
 import { formatScore, formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
+import { useSession } from '../session'
+import PromptHistory from './PromptHistory'
+import RunComments from './RunComments'
 import RunReportView from './RunReportView'
 import RunsTable from './RunsTable'
 import ScoreChart from './ScoreChart'
@@ -16,6 +19,7 @@ const FunctionDetail: React.FC = () => {
   const load = useCallback(() => getFunction(id), [id])
   const { data: details, error: loadError, reload } = useLoad(load)
   const { error, attempt } = useAttempt()
+  const { can } = useSession()
   const [report, setReport] = useState<RunReport | null>(null)
   const [running, setRunning] = useState<'test' | 'improve' | null>(null)
 
@@ -35,6 +39,12 @@ const FunctionDetail: React.FC = () => {
       window.scrollTo({ top: 0 })
     })
 
+  const showTested = async (tested: RunReport) => {
+    setReport(tested)
+    window.scrollTo({ top: 0 })
+    await reload()
+  }
+
   if (!details) return loadError ? <ErrorAlert message={loadError} /> : <Loading />
 
   return (
@@ -44,7 +54,7 @@ const FunctionDetail: React.FC = () => {
         <Typography sx={{ mb: 2 }}>{details.metadata.description}</Typography>
       )}
 
-      {details.registered ? (
+      {details.registered && can('member') && (
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 3 }}>
           <Button
             variant="contained"
@@ -63,7 +73,8 @@ const FunctionDetail: React.FC = () => {
             {running === 'improve' ? 'Improving...' : 'Test and improve'}
           </Button>
         </Box>
-      ) : (
+      )}
+      {!details.registered && (
         <Alert severity="info" sx={{ mb: 3 }}>
           This function is known from earlier activity but is not loaded, so it cannot be tested
           here. Start the server with <code>autopromptix serve --load your_module.py</code>.
@@ -74,6 +85,10 @@ const FunctionDetail: React.FC = () => {
       {report && (
         <Section title="Test run">
           <RunReportView report={report} />
+          <Button href={runReportUrl(report.run_id)} size="small" sx={{ mt: 2 }}>
+            Download report
+          </Button>
+          <RunComments runId={report.run_id} />
         </Section>
       )}
 
@@ -114,6 +129,13 @@ const FunctionDetail: React.FC = () => {
           </>
         )}
       </Section>
+
+      <PromptHistory
+        key={details.runs[0]?.run_id}
+        functionId={id}
+        runnable={details.registered}
+        onTested={showTested}
+      />
 
       {details.improvements.length > 0 && (
         <Section title="Prompt improvements">

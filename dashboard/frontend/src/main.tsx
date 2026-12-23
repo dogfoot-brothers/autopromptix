@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ThemeProvider, createTheme } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
 import App from './App.tsx'
+import { SessionProvider } from './session.tsx'
 
 const theme = createTheme({
   palette: {
@@ -33,12 +34,17 @@ const theme = createTheme({
   },
 })
 
+// Browsers only allow this on https:// and on this computer itself.
+if (import.meta.env.PROD) navigator.serviceWorker?.register('/sw.js').catch(console.error)
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <ThemeProvider theme={theme}>
         <CssBaseline />
-        <App />
+        <SessionProvider>
+          <App />
+        </SessionProvider>
       </ThemeProvider>
     </BrowserRouter>
   </React.StrictMode>,

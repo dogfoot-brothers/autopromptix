@@ -108,6 +108,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   socket.handlers = {}
   mocks.getExamples.mockResolvedValue([])
+  mocks.getPrompts.mockResolvedValue([])
+  mocks.getComments.mockResolvedValue([])
   window.scrollTo = vi.fn()
 })
 

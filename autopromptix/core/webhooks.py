@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from .storage import StorageManager
@@ -49,6 +49,11 @@ class Webhooks:
         self._opener = urllib.request.build_opener(_NoRedirects)
         # Python waits for these threads at exit, so the command line loses no event.
         self._pool = ThreadPoolExecutor(4, "autopromptix-webhooks")
+        self._listeners: list[Callable[[str, str, dict[str, Any]], None]] = []
+
+    def add_listener(self, listener: Callable[[str, str, dict[str, Any]], None]):
+        """Call ``listener(event, text, data)`` in this process for every event."""
+        self._listeners.append(listener)
 
     def add(self, url: Any, events: Any = None) -> dict[str, Any]:
         """Register a receiver, by default for all events. The result has the secret."""
@@ -64,6 +69,8 @@ class Webhooks:
     def send(self, event: str, text: str, data: dict[str, Any]):
         """Queue an event for everybody who wants it. Never raises."""
         try:
+            for listener in self._listeners:
+                listener(event, text, data)
             for hook in self._storage.get_webhooks():
                 if event in hook["events"]:
                     self._pool.submit(self._deliver, hook, event, text, data)

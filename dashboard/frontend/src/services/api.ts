@@ -1,6 +1,22 @@
 import axios from 'axios'
 
-const api = axios.create({ baseURL: '/api' })
+const api = axios.create({ baseURL: '/api/v1' })
+
+const SESSION_END = 'autopromptix-session-end'
+
+api.interceptors.response.use(undefined, (error) => {
+  // The session ran out or an admin ended it. A wrong password at the login is something else.
+  if (axios.isAxiosError(error) && error.response?.status === 401) {
+    if (error.config?.url !== '/auth/login') window.dispatchEvent(new Event(SESSION_END))
+  }
+  return Promise.reject(error)
+})
+
+/** Calls `listener` when the server wants a new login. Returns how to stop that. */
+export const onSessionEnd = (listener: () => void) => {
+  window.addEventListener(SESSION_END, listener)
+  return () => window.removeEventListener(SESSION_END, listener)
+}
 
 export interface SystemStats {
   total_functions: number
@@ -161,6 +177,69 @@ export interface OptimizationResult {
   is_mock: boolean
 }
 
+export type Role = 'viewer' | 'member' | 'admin'
+
+export interface User {
+  username: string
+  role: Role
+  created: string
+}
+
+export interface ApiToken {
+  id: number
+  name: string
+  created: string
+}
+
+export interface PromptVersion {
+  version: number
+  prompt: string
+  source: string
+  note: string | null
+  username: string | null
+  /** null: it was never measured. */
+  score: number | null
+  timestamp: string
+}
+
+export interface Comment {
+  id: number
+  username: string | null
+  text: string
+  timestamp: string
+}
+
+export interface Activity {
+  id: number
+  username: string | null
+  action: string
+  target: string
+  detail: string
+  timestamp: string
+}
+
+export interface Insight {
+  kind: string
+  severity: 'warning' | 'info'
+  function_id: string | null
+  message: string
+}
+
+export interface Day {
+  date: string
+  runs: number
+  average_score: number
+  average_best_score: number
+  success_rate: number
+}
+
+export interface Webhook {
+  id: number
+  url: string
+  events: string[]
+  last_status: string | null
+}
+
 const functionPath = (id: string) => `/functions/${encodeURIComponent(id)}`
 const poolPath = (name: string) => `/test-pools/${encodeURIComponent(name)}`
 
@@ -205,6 +284,95 @@ export const deletePool = async (name: string) => {
 
 export const getExamples = async () =>
   (await api.get<{ examples: OptimizationExample[] }>('/prompt-optimization/examples')).data.examples
+
+export const getMe = async () =>
+  (await api.get<{ login_required: boolean; user: User | null }>('/auth/me')).data
+
+export const login = async (username: string, password: string) => {
+  await api.post('/auth/login', { username, password })
+}
+
+export const logout = async () => {
+  await api.post('/auth/logout', {})
+}
+
+export const changePassword = async (current_password: string, new_password: string) => {
+  await api.post('/auth/password', { current_password, new_password })
+}
+
+export const getTokens = async () =>
+  (await api.get<{ tokens: ApiToken[] }>('/auth/tokens')).data.tokens
+
+export const createToken = async (name: string) =>
+  (await api.post<ApiToken & { token: string }>('/auth/tokens', { name })).data
+
+export const deleteToken = async (id: number) => {
+  await api.delete(`/auth/tokens/${id}`)
+}
+
+const userPath = (username: string) => `/users/${encodeURIComponent(username)}`
+
+export const getUsers = async () => (await api.get<{ users: User[] }>('/users')).data.users
+
+export const addUser = async (username: string, password: string, role: Role) => {
+  await api.post('/users', { username, password, role })
+}
+
+export const changeUser = async (username: string, change: { role?: Role; password?: string }) => {
+  await api.patch(userPath(username), change)
+}
+
+export const removeUser = async (username: string) => {
+  await api.delete(userPath(username))
+}
+
+export const getActivity = async () =>
+  (await api.get<{ activity: Activity[] }>('/activity')).data.activity
+
+export const getComments = async (runId: string) =>
+  (await api.get<{ comments: Comment[] }>(`/runs/${runId}/comments`)).data.comments
+
+export const addComment = async (runId: string, text: string) => {
+  await api.post(`/runs/${runId}/comments`, { text })
+}
+
+export const getPrompts = async (id: string) =>
+  (await api.get<{ prompts: PromptVersion[] }>(`${functionPath(id)}/prompts`)).data.prompts
+
+export const savePrompt = async (id: string, prompt: string, note: string) => {
+  await api.post(`${functionPath(id)}/prompts`, { prompt, note })
+}
+
+export const comparePrompts = async (id: string, from: number, to: number) =>
+  (await api.get<{ diff: string }>(`${functionPath(id)}/prompts/diff`, { params: { from, to } }))
+    .data
+
+export const testPrompt = async (id: string, version: number) =>
+  (await api.post<RunReport>(`${functionPath(id)}/prompts/${version}/test`, {})).data
+
+export const getInsights = async () =>
+  (await api.get<{ insights: Insight[] }>('/analytics/insights')).data.insights
+
+export const getTimeline = async (days: number) =>
+  (await api.get<{ timeline: Day[] }>('/analytics/timeline', { params: { days } })).data.timeline
+
+export const getWebhooks = async () =>
+  (await api.get<{ webhooks: Webhook[]; events: string[] }>('/webhooks')).data
+
+export const addWebhook = async (url: string, events: string[]) =>
+  (await api.post<Webhook & { secret: string }>('/webhooks', { url, events })).data
+
+export const testWebhook = async (id: number) => {
+  await api.post(`/webhooks/${id}/test`, {})
+}
+
+export const deleteWebhook = async (id: number) => {
+  await api.delete(`/webhooks/${id}`)
+}
+
+/** Files to download. The browser sends the session along. */
+export const reportUrl = () => '/api/v1/reports?format=html'
+export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`
 
 /** The server's own explanation of a failed request, if it sent one. */
 export const errorMessage = (error: unknown): string => {

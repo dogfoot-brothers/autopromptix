@@ -1,0 +1,60 @@
+import { useState } from 'react'
+import { Box, Button, Card, CardContent, TextField, Typography } from '@mui/material'
+import { login } from '../services/api'
+import { useAttempt } from '../hooks'
+import { ErrorAlert } from './ui'
+
+const Login: React.FC<{ onLogin: () => Promise<void> }> = ({ onLogin }) => {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { error, attempt } = useAttempt()
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    await attempt(async () => {
+      await login(username, password)
+      await onLogin()
+    })
+    setBusy(false)
+  }
+
+  return (
+    <Box sx={{ width: '100%', display: 'grid', placeItems: 'center', minHeight: '100vh', p: 2 }}>
+      <Card sx={{ width: '100%', maxWidth: 400 }}>
+        <CardContent component="form" onSubmit={submit} sx={{ p: 4 }}>
+          <Typography variant="h5" component="h1" sx={{ mb: 3, fontWeight: 600 }}>
+            AutoPromptix
+          </Typography>
+          <ErrorAlert message={error} />
+          <TextField
+            label="User name"
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            autoComplete="username"
+            autoFocus
+            required
+            fullWidth
+            sx={{ mb: 2 }}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+            required
+            fullWidth
+            sx={{ mb: 3 }}
+          />
+          <Button type="submit" variant="contained" fullWidth disabled={busy}>
+            Log in
+          </Button>
+        </CardContent>
+      </Card>
+    </Box>
+  )
+}
+
+export default Login

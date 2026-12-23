@@ -9,8 +9,9 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+import socketio
 
-from autopromptix.api import create_app, openapi
+from autopromptix.api import DashboardServer, create_app, openapi
 from autopromptix.core import accounts, storage, test_runner, use_prompt, webhooks
 from autopromptix.core import test as register
 from autopromptix.core import webhooks as shared_webhooks
@@ -147,6 +148,22 @@ def test_problems_with_webhooks_do_not_disturb(client, monkeypatch, function_id,
 )  # fmt: skip
 def test_invalid_webhooks(client, body):
     assert client.post("/api/webhooks", json=body).status_code == 400
+
+
+def test_open_dashboards_hear_about_runs(function_id):
+    server = DashboardServer(port=0)
+    server.start()
+    try:
+        dashboard = socketio.SimpleClient()
+        dashboard.connect(f"http://127.0.0.1:{server.port}", wait_timeout=10)
+        assert dashboard.receive(timeout=10)[0] == "connected"
+        test_runner.run(function_id, auto_improve=False)
+        name, message = dashboard.receive(timeout=10)
+        assert (name, message["event"]) == ("event", "run.failed")
+        assert message["data"]["function_id"] == function_id
+        dashboard.disconnect()
+    finally:
+        server.stop()
 
 
 # Batch ----------------------------------------------------------------------------
