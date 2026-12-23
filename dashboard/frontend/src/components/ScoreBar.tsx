@@ -33,7 +33,10 @@ const ScoreBar: React.FC<{ score: number; target?: number }> = ({ score, target 
       )}
     </Box>
     {target !== undefined && (
-      <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.8125rem' }}>
+      <Box
+        component="span"
+        sx={{ color: 'text.secondary', fontSize: '0.8125rem', whiteSpace: 'nowrap' }}
+      >
         target {formatScore(target)}
       </Box>
     )}

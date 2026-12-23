@@ -13,6 +13,9 @@ export const parseTimestamp = (timestamp: string) => new Date(`${timestamp.repla
 export const formatTime = (timestamp: string) =>
   parseTimestamp(timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+export const formatDate = (timestamp: string) =>
+  parseTimestamp(timestamp).toLocaleDateString(undefined, { dateStyle: 'medium' })
+
 /** Address of a function's page. */
 export const functionPath = (id: string) => `/functions/${encodeURIComponent(id)}`
 
@@ -34,7 +37,7 @@ export const formatRelativeTime = (timestamp: string, now = Date.now()) => {
   const seconds = (now - time.getTime()) / 1000
   // The clock of the server can be ahead of this one.
   if (seconds < 60) return seconds > -300 ? 'just now' : formatTime(timestamp)
-  if (seconds >= 7 * 24 * 60 * 60) return time.toLocaleDateString(undefined, { dateStyle: 'medium' })
+  if (seconds >= 7 * 24 * 60 * 60) return formatDate(timestamp)
   const [unit, length] = [...UNITS].reverse().find(([, size]) => seconds >= size)!
   return RELATIVE.format(-Math.floor(seconds / length), unit)
 }

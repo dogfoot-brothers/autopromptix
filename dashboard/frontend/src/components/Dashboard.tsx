@@ -19,7 +19,6 @@ import ScoreBar from './ScoreBar'
 import { useShowMore } from './ShowMore'
 import StatTile from './StatTile'
 import StatusChip from './StatusChip'
-import Time from './Time'
 import { ErrorAlert, Loading, PageHeader, Section } from './ui'
 
 const loadOverview = async () => {
@@ -165,23 +164,13 @@ const Dashboard: React.FC = () => {
                 {
                   label: 'Function',
                   value: (run) => (
-                    <>
-                      <Link
-                        component={RouterLink}
-                        to={`${functionPath(run.function_id)}?run=${run.run_id}`}
-                        sx={{ overflowWrap: 'anywhere' }}
-                      >
-                        {run.function_id}
-                      </Link>
-                      <Typography
-                        variant="caption"
-                        component="div"
-                        color="text.secondary"
-                        sx={{ display: { sm: 'none' } }}
-                      >
-                        <Time value={run.timestamp} />
-                      </Typography>
-                    </>
+                    <Link
+                      component={RouterLink}
+                      to={`${functionPath(run.function_id)}?run=${run.run_id}`}
+                      sx={{ overflowWrap: 'anywhere' }}
+                    >
+                      {run.function_id}
+                    </Link>
                   ),
                 },
               ]}
@@ -190,7 +179,7 @@ const Dashboard: React.FC = () => {
           </Section>
 
           {tips.length > 0 && (
-            <Section title="What tends to help">
+            <Section title="Tips">
               <InsightList insights={tips} />
             </Section>
           )}

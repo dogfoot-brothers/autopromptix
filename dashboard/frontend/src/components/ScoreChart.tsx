@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Typography, useTheme } from '@mui/material'
 import { RunSummary } from '../services/api'
-import { formatScore, formatTime } from '../format'
+import { formatDate, formatScore, formatTime } from '../format'
 import { chartColors } from '../theme'
 
 // The drawing is as wide as its place, so that text keeps its size on phones.
@@ -18,6 +18,8 @@ interface Point {
   score: number
   /** Text below the chart, for example the time. */
   name: string
+  /** Used on narrow screens, if the name is long. */
+  shortName?: string
   details: string
 }
 
@@ -54,6 +56,7 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
   const y = (score: number) => TOP + (1 - score) * (HEIGHT - TOP - BOTTOM)
 
   const last = points[points.length - 1]
+  const nameOf = (point: Point) => (width < 480 && point.shortName) || point.name
   const shown = active === null ? null : points[active]
 
   const pick = (event: React.MouseEvent<SVGSVGElement>) => {
@@ -144,11 +147,11 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
           {formatScore(last.score)}
         </text>
         <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={muted}>
-          {points[0].name}
+          {nameOf(points[0])}
         </text>
         {points.length > 1 && (
           <text x={width - RIGHT} y={HEIGHT - 6} textAnchor="end" fontSize={12} fill={muted}>
-            {last.name}
+            {nameOf(last)}
           </text>
         )}
       </svg>
@@ -199,6 +202,7 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
         key: run.run_id,
         score: run.initial_score,
         name: formatTime(run.timestamp),
+        shortName: formatDate(run.timestamp),
         details: `Target ${formatScore(run.target_score)}, ${run.case_count} cases`,
       }))}
     />

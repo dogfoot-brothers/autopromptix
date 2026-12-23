@@ -19,7 +19,12 @@ def classify_review(text):
 const SERVE = 'autopromptix serve --load your_module.py'
 
 const Code: React.FC<{ children: string }> = ({ children }) => (
-  <Box sx={{ mt: 1, '& pre': { fontFamily: MONOSPACE, fontSize: 13 } }}>
+  <Box
+    sx={{
+      mt: 1,
+      '& pre': { fontFamily: MONOSPACE, fontSize: 13, whiteSpace: 'pre', overflowX: 'auto' },
+    }}
+  >
     <PromptText>{children}</PromptText>
     <CopyButton text={children} sx={{ mt: 0.5 }} />
   </Box>

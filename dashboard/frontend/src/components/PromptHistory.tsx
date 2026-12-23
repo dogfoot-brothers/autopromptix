@@ -109,19 +109,21 @@ const PromptHistory: React.FC<Props> = ({
                 .filter(Boolean)
                 .join(', ')}
             </Typography>
-            <Button size="small" onClick={() => show(item)} aria-expanded={isOpen(item)}>
-              {isOpen(item) ? 'Hide' : 'Show'}
-            </Button>
-            {item.version > 1 && (
-              <Button size="small" onClick={() => compare(item)}>
-                Changes
+            <Box sx={{ whiteSpace: 'nowrap' }}>
+              <Button size="small" onClick={() => show(item)} aria-expanded={isOpen(item)}>
+                {isOpen(item) ? 'Hide' : 'Show'}
               </Button>
-            )}
-            {runnable && can('member') && (
-              <Button size="small" onClick={() => test(item)} disabled={busy}>
-                Test
-              </Button>
-            )}
+              {item.version > 1 && (
+                <Button size="small" onClick={() => compare(item)}>
+                  Changes
+                </Button>
+              )}
+              {runnable && can('member') && (
+                <Button size="small" onClick={() => test(item)} disabled={busy}>
+                  Test
+                </Button>
+              )}
+            </Box>
           </Box>
           {open?.version === item.version && (
             <Box sx={{ mt: 1 }}>

@@ -143,7 +143,7 @@ describe('Dashboard', () => {
     expect(await screen.findByText('75%')).toBeTruthy()
     expect(screen.getByText(/No LLM API key is set/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'app.greet' }).getAttribute('href')).toBe(
-      '/functions/app.greet',
+      '/functions/app.greet?run=r1',
     )
   })
 
@@ -197,8 +197,8 @@ describe('Dashboard', () => {
       ]),
     )
     expect(attention.getByText('Unstable cases')).toBeTruthy()
-    expect(screen.getByText('3 of 5')).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'What tends to help' }).textContent).toContain(
+    expect(screen.getByText('2 of 5')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Tips' }).textContent).toContain(
       'Roles help.',
     )
   })
@@ -299,7 +299,7 @@ describe('Functions', () => {
     open('/functions/app.greet')
     // The latest one is there without asking.
     expect(await screen.findByText('Run r1')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: /Open the run of .*1/ }))
+    await userEvent.click(screen.getAllByRole('button', { name: /Open the run/ })[1])
     expect(await screen.findByText('Run r0')).toBeTruthy()
     expect(screen.queryByText('Run r1')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Show the latest' }))

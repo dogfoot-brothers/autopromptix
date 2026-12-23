@@ -140,6 +140,7 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
           currentScore={report.initial_score}
           betterScore={report.best_score}
           functionName={report.function_id.split('.').pop()!}
+          outdated={!!currentPrompt && currentPrompt !== report.initial_prompt}
         />
       )}
       {parameters.length > 0 && (

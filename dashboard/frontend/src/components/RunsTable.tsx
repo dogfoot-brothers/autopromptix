@@ -42,13 +42,18 @@ interface Props {
   runs: RunSummary[]
   /** All runs, if `runs` are only the first of them: for the change of the last one shown. */
   all?: RunSummary[]
-  /** Columns before and after the time and the scores. On phones the first has to show the time. */
+  /** Columns before and after the time and the scores. */
   before?: Column<RunSummary>[]
   after?: Column<RunSummary>[]
 }
 
 const RunsTable: React.FC<Props> = ({ label, runs, all = runs, before = [], after = [] }) => {
   const changes = scoreChanges(all)
+  const time: Column<RunSummary> = {
+    label: 'Time',
+    value: (run) => <Time value={run.timestamp} />,
+  }
+  const [first, ...others] = [...before, time]
   return (
     <DataTable
       label={label}
@@ -56,14 +61,34 @@ const RunsTable: React.FC<Props> = ({ label, runs, all = runs, before = [], afte
       rowKey={(run) => run.run_id}
       phone="table"
       columns={[
-        ...before,
         {
-          label: 'Time',
-          // The columns before it show the time on phones.
-          hideOnPhone: before.length > 0,
-          value: (run) => <Time value={run.timestamp} />,
+          ...first,
+          // There is no room for more columns on a phone. The first one takes them in.
+          value: (run) => (
+            <>
+              {first.value(run)}
+              <Box
+                sx={{
+                  display: { xs: 'flex', sm: 'none' },
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 1,
+                  mt: 0.5,
+                  color: 'text.secondary',
+                }}
+              >
+                <StatusChip status={runStatus(run)} />
+                {first !== time && time.value(run)}
+              </Box>
+            </>
+          ),
         },
-        { label: 'Result', value: (run) => <StatusChip status={runStatus(run)} /> },
+        ...others.map((column) => ({ ...column, hideOnPhone: true })),
+        {
+          label: 'Result',
+          hideOnPhone: true,
+          value: (run) => <StatusChip status={runStatus(run)} />,
+        },
         { label: 'Score', align: 'right', value: (run) => formatScore(run.initial_score) },
         {
           label: 'Change',

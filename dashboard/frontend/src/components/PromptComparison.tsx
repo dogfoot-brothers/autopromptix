@@ -37,6 +37,8 @@ interface Props {
   betterScore: number
   /** Name of the function to change, for the instructions. */
   functionName: string
+  /** Whether the code has changed since: then `current` is what was tested. */
+  outdated?: boolean
 }
 
 /** The prompt in the code next to the better one, and how to take that over. */
@@ -46,16 +48,18 @@ const PromptComparison: React.FC<Props> = ({
   currentScore,
   betterScore,
   functionName,
+  outdated,
 }) => {
+  const name = outdated ? 'In your code at that time' : 'In your code'
   const parts = diffWords(current, better)
   return (
     <Box>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '1fr 1fr' } }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5, minHeight: 24 }}>
-            In your code: {formatScore(currentScore)}
+            {name}: {formatScore(currentScore)}
           </Typography>
-          <PromptText label="Prompt in your code">
+          <PromptText label={name}>
             <Marked parts={parts} without="added" />
           </PromptText>
         </Box>

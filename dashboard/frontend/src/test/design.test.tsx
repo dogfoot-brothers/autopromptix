@@ -121,6 +121,7 @@ describe('The frame', () => {
       throw new Error('gone')
     }
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    window.addEventListener('error', (event) => event.preventDefault(), { once: true })
     render(
       <ErrorBoundary>
         <Broken />
@@ -169,8 +170,8 @@ describe('diffWords', () => {
       .join('')
 
   it('finds new, dropped and unchanged words', () => {
-    expect(show('Sort the ticket now.', 'Please sort the ticket now. Thanks.')).toBe(
-      '-[Sort]+[Please sort][ the ticket now.]+[ Thanks.]',
+    expect(show('Sort the old ticket.', 'Sort the ticket. Never guess.')).toBe(
+      '[Sort the ]-[old ][ticket.]+[ Never guess.]',
     )
     expect(show('Same', 'Same')).toBe('[Same]')
     expect(show('', 'New')).toBe('+[New]')

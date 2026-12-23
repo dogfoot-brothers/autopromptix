@@ -121,7 +121,7 @@ export const createAppTheme = (mode: PaletteMode) => {
         styleOverrides: {
           root: {
             border: `1px solid ${colors.divider}`,
-            '&:not(:last-of-type)': { borderBottom: 0 },
+            '& + .MuiAccordion-root': { borderTop: 0 },
             '&::before': { display: 'none' },
           },
         },
@@ -141,7 +141,12 @@ export const createAppTheme = (mode: PaletteMode) => {
       MuiTableCell: {
         styleOverrides: {
           root: { borderColor: colors.divider },
-          head: { color: colors.muted, fontWeight: 600, fontSize: '0.8125rem' },
+          head: {
+            color: colors.muted,
+            fontWeight: 600,
+            fontSize: '0.8125rem',
+            whiteSpace: 'nowrap',
+          },
         },
       },
       MuiTooltip: {

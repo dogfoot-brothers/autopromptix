@@ -227,8 +227,9 @@ interface DataTableProps<Row> {
 /** Only for screen readers. */
 export const visuallyHidden = {
   position: 'absolute',
-  width: 1,
-  height: 1,
+  // In `sx`, a plain 1 means the whole width.
+  width: '1px',
+  height: '1px',
   overflow: 'hidden',
   clipPath: 'inset(50%)',
   whiteSpace: 'nowrap',
@@ -247,6 +248,7 @@ const STACKED = {
   },
   '& td': {
     display: 'flex',
+    flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
     gap: 2,
@@ -267,6 +269,9 @@ const STACKED = {
   '& td[data-long]': { display: 'block', textAlign: 'left', '&::before': { display: 'block' } },
 }
 
+/** Brings the columns closer together. */
+const NARROW = { '& th, & td': { px: 0.5 } }
+
 export const DataTable = <Row,>({
   label,
   columns,
@@ -282,7 +287,7 @@ export const DataTable = <Row,>({
 
   return (
     <TableContainer
-      sx={(theme) => (phone === 'stack' ? { [theme.breakpoints.down('sm')]: STACKED } : {})}
+      sx={(theme) => ({ [theme.breakpoints.down('sm')]: phone === 'stack' ? STACKED : NARROW })}
     >
       <Table size="small" aria-label={label} role="table">
         <TableHead role="rowgroup">
