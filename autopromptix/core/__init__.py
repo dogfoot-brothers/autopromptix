@@ -19,6 +19,8 @@ from .decorators import (
 )
 from .accounts import Accounts
 from .cache import reset_cache
+from .comparison import PromptComparison
+from .diagnosis import FailureAnalysis, diagnose, diagnose_run, explain_failures
 from .insights import Insights
 from .llm_integration import (
     AnthropicProvider,
@@ -32,6 +34,7 @@ from .llm_integration import (
     reset_provider,
     set_provider,
 )
+from .monitoring import CallWatcher, Monitor
 from .plugins import plugins
 from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
 from .prompt_optimizer import (
@@ -40,6 +43,8 @@ from .prompt_optimizer import (
     optimize_prompt_simple,
     optimize_prompt_streaming,
 )
+from .quality import assess
+from .refactoring import Refactoring, find_suggestions
 from .reports import render_reports, write_report
 from .runtime import use_param, use_prompt
 from .scorer import (
@@ -66,6 +71,11 @@ test_runner = TestRunner(storage, prompt_improver, test_data_manager)
 insights = Insights(storage, prompt_improver)
 webhooks = Webhooks(storage)
 test_runner.add_run_callback(webhooks.run_finished)
+failure_analysis = FailureAnalysis(storage)
+prompt_comparison = PromptComparison(storage, test_runner)
+refactoring = Refactoring(storage, test_runner)
+monitor = Monitor(storage, webhooks.send)
+call_watcher = CallWatcher(storage, monitor)
 
 __all__ = [
     # Decorators
@@ -96,6 +106,22 @@ __all__ = [
     "test_data_manager",
     "insights",
     "webhooks",
+    "failure_analysis",
+    "prompt_comparison",
+    "refactoring",
+    "monitor",
+    "call_watcher",
+    # Analysis
+    "assess",
+    "diagnose",
+    "diagnose_run",
+    "explain_failures",
+    "find_suggestions",
+    "FailureAnalysis",
+    "PromptComparison",
+    "Refactoring",
+    "Monitor",
+    "CallWatcher",
     # Classes
     "StorageManager",
     "Accounts",

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
-from flask_socketio import ConnectionRefusedError, SocketIO, emit
+from flask_socketio import ConnectionRefusedError, SocketIO, emit, join_room
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import WSGIRequestHandler, make_server
 from werkzeug.wrappers import Response
@@ -25,6 +25,7 @@ from werkzeug.wrappers import Response
 from .. import config
 from ..core import (
     accounts,
+    call_watcher,
     get_provider,
     get_test_registry,
     prompt_improver,
@@ -41,7 +42,12 @@ from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
 from ..core.values import is_number, to_json
 from ..version import __version__
-from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
+from . import (  # noqa: F401  (they add their endpoints)
+    analysis,
+    integrations,
+    monitoring,
+    team,
+)
 from .common import (
     API_VERSION,
     api,
@@ -126,7 +132,7 @@ def test_function(function_id):
     _require_function(function_id, registered=True)
     data = body(required=False)
     allowed = {"max_iterations": int, "target_score": (int, float), "auto_improve": bool,
-               "test_cases": list, "concurrency": int}  # fmt: skip
+               "test_cases": list, "concurrency": int, "repeat": int}  # fmt: skip
     for name, value in data.items():
         if name not in allowed:
             abort(400, f"Unknown setting: {name}")
@@ -491,6 +497,16 @@ def _tell_dashboards(event: str, text: str, data: dict[str, Any]):
         socketio.emit("event", {"event": event, "text": text, "data": data})
 
 
+# The connections that asked for calls. Everybody else is spared them.
+_CALLS_ROOM = "calls"
+
+
+@call_watcher.add_listener
+def _show_calls(calls: list[dict[str, Any]], missed: bool):
+    for socketio in list(_sockets):
+        socketio.emit("calls", {"calls": calls, "missed": missed}, to=_CALLS_ROOM)
+
+
 def _register_socket_handlers(socketio: SocketIO):
     sessions: dict[str, threading.Event] = {}
     lock = threading.Lock()
@@ -512,6 +528,10 @@ def _register_socket_handlers(socketio: SocketIO):
     @socketio.on("disconnect")
     def on_disconnect(*_):
         cancel(request.sid)
+
+    @socketio.on("watch_calls")
+    def on_watch_calls(*_):
+        join_room(_CALLS_ROOM)
 
     @socketio.on("stop_optimization")
     def on_stop(*_):
@@ -688,6 +708,7 @@ class Server:
         self.port = self._server.server_port
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
+        call_watcher.start()
 
     def _check_port(self):
         """Windows lets two servers share a port, so look for a running one first."""
@@ -702,6 +723,7 @@ class Server:
     def stop(self):
         if not self._server:
             return
+        call_watcher.stop()
         self._server.shutdown()
         self._thread.join(timeout=5)
         self._server.server_close()

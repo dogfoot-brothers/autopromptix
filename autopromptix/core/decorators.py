@@ -128,6 +128,7 @@ def test(
     test_data_pool: Optional[str] = None,
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
+    repeat: Optional[int] = None,
 ) -> Callable:
     """Register a function for automated testing.
 
@@ -152,6 +153,7 @@ def test(
             provider grade each output, or the name of a plugin's scorer.
         concurrency: Cases to run at the same time (default 1). The function must
             then be safe to call from several threads.
+        repeat: How often to run each case (default 1). Its score is the average.
     """
     settings = {
         "expected_output": expected_output,
@@ -165,6 +167,7 @@ def test(
         "test_data_pool": test_data_pool,
         "scorer": scorer,
         "concurrency": concurrency,
+        "repeat": repeat,
     }
     if config_file:
         from_file = _load_file(config_file)

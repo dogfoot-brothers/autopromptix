@@ -29,6 +29,8 @@ EVENTS = (
     "prompt.improved",
     "optimization.completed",
     "comment.added",
+    "alert.opened",
+    "alert.resolved",
 )
 TIMEOUT_SECONDS = 10
 RETRY_AFTER_SECONDS = (1, 4)

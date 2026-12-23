@@ -4,6 +4,8 @@ import importlib
 import json
 import logging
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
 from .. import config
@@ -193,6 +195,45 @@ _PROVIDERS = {
     "mock": MockProvider,
 }
 
+
+class ProviderUse:
+    """Which provider stands in for the default one, and which ones were asked."""
+
+    def __init__(self, provider: Optional[LLMProvider] = None):
+        self.provider = provider
+        self.asked: list[LLMProvider] = []
+
+
+_use: ContextVar[Optional[ProviderUse]] = ContextVar("autopromptix_provider", default=None)
+
+
+@contextmanager
+def observe_provider(provider: Optional[LLMProvider] = None):
+    """Note which providers are asked inside the ``with`` block.
+
+    With ``provider``, everything that names no provider asks this one. That is how the same
+    function can be measured with several models.
+    """
+    use = ProviderUse(provider)
+    token = _use.set(use)
+    try:
+        yield use
+    finally:
+        _use.reset(token)
+
+
+def provider_for(name: str) -> LLMProvider:
+    """The provider for ``openai`` or, with a model of its own, ``openai:gpt-4o``."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("A model is written as provider or provider:model")
+    kind, _, model = name.strip().partition(":")
+    if not model:
+        return get_provider(kind)
+    if kind not in ("openai", "anthropic", "gemini"):
+        raise ValueError(f"No model can be chosen for the provider '{kind}'. Give only its name.")
+    return _PROVIDERS[kind](model=model)
+
+
 _custom: Optional[LLMProvider] = None
 _instances: dict[str, LLMProvider] = {}
 
@@ -217,6 +258,9 @@ def get_provider(provider_type: Optional[str] = None) -> LLMProvider:
     then whichever API key is set, then the mock.
     """
     if provider_type is None:
+        use = _use.get()
+        if use is not None and use.provider is not None:
+            return use.provider
         if _custom is not None:
             return _custom
         provider_type = _detect_provider()
@@ -250,6 +294,9 @@ async def ask_llm(
     Extra arguments go to the provider's API call.
     """
     provider = get_provider(provider_type)
+    use = _use.get()
+    if use is not None:
+        use.asked.append(provider)
     kwargs = provider.accepted(kwargs)
     cache = get_cache()
     if cache is None:

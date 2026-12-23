@@ -11,6 +11,7 @@ from typing import Any
 from flask import Flask
 
 from ..core.accounts import ROLES
+from ..core.comparison import GROUPINGS
 from ..core.prompt_improver import IMPROVEMENT_TYPES
 from ..core.reports import MIME_TYPES
 from ..core.webhooks import EVENTS
@@ -59,7 +60,21 @@ BODIES = {
         auto_improve={"type": "boolean"},
         test_cases={"type": "array"},
         concurrency=INTEGER,
+        repeat=INTEGER,
     ),
+    "explain_run": _object(),
+    "compare_versions": _object(
+        versions={"type": "array", "items": INTEGER},
+        models=STRINGS,
+        group_by={"enum": list(GROUPINGS)},
+        test_cases={"type": "array"},
+        concurrency=INTEGER,
+        repeat=INTEGER,
+    ),
+    "test_refactoring": _object(
+        version=INTEGER, use_llm={"type": "boolean"}, concurrency=INTEGER, repeat=INTEGER
+    ),
+    "accept_alert": _object(),
     "improve_function": IMPROVE,
     "improve_function_v0": IMPROVE,
     "save_prompt": _object(("prompt",), prompt=STRING, note=STRING),
@@ -113,6 +128,10 @@ QUERIES = {
     "list_insights": {"function_id": STRING},
     "compare_prompts": {"from": INTEGER, "to": INTEGER},
     "list_activity": {"limit": INTEGER},
+    "failure_patterns": {"function_id": STRING, "runs": INTEGER},
+    "suggest_refactoring": {"version": INTEGER},
+    "monitoring": {"function_id": STRING, "minutes": INTEGER},
+    "list_alerts": {"function_id": STRING, "limit": INTEGER},
 }
 
 _FILES = ("run_report", "reports")

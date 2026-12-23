@@ -10,7 +10,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from .cache import get_cache
 from .decorators import get_test_registry, runtime_defaults
+from .llm_integration import LLMProvider, observe_provider
 from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
@@ -22,7 +24,7 @@ from .runtime import (
 )
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
-from .test_data_pool import TestCase, TestDataPoolManager, load_cases
+from .test_data_pool import CASE_GROUPS, TestCase, TestDataPoolManager, load_cases
 from .values import check_known, is_number, to_plain
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,7 @@ DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
 MAX_CONCURRENCY = 64
+MAX_REPEAT = 20
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -89,6 +92,8 @@ class TestRunReport:
     best_score: float = 0.0  # the best version tried
     best_parameters: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    repeat: int = 1  # how often each case ran
+    is_mock: bool = False  # the mock provider answered, at least in part
 
     @property
     def passed(self) -> bool:
@@ -112,10 +117,13 @@ class _Run:
     metadata: dict[str, Any]
     cases: list[TestCase]
     concurrency: int = 1
+    repeat: int = 1
     # One per case of the baseline. They show which settings the function reads.
     sessions: list[Session] = field(default_factory=list)
     # Parameters that had no effect, see Session.ignored.
     ignored: set[str] = field(default_factory=set)
+    # The providers that ask_llm() used, by id().
+    asked: set[int] = field(default_factory=set)
 
     def note(self, text: str):
         self.report.notes.append(text)
@@ -186,44 +194,32 @@ class TestRunner:
         test_cases: Optional[list] = None,
         concurrency: Optional[int] = None,
         prompts: Optional[list[str]] = None,
+        repeat: Optional[int] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
         The unchanged function is measured first (version ``v0``). Every other
         version is compared with it on the same cases. Arguments left at None
         come from the decorator. ``prompts`` are measured in any case, also
-        without ``auto_improve``.
+        without ``auto_improve``. With ``repeat`` every case runs several times:
+        its score is the average, and the spread shows how stable the function is.
         """
         prompts = [] if prompts is None else prompts
         if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
             raise ValueError("prompts must be a list of strings")
-        entry = self._entry(function_id)
-        metadata = entry["metadata"]
+        metadata = self._entry(function_id)["metadata"]
 
         def setting(value, name, default):
             return value if value is not None else metadata.get(name, default)
 
         iterations = setting(max_iterations, "max_iterations", DEFAULT_MAX_ITERATIONS)
-        target = setting(target_score, "target_score", DEFAULT_TARGET_SCORE)
         improve = setting(auto_improve, "auto_improve", True)
-        workers = setting(concurrency, "concurrency", 1)
         sweeps = metadata.get("test_types") or []
         check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
         if iterations < 1:
             raise ValueError("max_iterations must be at least 1")
-        if not isinstance(workers, int) or not 1 <= workers <= MAX_CONCURRENCY:
-            raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
-        if not 0 <= target <= 1:
-            raise ValueError("target_score must be between 0 and 1")
-
-        cases = self._collect_cases(function_id, entry, test_cases)
-        report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
-        run = _Run(report, entry["function"], metadata, cases, workers)
-        if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
-            run.note(
-                "Some cases have no expected output and no scorer. They count as 1 when the "
-                "function runs without an error, whatever it answers."
-            )
+        run = self._start(function_id, target_score, test_cases, concurrency, repeat)
+        report, cases = run.report, run.cases
 
         baseline = self._run_version(run, BASELINE, {})
         report.initial_score = report.best_score = baseline["score"]
@@ -250,6 +246,57 @@ class TestRunner:
                 self._sweep(run, name)
         self._record_prompts(report, prompts)
         return self._finish(report)
+
+    def _start(
+        self,
+        function_id: str,
+        target_score: Optional[float],
+        test_cases: Optional[list],
+        concurrency: Optional[int],
+        repeat: Optional[int],
+    ) -> _Run:
+        """Check the settings and collect the cases. Nothing runs yet."""
+        entry = self._entry(function_id)
+        metadata = entry["metadata"]
+
+        def setting(value, name, default):
+            return value if value is not None else metadata.get(name, default)
+
+        target = setting(target_score, "target_score", DEFAULT_TARGET_SCORE)
+        workers = setting(concurrency, "concurrency", 1)
+        times = setting(repeat, "repeat", 1)
+        for name, value, most in (
+            ("concurrency", workers, MAX_CONCURRENCY), ("repeat", times, MAX_REPEAT),
+        ):  # fmt: skip
+            if not isinstance(value, int) or not 1 <= value <= most:
+                raise ValueError(f"{name} must be between 1 and {most}")
+        if not 0 <= target <= 1:
+            raise ValueError("target_score must be between 0 and 1")
+
+        cases = self._collect_cases(function_id, entry, test_cases)
+        report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases), repeat=times)
+        run = _Run(report, entry["function"], metadata, cases, workers, times)
+        if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
+            run.note(
+                "Some cases have no expected output and no scorer. They count as 1 when the "
+                "function runs without an error, whatever it answers."
+            )
+        if times > 1 and get_cache() is not None:
+            run.note(
+                "The cache of LLM replies is on, so repeated cases get the same reply and show no "
+                "spread. Turn AUTOPROMPTIX_CACHE off to measure it."
+            )
+        return run
+
+    def measurement(
+        self,
+        function_id: str,
+        test_cases: Optional[list] = None,
+        concurrency: Optional[int] = None,
+        repeat: Optional[int] = None,
+    ) -> "Measurement":
+        """Compare prompts and models of your choice. Unlike :meth:`run` it records nothing."""
+        return Measurement(self, self._start(function_id, None, test_cases, concurrency, repeat))
 
     def run_automated_tests(
         self, function_id: str, max_iterations: Optional[int] = None
@@ -322,7 +369,11 @@ class TestRunner:
             if pool_name and pool is None:
                 raise ValueError(f"Test data pool not found: {pool_name}")
             if pool:
-                cases.extend(pool.all_cases)
+                cases.extend(
+                    _GroupedCase(**vars(case), group=group)
+                    for group in CASE_GROUPS
+                    for case in getattr(pool, group)
+                )
 
         if not cases:
             try:
@@ -352,7 +403,8 @@ class TestRunner:
         if isinstance(item, TestCase):
             return item
         if isinstance(item, dict) and "input" in item:
-            return TestCase(
+            return _GroupedCase(
+                group=item["type"] if item.get("type") in CASE_GROUPS else CASE_GROUPS[0],
                 id=str(item.get("id", name)),
                 input=item["input"],
                 expected_output=item.get("expected_output", item.get("expected")),
@@ -381,14 +433,18 @@ class TestRunner:
     # Running ---------------------------------------------------------------
 
     def _run_version(
-        self, run: _Run, version: str, overrides: dict[str, Any]
+        self,
+        run: _Run,
+        version: str,
+        overrides: dict[str, Any],
+        provider: Optional[LLMProvider] = None,
     ) -> dict[str, Any]:
         """Run every case with ``overrides`` and return the version's entry in the report."""
         sessions = [Session(overrides, runtime_defaults(run.metadata)) for _ in run.cases]
         if version == BASELINE:
             run.sessions = sessions
         results = []
-        for result in self._run_cases(run, version, sessions):
+        for result in self._run_cases(run, version, sessions, provider):
             results.append(result)
             for callback in self._callbacks:
                 try:
@@ -422,11 +478,20 @@ class TestRunner:
             return False
         return entry["score"] > run.report.best_score
 
-    def _run_cases(self, run: _Run, version: str, sessions: list[Session]):
+    def _run_cases(
+        self,
+        run: _Run,
+        version: str,
+        sessions: list[Session],
+        provider: Optional[LLMProvider] = None,
+    ):
         """Yield the results in the order of the cases."""
 
         def run_case(case: TestCase, session: Session) -> TestResult:
-            return self._run_case(run, case, version, session)
+            attempts = [
+                self._run_case(run, case, version, session, provider) for _ in range(run.repeat)
+            ]
+            return attempts[0] if run.repeat == 1 else _summarize(attempts, run.report.target_score)
 
         if run.concurrency == 1:
             # In this thread, for functions that are bound to it.
@@ -435,7 +500,14 @@ class TestRunner:
         with ThreadPoolExecutor(run.concurrency, "autopromptix") as pool:
             yield from pool.map(run_case, run.cases, sessions)
 
-    def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
+    def _run_case(
+        self,
+        run: _Run,
+        case: TestCase,
+        version: str,
+        session: Session,
+        provider: Optional[LLMProvider] = None,
+    ) -> TestResult:
         result = TestResult(
             run.report.function_id,
             case.id,
@@ -443,16 +515,23 @@ class TestRunner:
             input=to_plain(case.input),
             expected_output=to_plain(case.expected_output),
             weight=case.weight,
-        )
+            metadata={
+                "tags": to_plain(case.tags), "type": getattr(case, "group", CASE_GROUPS[0]),
+            },
+        )  # fmt: skip
         output = None
         started = time.perf_counter()
-        try:
-            args, kwargs = self._arguments(run, case, session.overrides)
-            output = call_in_session(run.func, args, kwargs, session)
-            result.success = True
-        except Exception as error:
-            result.error = to_plain(f"{type(error).__name__}: {error}")
+        with observe_provider(provider) as use:
+            try:
+                args, kwargs = self._arguments(run, case, session.overrides)
+                output = call_in_session(run.func, args, kwargs, session)
+                result.success = True
+            except Exception as error:
+                result.error = to_plain(f"{type(error).__name__}: {error}")
         result.duration = time.perf_counter() - started
+        run.asked.update(id(asked) for asked in use.asked)
+        if any(asked.is_mock for asked in use.asked):
+            run.report.is_mock = True
 
         if result.success:
             try:
@@ -661,6 +740,87 @@ class TestRunner:
             except Exception:
                 logger.exception("A run callback failed")
         return report
+
+
+def _summarize(attempts: list[TestResult], target: float) -> TestResult:
+    """One result for several runs of a case: the average, with the worst attempt's output.
+
+    The worst one shows best what can go wrong. A case only passes if no attempt had an error.
+    """
+
+    def rank(result: TestResult) -> tuple:
+        # An answer that could not be scored makes the average useless, so it comes first.
+        return (result.error is None, not (result.success and result.error), result.score)
+
+    worst = min(attempts, key=rank)
+    score = sum(a.score for a in attempts) / len(attempts)
+    kept = ("score", "success", "passed", "error", "duration", "actual_output")
+    return replace(
+        worst,
+        score=score,
+        passed=score >= target and all(a.error is None for a in attempts),
+        duration=sum(a.duration for a in attempts) / len(attempts),
+        metadata={
+            **worst.metadata,
+            "attempts": [{name: getattr(a, name) for name in kept} for a in attempts],
+        },
+    )
+
+
+class Measurement:
+    """Versions of a function's prompt, and models, on the same cases. The first is ``v0``."""
+
+    def __init__(self, runner: TestRunner, run: _Run):
+        self._runner = runner
+        self._run = run
+        self.report = run.report
+        # Why the prompt cannot be replaced, if so. Known after the first measurement.
+        self.obstacle: Optional[str] = None
+
+    @property
+    def cases(self) -> list[TestCase]:
+        return self._run.cases
+
+    @property
+    def judged(self) -> bool:
+        """Whether any answer was compared with something. Otherwise every version scores 1."""
+        return any(r.metadata.get("scoring") not in (None, "ran") for r in self.report.results)
+
+    def measure(
+        self, prompt: Optional[str] = None, provider: Optional[LLMProvider] = None
+    ) -> dict[str, Any]:
+        """Run all cases. Returns the version's entry with its ``results``.
+
+        Raises ValueError if the function does not use ``prompt`` or ``provider``.
+        """
+        run, first = self._run, not self.report.versions
+        if first and prompt is not None:
+            raise ValueError("The first measurement is the function's own prompt")
+        if prompt is not None and self.obstacle:
+            raise ValueError(self.obstacle)
+        count = len(self.report.results)
+        run.asked.clear()
+        version = BASELINE if first else f"{BASELINE}.{len(self.report.versions)}"
+        overrides = {} if prompt is None else {"system_prompt": prompt}
+        entry = self._runner._run_version(run, version, overrides, provider)
+        results = self.report.results[count:]
+        if first:
+            self.obstacle = self._runner._find_prompt(run)
+        if provider is not None and run.asked != {id(provider)} and any(
+            r.success for r in results
+        ):
+            raise ValueError(
+                "The function does not leave the choice of the model to AutoPromptix, so models "
+                "cannot be compared. Call ask_llm() without a provider in it."
+            )
+        return {**entry, "results": results}
+
+
+@dataclass
+class _GroupedCase(TestCase):
+    """A case that knows whether it is an ordinary, an edge or a negative one."""
+
+    group: str = CASE_GROUPS[0]
 
 
 class _NoInput(TestCase):
