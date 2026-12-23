@@ -300,8 +300,8 @@ class StorageManager:
         self.backend.delete("tokens", {"username": username})
         return self.backend.delete("users", {"username": username})
 
-    def add_token(self, token_hash: str, username: str, name: str):
-        self._insert("tokens", token_hash=token_hash, username=username, name=name)
+    def add_token(self, token_hash: str, username: str, kind: str, name: str):
+        self._insert("tokens", token_hash=token_hash, username=username, kind=kind, name=name)
 
     def get_tokens(self, **where: Any) -> list[dict[str, Any]]:
         return self.backend.find("tokens", where)

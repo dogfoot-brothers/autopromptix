@@ -47,7 +47,7 @@ TABLES: dict[str, dict[str, str]] = {
         "function_id": "TEXT", "knowledge_type": "TEXT", "content": "TEXT", "metadata": "TEXT",
     },
     "users": {"username": "TEXT", "password_hash": "TEXT", "role": "TEXT"},
-    "tokens": {"token_hash": "TEXT", "username": "TEXT", "name": "TEXT"},
+    "tokens": {"token_hash": "TEXT", "username": "TEXT", "kind": "TEXT", "name": "TEXT"},
     "comments": {"run_id": "TEXT", "username": "TEXT", "text": "TEXT"},
     "activity": {"username": "TEXT", "action": "TEXT", "target": "TEXT", "detail": "TEXT"},
     "webhooks": {"url": "TEXT", "events": "TEXT", "secret": "TEXT", "last_status": "TEXT"},

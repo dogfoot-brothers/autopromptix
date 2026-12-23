@@ -17,6 +17,7 @@ from .decorators import (
     test_config,
     test_context,
 )
+from .accounts import Accounts
 from .cache import reset_cache
 from .llm_integration import (
     AnthropicProvider,
@@ -50,6 +51,7 @@ from .test_runner import TestResult, TestRunner, TestRunReport
 
 # Shared instances. They touch the disk on first use, not on import.
 storage = StorageManager()
+accounts = Accounts(storage)
 prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
 test_runner = TestRunner(storage, prompt_improver, test_data_manager)
@@ -77,11 +79,13 @@ __all__ = [
     "clear_test_registry",
     # Shared instances
     "storage",
+    "accounts",
     "prompt_improver",
     "test_runner",
     "test_data_manager",
     # Classes
     "StorageManager",
+    "Accounts",
     "PromptImprover",
     "PromptImprovement",
     "PromptAnalysis",

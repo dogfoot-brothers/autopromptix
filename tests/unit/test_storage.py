@@ -227,7 +227,7 @@ def test_users_and_tokens(storage):
     storage.update_user("ann", role="member")
     assert storage.get_user("ann")["role"] == "member"
     assert storage.get_user("bob") is None
-    storage.add_token("t1", "ann", "ci")
+    storage.add_token("t1", "ann", "api", "ci")
     assert storage.get_tokens(token_hash="t1")[0]["username"] == "ann"
     assert storage.delete_user("ann") == 1
     assert storage.get_users() == [] and storage.get_tokens() == []

@@ -1,6 +1,7 @@
 """Command line: ``autopromptix serve | test | optimize``."""
 
 import argparse
+import getpass
 import importlib
 import importlib.util
 import logging
@@ -13,7 +14,8 @@ from time import sleep as _wait
 from typing import Optional
 
 from . import config
-from .core import get_provider, get_test_registry, test_runner
+from .core import accounts, get_provider, get_test_registry, test_runner
+from .core.accounts import ROLES
 from .core.prompt_optimizer import PromptOptimizer, build_request
 from .core.runtime import run_sync
 from .core.test_runner import BASELINE
@@ -84,10 +86,12 @@ def serve(args) -> int:
         provider = get_provider()
         print(f"LLM provider: {provider.name}" + (" (no real LLM)" if provider.is_mock else ""))
         print(f"Functions loaded: {len(get_test_registry())}")
-        if args.host not in ("127.0.0.1", "localhost", "::1"):
+        login = accounts.login_required()
+        if args.host not in ("127.0.0.1", "localhost", "::1") and not login:
             print(
                 "Warning: there is no login. Everyone who can reach this address can run the "
-                "loaded functions and use your API key."
+                "loaded functions and use your API key. Add a user to turn it on: "
+                "autopromptix user add NAME --role admin"
             )
         print("Press Ctrl+C to stop", flush=True)
         while True:
@@ -176,6 +180,52 @@ def optimize(args) -> int:
     return 0
 
 
+def _read_password(args) -> str:
+    # Not as an argument: those are visible to other users and stay in the history.
+    if args.password_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    password = getpass.getpass("Password: ")
+    if getpass.getpass("Again: ") != password:
+        raise ValueError("The two passwords are not the same")
+    return password
+
+
+def user_add(args) -> int:
+    user = accounts.add_user(args.name, _read_password(args), args.role)
+    print(f"Added {user['username']} ({user['role']}). Login is on.")
+    return 0
+
+
+def user_list(args) -> int:
+    for user in accounts.list_users():
+        print(f"{user['username']}  {user['role']}  since {user['created']} UTC")
+    return 0
+
+
+def user_role(args) -> int:
+    accounts.set_role(args.name, args.role)
+    print(f"{args.name} is now {args.role}")
+    return 0
+
+
+def user_password(args) -> int:
+    accounts.set_password(args.name, _read_password(args))
+    print(f"Changed the password of {args.name}")
+    return 0
+
+
+def user_remove(args) -> int:
+    accounts.remove_user(args.name)
+    print(f"Removed {args.name}")
+    return 0
+
+
+def user_token(args) -> int:
+    print("Keep this token, it is not shown again:", file=sys.stderr)
+    print(accounts.create_api_token(args.name, args.token_name))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="autopromptix", description="Automated testing and improvement of AI prompts"
@@ -215,6 +265,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--require", action="append", default=[], metavar="REQUIREMENT")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=optimize)
+
+    users = commands.add_parser("user", help="manage who may use the server")
+    actions = users.add_subparsers(dest="action", required=True)
+
+    def add_action(name: str, run, help: str, names_user: bool = True):
+        action = actions.add_parser(name, help=help)
+        if names_user:
+            action.add_argument("name")
+        action.set_defaults(run=run)
+        return action
+
+    add_action("list", user_list, "show all users", names_user=False)
+    add = add_action("add", user_add, "add a user; the first one turns the login on")
+    add.add_argument("--role", choices=ROLES, default="member")
+    change = add_action("password", user_password, "set a new password")
+    for p in (add, change):
+        p.add_argument("--password-stdin", action="store_true", help="read it from the input")
+    add_action("role", user_role, "change what a user may do").add_argument("role", choices=ROLES)
+    add_action("remove", user_remove, "remove a user and their tokens")
+    p = add_action("token", user_token, "create an API token for scripts")
+    p.add_argument("--name", dest="token_name", required=True, help="what the token is for")
     return parser
 
 

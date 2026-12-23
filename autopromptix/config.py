@@ -21,6 +21,11 @@ def database_url() -> str:
     return os.getenv("AUTOPROMPTIX_DATABASE_URL") or ""
 
 
+def auth_required() -> bool:
+    """Whether to refuse everybody as long as there are no users."""
+    return os.getenv("AUTOPROMPTIX_AUTH") == "required"
+
+
 def pools_dir() -> str:
     return os.getenv("AUTOPROMPTIX_POOLS_DIR") or "test_data_pools"
 
