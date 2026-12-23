@@ -86,6 +86,7 @@ export interface RunReport {
   versions: {
     version: string
     score: number
+    scoring_errors?: number
     passed_cases: number
     prompt: string | null
     parameters: Record<string, unknown>

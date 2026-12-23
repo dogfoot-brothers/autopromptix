@@ -76,11 +76,14 @@ without an API key.
 | Form | Meaning |
 |---|---|
 | `"text"` | Only an input |
-| `("input", "expected")` | An input and the expected output |
+| `("input", "expected")` | An input and the expected output. In JSON and YAML: `["input", "expected"]` |
 | `{"input": ..., "expected_output": ..., "weight": 2}` | The same with more settings |
 
-If the input is a dict whose keys are all parameters of the function, it is passed as keyword
-arguments. Cases can also come from a **test data pool**, a JSON file in `test_data_pools/` that you
+The input is passed as the function's first argument, not counting the prompt and the parameters
+under test. If it is a dict whose keys are all parameters of the function, it is passed as keyword
+arguments. A list always means a pair; to pass a list to the function, write `{"input": [...]}`.
+
+If the function yields its answer in pieces, they are collected first. Cases can also come from a **test data pool**, a JSON file in `test_data_pools/` that you
 can edit in the dashboard. The pool named like the function is used automatically; name another one
 with `test_data_pool="..."`.
 
@@ -96,6 +99,10 @@ The default compares **words, not meaning**: a correct paraphrase scores low. Us
 text. A case with neither an expected output nor a scorer counts as 1 if the function runs without
 an error, and the report says so.
 
+If a scorer raises an error, for example because of a rate limit, that version is left out of the
+comparison. If this happens for the unchanged function, the case counts as 0 and nothing else is
+tried.
+
 ### Making the prompt replaceable
 
 AutoPromptix can try prompts that the function gets in one of these ways:
@@ -105,7 +112,8 @@ AutoPromptix can try prompts that the function gets in one of these ways:
 - a `prompt` or `prompt_template` argument with a default text
 
 In the same way, `use_param("temperature", 0.7)` or a `temperature` argument allows
-`test_types=["temperature"]`, which tries several values. `top_k` works alike.
+`test_types=["temperature"]`, which tries several values. `top_k` works alike. A parameter that the
+provider does not accept is not tried: neither of them for Claude, `top_k` for OpenAI.
 
 ### All settings of `@autopromptix.test`
 
@@ -170,8 +178,10 @@ It generates variations, scores the answer to each one, and has the LLM refine t
     OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-Exit codes: 0 all functions reached the target, 1 at least one did not, 2 the tests could not run.
-`--json` prints full reports.
+Exit codes: 0 all functions reached the target, 1 at least one did not, 2 the file could not be
+loaded or a function could not be tested. The other functions are tested all the same.
+`--json` prints full reports. A function that could not be tested has only `function_id`, `passed`
+and `error`.
 
 ## Configuration
 
@@ -188,6 +198,7 @@ Set these in the environment or in `.env`.
 | `AUTOPROMPTIX_API_PORT`, `AUTOPROMPTIX_DASHBOARD_PORT` | `8000`, `8001` | |
 | `AUTOPROMPTIX_STORAGE_DIR` | `autopromptix_data` | Database folder |
 | `AUTOPROMPTIX_POOLS_DIR` | `test_data_pools` | Pool folder |
+| `AUTOPROMPTIX_ALLOWED_HOSTS` | none | Names under which the server may be reached, besides `localhost`, IP addresses and `AUTOPROMPTIX_HOST`, comma-separated |
 | `AUTOPROMPTIX_CORS_ORIGINS` | port 3000 on this computer | Other websites that may call the API, comma-separated |
 
 For any other model, subclass `LLMProvider` and pass an instance to `set_provider()`.

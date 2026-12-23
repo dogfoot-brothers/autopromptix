@@ -22,6 +22,9 @@ Existing databases and pool files keep working. The database gets its new column
 | `dashboard/backend/server.py` | `autopromptix.api.DashboardServer`, or `autopromptix serve --mode dashboard` |
 | Server on `0.0.0.0` | `127.0.0.1`. Set `AUTOPROMPTIX_HOST` to change it, see [deployment](docs/DEPLOYMENT.md) |
 | Any website could call the API | Only those in `AUTOPROMPTIX_CORS_ORIGINS` |
+| Reachable under any host name | `localhost`, IP addresses and the names in `AUTOPROMPTIX_ALLOWED_HOSTS` |
+| A list as a test case was the input | It is an `(input, expected)` pair. Write `{"input": [...]}` for a list |
+| Methods were recorded as `module.method` | `module.Class.method`. Their earlier history stays under the old name |
 | `HOST`, `PORT` in Docker | `AUTOPROMPTIX_HOST`, `AUTOPROMPTIX_API_PORT`, `AUTOPROMPTIX_DASHBOARD_PORT` |
 | Functions appeared after their first call | They are registered when they are decorated |
 | A function that raised an error passed | It scores 0 |

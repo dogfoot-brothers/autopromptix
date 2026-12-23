@@ -73,7 +73,8 @@ def _register(func: Callable, metadata: dict[str, Any]) -> Callable:
         _test_registry[func_id]["metadata"].update(given)
         return func
 
-    func_id = f"{func.__module__}.{func.__name__}"
+    # With the class, so that methods of the same name do not share one entry.
+    func_id = f"{func.__module__}.{func.__qualname__.replace('<locals>.', '')}"
     entry = {
         "function": func,
         "metadata": {"description": inspect.getdoc(func) or "", **given},
@@ -142,6 +143,7 @@ def test(
         config_file: JSON or YAML file with any of these settings. Its values win.
         test_cases: Inputs, ``(input, expected)`` pairs, or dicts with ``input``
             and ``expected_output``. A dict input is passed as keyword arguments.
+            Any list counts as a pair, so write a list input as ``{"input": [...]}``.
         test_data_pool: Pool to take cases from (default: one named like the
             function, if it exists).
         scorer: ``scorer(output, expected) -> 0..1``, or ``"llm"`` to have the

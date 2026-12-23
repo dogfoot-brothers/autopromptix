@@ -11,11 +11,17 @@ from typing import Any, Callable, Optional
 
 from .decorators import get_test_registry, runtime_defaults
 from .prompt_improver import PromptImprover
-from .runtime import Session, call_in_session, find_prompt_literal, prompt_parameter
+from .runtime import (
+    Session,
+    call_in_session,
+    find_marked_prompt,
+    find_prompt_literal,
+    prompt_parameter,
+)
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPoolManager
-from .values import check_known
+from .values import check_known, is_number, to_plain
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +43,10 @@ PROMPT_SUFFIXES = (
 
 @dataclass
 class TestResult:
-    """Outcome of one test case with one prompt version."""
+    """Outcome of one test case with one prompt version.
+
+    Input and outputs are kept in a form that JSON can store.
+    """
 
     __test__ = False
 
@@ -101,6 +110,8 @@ class _Run:
     cases: list[TestCase]
     # One per case of the baseline. They show which settings the function reads.
     sessions: list[Session] = field(default_factory=list)
+    # Parameters that had no effect, see Session.ignored.
+    ignored: set[str] = field(default_factory=set)
 
     def note(self, text: str):
         self.report.notes.append(text)
@@ -190,10 +201,17 @@ class TestRunner:
                 "function runs without an error, whatever it answers."
             )
 
-        report.initial_score = report.best_score = self._run_version(run, BASELINE, {})
+        baseline = self._run_version(run, BASELINE, {})
+        report.initial_score = report.best_score = baseline["score"]
         obstacle = self._find_prompt(run)
         if all(not result.success for result in report.results):
             run.note("Every case failed with an error, so no other version was tried.")
+            return self._finish(report)
+        if baseline["scoring_errors"]:
+            run.note(
+                f"{baseline['scoring_errors']} of {len(cases)} cases could not be scored and count "
+                "as 0. Nothing can be compared with that, so no other version was tried."
+            )
             return self._finish(report)
 
         if improve or "system_prompt" in sweeps:
@@ -245,6 +263,10 @@ class TestRunner:
             default = inspect.signature(func).parameters[parameter].default
             if isinstance(default, str):
                 return default
+        # The source comes first: the newest run may be older than the last edit.
+        marked = find_marked_prompt(func)
+        if marked is not None:
+            return marked
         latest = self.storage.get_latest_run(function_id)
         return latest.get("initial_prompt") if latest else find_prompt_literal(func)
 
@@ -287,6 +309,12 @@ class TestRunner:
                 ) from None
             cases = [_NoInput("call", None)]
 
+        for case in cases:
+            if not is_number(case.weight) or case.weight < 0:
+                raise ValueError(f"The weight of {case.id} must be a number of at least 0")
+        if not any(case.weight for case in cases):
+            raise ValueError("At least one test case needs a weight greater than 0")
+
         return [
             case
             if case.expected_output is not None
@@ -307,7 +335,13 @@ class TestRunner:
                 tags=item.get("tags", []),
                 description=item.get("description", ""),
             )
-        if isinstance(item, tuple) and len(item) == 2:
+        # JSON and YAML have no tuples, so a pair may also be a list.
+        if isinstance(item, (tuple, list)):
+            if len(item) != 2:
+                raise ValueError(
+                    f"{name} is a list of {len(item)} values, but only (input, expected) pairs are "
+                    'understood. To pass a list to the function, write {"input": [...]}.'
+                )
             return TestCase(name, item[0], item[1])
         return TestCase(name, item)
 
@@ -321,14 +355,17 @@ class TestRunner:
 
     # Running ---------------------------------------------------------------
 
-    def _run_version(self, run: _Run, version: str, overrides: dict[str, Any]) -> float:
-        """Run every case with ``overrides`` and return the weighted average score."""
+    def _run_version(
+        self, run: _Run, version: str, overrides: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Run every case with ``overrides`` and return the version's entry in the report."""
         results = []
         for case in run.cases:
             session = Session(overrides, runtime_defaults(run.metadata))
             if version == BASELINE:
                 run.sessions.append(session)
             result = self._run_case(run, case, version, session)
+            run.ignored |= session.ignored
             results.append(result)
             for callback in self._callbacks:
                 try:
@@ -338,48 +375,65 @@ class TestRunner:
         run.report.results.extend(results)
 
         score = sum(r.score * r.weight for r in results) / sum(r.weight for r in results)
-        run.report.versions.append(
-            {
-                "version": version,
-                "score": score,
-                "passed_cases": sum(r.passed for r in results),
-                "prompt": overrides.get("system_prompt"),
-                "parameters": {k: v for k, v in overrides.items() if k != "system_prompt"},
-            }
-        )
-        return score
+        entry = {
+            "version": version,
+            "score": score,
+            "passed_cases": sum(r.passed for r in results),
+            # The function answered, but the answer could not be scored.
+            "scoring_errors": sum(r.success and r.error is not None for r in results),
+            "prompt": overrides.get("system_prompt"),
+            "parameters": {k: v for k, v in overrides.items() if k != "system_prompt"},
+        }
+        run.report.versions.append(entry)
+        return entry
+
+    @staticmethod
+    def _is_better(run: _Run, entry: dict[str, Any]) -> bool:
+        """Whether a version beats the best one. Its score only counts if it is complete."""
+        if entry["scoring_errors"]:
+            run.note(
+                f"{entry['version']} was left out of the comparison: {entry['scoring_errors']} of "
+                f"{len(run.cases)} cases could not be scored."
+            )
+            return False
+        return entry["score"] > run.report.best_score
 
     def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
         result = TestResult(
             run.report.function_id,
             case.id,
             version,
-            input=case.input,
-            expected_output=case.expected_output,
+            input=to_plain(case.input),
+            expected_output=to_plain(case.expected_output),
             weight=case.weight,
         )
+        output = None
         started = time.perf_counter()
         try:
-            args, kwargs = self._arguments(run.func, case, session.overrides)
-            result.actual_output = call_in_session(run.func, args, kwargs, session)
+            args, kwargs = self._arguments(run, case, session.overrides)
+            output = call_in_session(run.func, args, kwargs, session)
             result.success = True
         except Exception as error:
-            result.error = f"{type(error).__name__}: {error}"
+            result.error = to_plain(f"{type(error).__name__}: {error}")
         result.duration = time.perf_counter() - started
 
         if result.success:
             try:
-                result.score, result.metadata["scoring"] = self._score(run.metadata, result)
+                result.score, result.metadata["scoring"] = self._score(run.metadata, case, output)
             except Exception as error:
-                result.error = f"Scoring failed: {type(error).__name__}: {error}"
+                result.error = to_plain(f"Scoring failed: {type(error).__name__}: {error}")
+            # Only now: the scorer gets the real object.
+            result.actual_output = to_plain(output)
             result.passed = result.error is None and result.score >= run.report.target_score
         return result
 
     def _arguments(
-        self, func: Callable, case: TestCase, overrides: dict[str, Any]
+        self, run: _Run, case: TestCase, overrides: dict[str, Any]
     ) -> tuple[tuple, dict[str, Any]]:
         """Build the call: the case's input plus the values under test."""
-        parameters = inspect.signature(func).parameters
+        func = run.func
+        signature = inspect.signature(func)
+        parameters = signature.parameters
         kwargs = self._prompt_stub(func)
         prompt_name = prompt_parameter(func)
         for name, value in overrides.items():
@@ -391,19 +445,28 @@ class TestRunner:
             return (), kwargs
         if isinstance(case.input, dict) and case.input and set(case.input) <= set(parameters):
             return (), {**case.input, **kwargs}
-        return (case.input,), kwargs
+
+        # The input goes to the first argument that no version of this run replaces.
+        under_test = {prompt_name, *(run.metadata.get("test_types") or [])}
+        for name, parameter in parameters.items():
+            if name in under_test or parameter.kind is parameter.VAR_KEYWORD:
+                continue
+            several = parameter.kind is parameter.VAR_POSITIONAL
+            call = signature.bind_partial()
+            call.arguments = {**kwargs, name: (case.input,) if several else case.input}
+            return call.args, call.kwargs
+        raise TypeError("The function has no argument for the input of the test case")
 
     @staticmethod
-    def _score(metadata: dict[str, Any], result: TestResult) -> tuple[float, str]:
-        scorer = metadata.get("scorer")
-        output, expected = result.actual_output, result.expected_output
+    def _score(metadata: dict[str, Any], case: TestCase, output: Any) -> tuple[float, str]:
+        scorer, expected = metadata.get("scorer"), case.expected_output
         if callable(scorer):
             score = float(scorer(output, expected))
             if not 0 <= score <= 1:
                 raise ValueError(f"the scorer returned {score}, expected 0 to 1")
             return score, getattr(scorer, "__name__", "custom")
         if scorer == "llm":
-            return llm_judge_score(output, expected, result.input, metadata.get("client")), "llm"
+            return llm_judge_score(output, expected, case.input, metadata.get("client")), "llm"
         if scorer is not None:
             raise ValueError(f"unknown scorer {scorer!r}: use a function or 'llm'")
         if expected is not None:
@@ -453,9 +516,9 @@ class TestRunner:
             """Measure a prompt and adopt it if it beats the best one so far."""
             nonlocal best_results
             before, count = report.best_score, len(report.results)
-            score = self._run_version(run, version, {"system_prompt": candidate})
-            tried[candidate] = score
-            if score <= before:
+            entry = self._run_version(run, version, {"system_prompt": candidate})
+            tried[candidate] = score = entry["score"]
+            if not self._is_better(run, entry):
                 return False
             self.storage.save_prompt_improvement(
                 report.function_id, report.best_prompt, candidate, reason, score, before
@@ -509,14 +572,21 @@ class TestRunner:
                 f'use_param("{name}").'
             )
             return
+        ignored = f"{name} was not tested: the LLM provider does not accept it."
+        if name in run.ignored:
+            run.note(ignored)
+            return
         base = dict(report.best_parameters)
         if report.best_prompt is not None and report.best_prompt != report.initial_prompt:
             base["system_prompt"] = report.best_prompt
         for value in SWEEPS[name]:
             overrides = {**base, name: value}
-            score = self._run_version(run, f"{name}={value}", overrides)
-            if score > report.best_score:
-                report.best_score = score
+            entry = self._run_version(run, f"{name}={value}", overrides)
+            if name in run.ignored:  # Every value would send the same request.
+                run.note(ignored)
+                return
+            if self._is_better(run, entry):
+                report.best_score = entry["score"]
                 report.best_parameters[name] = value
 
     def _finish(self, report: TestRunReport) -> TestRunReport:

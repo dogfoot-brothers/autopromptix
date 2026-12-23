@@ -33,6 +33,8 @@ class Session:
         self.overrides = overrides or {}
         self.defaults = defaults or {}
         self.seen: dict[str, Any] = {}
+        # Parameters that the function set but the LLM provider does not accept.
+        self.ignored: set[str] = set()
 
 
 @contextmanager
@@ -64,6 +66,13 @@ def use_prompt(default: str) -> str:
     return use_param("system_prompt", default)
 
 
+def mark_ignored(name: str):
+    """Note that the parameter ``name`` has no effect in the current call."""
+    session = _session.get()
+    if session is not None:
+        session.ignored.add(name)
+
+
 def run_sync(coroutine) -> Any:
     """Run a coroutine from synchronous code, even inside a running event loop."""
     try:
@@ -89,7 +98,11 @@ def run_sync(coroutine) -> Any:
 
 
 def call_in_session(func: Callable, args: tuple, kwargs: dict, session: Session) -> Any:
-    """Call ``func`` (sync or async) with ``session`` active and return its result."""
+    """Call ``func`` (sync or async) with ``session`` active and return its result.
+
+    The body of a generator only runs when it is read, so its values are
+    collected here: joined if they are text, as a list otherwise.
+    """
     with active(session):
         result = func(*args, **kwargs)
         if inspect.isawaitable(result):
@@ -98,7 +111,18 @@ def call_in_session(func: Callable, args: tuple, kwargs: dict, session: Session)
                 return await result
 
             result = run_sync(wait())
-        return result
+        if inspect.isasyncgen(result):
+            stream = result
+
+            async def collect():
+                return [item async for item in stream]
+
+            return _join(run_sync(collect()))
+        return _join(list(result)) if inspect.isgenerator(result) else result
+
+
+def _join(items: list) -> Any:
+    return "".join(items) if items and all(isinstance(i, str) for i in items) else items
 
 
 def prompt_parameter(func: Callable) -> Optional[str]:
@@ -116,14 +140,45 @@ def prompt_parameter(func: Callable) -> Optional[str]:
     return None
 
 
+def _parse_source(func: Callable) -> Optional[ast.AST]:
+    try:
+        return ast.parse(textwrap.dedent(inspect.getsource(func)))
+    except (OSError, TypeError, SyntaxError):
+        return None
+
+
+def find_marked_prompt(func: Callable) -> Optional[str]:
+    """The text given to use_prompt() in the function's source.
+
+    None if it is not a string or a module-level constant, or if there are several.
+    """
+    tree = _parse_source(func)
+    if tree is None:
+        return None
+    found = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        name = getattr(node.func, "id", getattr(node.func, "attr", None))
+        if name != "use_prompt":
+            continue
+        argument = node.args[0]
+        value = None
+        if isinstance(argument, ast.Constant):
+            value = argument.value
+        elif isinstance(argument, ast.Name) and argument.id not in func.__code__.co_varnames:
+            value = func.__globals__.get(argument.id)
+        found.add(value if isinstance(value, str) else None)
+    return found.pop() if len(found) == 1 else None
+
+
 def find_prompt_literal(func: Callable) -> Optional[str]:
     """Find a prompt written as a plain string in the function body.
 
     Such a prompt can be analysed, but not replaced during a test.
     """
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(func)))
-    except (OSError, TypeError, SyntaxError):
+    tree = _parse_source(func)
+    if tree is None:
         return None
 
     def text(node) -> Optional[str]:

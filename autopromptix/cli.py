@@ -6,6 +6,8 @@ import importlib.util
 import logging
 import signal
 import sys
+import traceback
+from contextlib import contextmanager
 from pathlib import Path
 from time import sleep as _wait
 from typing import Optional
@@ -24,7 +26,8 @@ def load_target(target: str):
     path = Path(target)
     if path.suffix != ".py":
         sys.path.insert(0, str(Path.cwd()))
-        importlib.import_module(target)
+        with _explain_failure(target):
+            importlib.import_module(target)
         return
     if not path.is_file():
         raise FileNotFoundError(f"File not found: {target}")
@@ -36,7 +39,24 @@ def load_target(target: str):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    try:
+        with _explain_failure(target):
+            spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
+
+
+@contextmanager
+def _explain_failure(target: str):
+    """Turn anything the user's code raises while it loads into one kind of error."""
+    try:
+        yield
+    except ImportError:
+        raise  # Its message says enough.
+    except (Exception, SystemExit) as error:
+        traceback.print_exception(error)
+        raise RuntimeError(f"Cannot load {target}: {type(error).__name__}: {error}") from error
 
 
 def _load_all(targets: list[str]):
@@ -81,26 +101,37 @@ def serve(args) -> int:
 
 
 def test(args) -> int:
-    """Exit code 0: every function reached the target as it is. 1: one did not."""
+    """Exit code 0: every function reaches its target. 1: one misses it. 2: one could not run."""
     _load_all(args.targets)
     function_ids = list(get_test_registry())
     if args.function:
-        function_ids = [f for f in function_ids if args.function in (f, f.rpartition(".")[2])]
+        # The full id or its end, such as "function" or "Class.method".
+        function_ids = [f for f in function_ids if f".{f}".endswith(f".{args.function}")]
     if not function_ids:
         raise ValueError("No matching functions. Decorate them with @autopromptix.test(...)")
 
-    reports = [
-        test_runner.run(
-            function_id,
-            max_iterations=args.max_iterations,
-            target_score=args.fail_under,
-            auto_improve=args.improve,
-        )
-        for function_id in function_ids
-    ]
+    reports, errors = [], {}
+    for function_id in function_ids:
+        try:
+            report = test_runner.run(
+                function_id,
+                max_iterations=args.max_iterations,
+                target_score=args.fail_under,
+                auto_improve=args.improve,
+            )
+            reports.append(report)
+        except Exception as error:  # The other functions still get their turn.
+            errors[function_id] = str(error) or type(error).__name__
+
+    failed = sum(not report.passed for report in reports)
+    exit_code = 2 if errors else 1 if failed else 0
     if args.json:
-        print(to_json([r.to_dict() for r in reports], indent=2))
-        return 0 if all(r.passed for r in reports) else 1
+        could_not_run = [
+            {"function_id": function_id, "passed": False, "error": error}
+            for function_id, error in errors.items()
+        ]
+        print(to_json([r.to_dict() for r in reports] + could_not_run, indent=2))
+        return exit_code
 
     for report in reports:
         print(
@@ -119,9 +150,11 @@ def test(args) -> int:
                 print(f"      {name}: {value}")
         for note in report.notes:
             print(f"      Note: {note}")
-    failed = sum(not report.passed for report in reports)
-    print(f"\n{len(reports) - failed} passed, {failed} failed")
-    return 1 if failed else 0
+    for function_id, error in errors.items():
+        print(f"ERROR {function_id}  {error}")
+    summary = f"\n{len(reports) - failed} passed, {failed} failed"
+    print(summary + (f", {len(errors)} could not run" if errors else ""))
+    return exit_code
 
 
 def optimize(args) -> int:

@@ -75,7 +75,7 @@ are optional and default to the decorator's settings:
 | `initial_score`, `best_score` | The unchanged function, and the best version tried |
 | `improved` | Whether `best_score` is higher |
 | `initial_prompt`, `best_prompt`, `best_parameters` | |
-| `versions` | Every version with `version`, `score`, `passed_cases`, `prompt`, `parameters`. `v0` is the unchanged function |
+| `versions` | Every version with `version`, `score`, `passed_cases`, `scoring_errors`, `prompt`, `parameters`. One with scoring errors is never the best. `v0` is the unchanged function |
 | `results` | Every case of every version with `input`, `expected_output`, `actual_output`, `score`, `passed`, `error`, `duration` |
 | `notes` | Anything that limits what the scores mean |
 

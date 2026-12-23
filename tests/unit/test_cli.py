@@ -112,3 +112,58 @@ def test_serve(module, stop_at_once, capsys):
 def test_serve_warns_when_it_is_reachable_from_outside(stop_at_once, capsys):
     assert main(["serve", "--mode", "api", "--host", "0.0.0.0", "--api-port", "0"]) == 0
     assert "there is no login" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "source, message",
+    [
+        ("def broken(:\n", "SyntaxError"),
+        ("undefined_name\n", "NameError"),
+        ("raise SystemExit(0)\n", "SystemExit"),
+    ],
+)
+def test_a_file_that_cannot_be_loaded_exits_with_2(module, capsys, source, message):
+    path = module.with_name(f"broken_{next(numbers)}.py")
+    path.write_text(source)
+    assert main(["test", str(path)]) == 2
+    error = capsys.readouterr().err
+    assert f"Cannot load {path}" in error and message in error
+    assert path.stem not in sys.modules
+
+
+def test_a_function_that_cannot_run_does_not_hide_the_others(module, capsys):
+    with module.open("a") as file:
+        file.write("\n@autopromptix.test()\ndef no_cases(text):\n    return text\n")
+    assert main(["test", str(module)]) == 2
+    output = capsys.readouterr().out
+    assert "PASS" in output and "FAIL" in output
+    assert "ERROR" in output and "no test cases" in output
+    assert "1 passed, 1 failed, 1 could not run" in output
+
+
+def test_json_output_with_a_function_that_cannot_run(module, capsys):
+    with module.open("a") as file:
+        file.write("\n@autopromptix.test()\ndef no_cases(text):\n    return text\n")
+    assert main(["test", str(module), "--json"]) == 2
+    reports = json.loads(capsys.readouterr().out)
+    assert [report["passed"] for report in reports] == [True, False, False]
+    assert "no test cases" in reports[2]["error"]
+
+
+def test_methods_are_chosen_by_class(module, capsys):
+    path = module.with_name(f"methods_{next(numbers)}.py")
+    method = """
+class {name}:
+    @staticmethod
+    @autopromptix.test(test_cases=[("a", "a")])
+    def echo(text):
+        return text
+"""
+    path.write_text(
+        "from autopromptix import autopromptix\n"
+        + method.format(name="First")
+        + method.format(name="Second")
+    )
+    assert main(["test", str(path), "--function", "Second.echo"]) == 0
+    output = capsys.readouterr().out
+    assert f"{path.stem}.Second.echo" in output and "1 passed" in output

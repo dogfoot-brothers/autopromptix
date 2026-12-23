@@ -1,10 +1,14 @@
 import json
+import threading
+from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
 from autopromptix.core import TestCase as Case
 from autopromptix.core import TestDataPool as Pool
 from autopromptix.core import (
+    ask_llm,
     get_test_registry,
     storage,
     test as register,
@@ -13,6 +17,7 @@ from autopromptix.core import (
     use_param,
     use_prompt,
 )
+from autopromptix.core.runtime import run_sync
 from autopromptix.core.test_runner import resolve_expected_output
 
 
@@ -379,8 +384,6 @@ def test_current_prompt():
         return use_prompt("Called")
 
     assert test_runner.current_prompt(by_argument._autopromptix_id) == "Argument"
-    assert test_runner.current_prompt(by_call._autopromptix_id) is None
-    run(by_call)
     assert test_runner.current_prompt(by_call._autopromptix_id) == "Called"
     get_test_registry()[by_call._autopromptix_id]["metadata"]["prompt"] = "Configured"
     assert test_runner.current_prompt(by_call._autopromptix_id) == "Configured"
@@ -396,3 +399,248 @@ def test_resolve_expected_output(tmp_path):
     assert resolve_expected_output(5) == 5
     with pytest.raises(ValueError, match="no line 9"):
         resolve_expected_output(f"{path}@L9")
+
+
+def test_the_input_never_lands_in_a_value_under_test():
+    seen = []
+
+    @register(test_cases=[("q", "good")])
+    def required(system_prompt, text):
+        seen.append(text)
+        return "good" if "Never guess" in system_prompt else "bad"
+
+    @register(test_cases=[("q", "good")])
+    def optional(system_prompt="Default.", text=""):
+        seen.append(text)
+        return "good" if "Never guess" in system_prompt else "bad"
+
+    @register(test_cases=[("q", "good")], test_types=["temperature"], auto_improve=False)
+    def swept(temperature=1.0, text=""):
+        seen.append(text)
+        return "good" if temperature == 0.3 else "bad"
+
+    for func in (required, optional, swept):
+        report = run(func)
+        assert (report.initial_score, report.best_score) == (0, 1)
+        assert not any(result.error for result in report.results)
+    assert run(optional).initial_prompt == "Default."
+    assert set(seen) == {"q"}
+
+
+def test_unusual_signatures():
+    @register(test_cases=[("q", "q")], auto_improve=False)
+    def positional_only(text, /):
+        return text
+
+    @register(test_cases=[("q", "q")], auto_improve=False)
+    def any_number(*texts):
+        return texts[0]
+
+    @register(test_cases=[("q", "q")], auto_improve=False)
+    def keyword_only(*, text):
+        return text
+
+    @register(test_cases=[("q", "q")], auto_improve=False)
+    def prompt_only(system_prompt="Default."):
+        return system_prompt
+
+    assert run(positional_only).passed and run(any_number).passed and run(keyword_only).passed
+    assert "no argument for the input" in run(prompt_only).results[0].error
+
+
+def test_pairs_from_json_are_lists():
+    @register(test_cases=[["I love it", "positive"]], auto_improve=False)
+    def wrong(text):
+        return "WRONG"
+
+    report = run(wrong)
+    assert not report.passed
+    assert (report.results[0].input, report.results[0].expected_output) == (
+        "I love it", "positive",
+    )  # fmt: skip
+    assert run(wrong, test_cases=[{"input": ["a", "b"]}]).results[0].input == ["a", "b"]
+    for unclear in (["a", "b", 2], ("a",), []):
+        with pytest.raises(ValueError, match='"input"'):
+            run(wrong, test_cases=[unclear])
+
+
+def failing_scorer(*failing_calls):
+    """Scores 0.5, but raises on the calls with these numbers."""
+    calls = []
+
+    def scorer(output, expected):
+        calls.append(output)
+        if len(calls) in failing_calls:
+            raise RuntimeError("429")
+        return 0.5
+
+    return scorer
+
+
+def test_a_scoring_error_in_the_baseline_is_no_improvement():
+    @register(test_cases=["a", "b"], scorer=failing_scorer(1))
+    def func(text):
+        return use_prompt("Answer.")
+
+    report = run(func)
+    assert not report.passed and not report.improved
+    assert list(versions(report)) == ["v0"]
+    assert "could not be scored" in report.notes[-1]
+    assert storage.get_prompt_improvements(report.function_id) == []
+
+
+def test_a_version_with_a_scoring_error_is_left_out():
+    calls = []
+
+    def scorer(output, expected):
+        calls.append(output)
+        if len(calls) == 3:
+            raise RuntimeError("429")
+        return 0.0 if len(calls) < 3 else 1.0
+
+    @register(
+        test_cases=["a", "b"], scorer=scorer, test_types=["system_prompt"],
+        prompt_variations=["Second"], auto_improve=False,
+    )  # fmt: skip
+    def func(text):
+        return use_prompt("First")
+
+    report = run(func)
+    assert versions(report) == {"v0": 0, "v0.1": 0.5}
+    assert report.versions[1]["scoring_errors"] == 1
+    assert not report.improved and report.best_prompt == "First"
+    assert "v0.1" in report.notes[-1]
+
+
+def test_every_output_can_be_stored():
+    class Unprintable:
+        def __repr__(self):
+            raise RuntimeError("no text")
+
+    @dataclass
+    class Answer:
+        text: str
+        lock: Any
+
+    circular = []
+    circular.append(circular)
+    outputs = {
+        "lock": Answer("hi", threading.Lock()),
+        "keys": {("a", 1): "x", "b": (1, 2)},
+        "circular": circular,
+        "unprintable": [Unprintable()],
+        "surrogate": "a\ud800b",
+        "nan": float("nan"),
+    }
+    seen = []
+
+    def scorer(output, expected):
+        seen.append(output)
+        return 1
+
+    @register(test_cases=list(outputs), scorer=scorer, auto_improve=False)
+    def func(name):
+        return outputs[name]
+
+    report = run(func)
+    stored = {r["input"]: r["actual_output"] for r in storage.get_run(report.run_id)["results"]}
+    assert stored["lock"]["text"] == "hi" and "lock" in stored["lock"]["lock"]
+    assert stored["keys"] == {"('a', 1)": "x", "b": [1, 2]}
+    assert stored["unprintable"] == ["<Unprintable>"]
+    assert (stored["surrogate"], stored["nan"]) == ("a?b", "nan")
+    # The scorer still gets the real object.
+    assert seen[0] is outputs["lock"]
+
+
+def test_inputs_that_are_not_json():
+    @register(test_cases=[{"input": {("a", 1): threading.Lock()}, "expected_output": "x"}])
+    def func(value):
+        return "x"
+
+    report = run(func)
+    assert report.passed and storage.get_run(report.run_id)
+
+
+def test_streamed_answers_are_collected():
+    @register(test_cases=[("q", "New prompt")], auto_improve=False)
+    def chunks(text):
+        yield use_prompt("New prompt")[:3]
+        yield " prompt"
+
+    @register(test_cases=[("q", "ab")], auto_improve=False)
+    async def async_chunks(text):
+        yield "a"
+        yield "b"
+
+    @register(test_cases=[("q", [1, 2])], auto_improve=False)
+    def numbers(text):
+        yield 1
+        yield 2
+
+    for func in (chunks, async_chunks, numbers):
+        assert run(func).passed
+    assert run(chunks).initial_prompt == "New prompt"
+
+
+def test_ignored_parameters_are_not_swept(fake_llm):
+    calls = []
+
+    def reply(system, data):
+        calls.append(data)
+        return "good" if len(calls) == 3 else "bad"  # A random difference.
+
+    fake_llm(reply).unsupported = ("temperature",)
+
+    @register(test_cases=[("q", "good")], test_types=["temperature"], auto_improve=False)
+    def always(text):
+        return run_sync(ask_llm("s", text, temperature=use_param("temperature", 1.0)))
+
+    @register(test_cases=[("q", "good")], test_types=["temperature"], auto_improve=False)
+    def only_when_set(text):
+        return run_sync(ask_llm("s", text, temperature=use_param("temperature")))
+
+    report = run(always)
+    assert list(versions(report)) == ["v0"] and report.best_parameters == {}
+    assert "temperature was not tested" in report.notes[-1]
+
+    report = run(only_when_set)
+    assert list(versions(report)) == ["v0", "temperature=0.0"]
+    assert not report.improved and report.best_parameters == {}
+    assert "temperature was not tested" in report.notes[-1]
+
+
+@pytest.mark.parametrize("weight", [0, -1, "2", True])
+def test_unusable_weights(weight):
+    @register(test_cases=[{"input": "a", "weight": weight}])
+    def echo(text):
+        return text
+
+    with pytest.raises(ValueError, match="weight"):
+        run(echo)
+
+
+CONSTANT_PROMPT = "From a constant"
+
+
+def test_current_prompt_follows_the_source():
+    @register(test_cases=["a"])
+    def edited(text):
+        return use_prompt("New")
+
+    @register(test_cases=["a"])
+    def constant(text):
+        return use_prompt(CONSTANT_PROMPT)
+
+    @register(test_cases=["a"], auto_improve=False)
+    def computed(text):
+        local = "Comp" + "uted"
+        return use_prompt(local)
+
+    # A run from before the edit.
+    report = run(edited, auto_improve=False).to_dict()
+    storage.save_run({**report, "run_id": "old", "initial_prompt": "Old"})
+    assert test_runner.current_prompt(edited._autopromptix_id) == "New"
+    assert test_runner.current_prompt(constant._autopromptix_id) == "From a constant"
+    assert test_runner.current_prompt(computed._autopromptix_id) is None
+    run(computed)
+    assert test_runner.current_prompt(computed._autopromptix_id) == "Computed"

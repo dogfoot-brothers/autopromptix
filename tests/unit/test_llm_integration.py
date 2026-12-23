@@ -92,7 +92,7 @@ def test_anthropic(vendor, monkeypatch, caplog):
     assert (body["model"], body["fallbacks"]) == ("claude-opus-5-5", "default")
     assert body["system"] == "system"
     assert "temperature" not in body
-    assert "no longer accepts temperature" in caplog.text
+    assert "does not accept temperature" in caplog.text
 
 
 def test_anthropic_models_without_fallbacks(vendor):
@@ -150,3 +150,11 @@ def test_parse_json_object():
     assert parse_json_object('```json\n{"a": {"b": 1}}\n```') == {"a": {"b": 1}}
     assert parse_json_object('Use {braces}: {"a": 1}') == {"a": 1}
     assert parse_json_object("none") == {}
+
+
+def test_openai_has_no_top_k(vendor, monkeypatch, caplog):
+    pytest.importorskip("openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    assert asyncio.run(ask_llm("system", "user", top_k=5)) == "from openai"
+    assert "top_k" not in vendor.requests[0][2]
+    assert "does not accept top_k" in caplog.text

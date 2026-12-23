@@ -11,7 +11,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTOPROMPTIX_POOLS_DIR", str(tmp_path / "pools"))
     for name in (
         "AUTOPROMPTIX_PROVIDER", "AUTOPROMPTIX_HOST", "AUTOPROMPTIX_API_PORT",
-        "AUTOPROMPTIX_DASHBOARD_PORT", "AUTOPROMPTIX_CORS_ORIGINS", "OPENAI_API_KEY",
+        "AUTOPROMPTIX_DASHBOARD_PORT", "AUTOPROMPTIX_CORS_ORIGINS", "AUTOPROMPTIX_ALLOWED_HOSTS",
+        "OPENAI_API_KEY",
         "OPENAI_MODEL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL",
     ):  # fmt: skip
         monkeypatch.delenv(name, raising=False)

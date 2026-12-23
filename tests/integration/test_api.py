@@ -333,3 +333,43 @@ def test_api_server_defaults(monkeypatch):
         assert response.status_code == 200
     finally:
         server.stop()
+
+
+def test_unknown_host_names_are_refused(client, function_id, monkeypatch):
+    def status(host, app_client=client):
+        return app_client.get("/api/stats", headers={"Host": host}).status_code
+
+    for host in ("localhost:8001", "127.0.0.1:8001", "[::1]:8001", "192.168.0.5", "LOCALHOST"):
+        assert status(host) == 200, host
+    for host in ("evil.example:8001", "localhost.evil.example", "127.0.0.1.evil.example", "[", ""):
+        assert status(host) == 403, host
+
+    headers = {"Host": "evil.example:8001", "Origin": "http://evil.example:8001"}
+    response = client.post(f"/api/functions/{function_id}/test", json={}, headers=headers)
+    assert response.status_code == 403
+    assert "AUTOPROMPTIX_ALLOWED_HOSTS" in response.json["error"]
+    assert storage.get_runs() == []
+
+    monkeypatch.setenv("AUTOPROMPTIX_ALLOWED_HOSTS", "tests.example.com, other.example")
+    monkeypatch.setenv("AUTOPROMPTIX_HOST", "my-computer")
+    configured = create_app().test_client()
+    assert status("tests.example.com", configured) == 200
+    assert status("my-computer:8001", configured) == 200
+    assert status("evil.example", configured) == 403
+    assert status("office", create_app(host="office").test_client()) == 200
+    monkeypatch.setenv("AUTOPROMPTIX_ALLOWED_HOSTS", "*")
+    assert status("anything.example", create_app().test_client()) == 200
+
+
+def test_unknown_host_names_cannot_open_the_socket(running):
+    host = f"evil.example:{running.port}"
+    with pytest.raises(socketio.exceptions.ConnectionError):
+        Events(running, "polling", headers={"Host": host, "Origin": f"http://{host}"})
+
+
+def test_pairs_and_weights_over_the_api(client, function_id):
+    url = f"/api/functions/{function_id}/test"
+    report = client.post(url, json={"auto_improve": False, "test_cases": [["q", "good"]]}).json
+    assert report["results"][0]["expected_output"] == "good" and not report["passed"]
+    for case in (["q"], {"input": "q", "weight": 0}):
+        assert client.post(url, json={"test_cases": [case]}).status_code == 400

@@ -28,9 +28,11 @@ incompatible changes.
 - The server did not run on Python 3.12
 - The Docker image lacked the package and the dashboard, and the API port was not published
 - CI referred to missing tests, scripts and files
+- Methods of the same name in two classes were mixed up
 
 ### Security
-- The server listens on `127.0.0.1` by default, and foreign websites can no longer call it
+- The server listens on `127.0.0.1` by default, and foreign websites can no longer call it, not even
+  through DNS rebinding (`AUTOPROMPTIX_ALLOWED_HOSTS`)
 - Pool and chat session names can no longer point outside their folder
 - Dependencies with known vulnerabilities were updated
 

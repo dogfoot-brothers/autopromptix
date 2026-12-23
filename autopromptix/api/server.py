@@ -4,6 +4,7 @@
 serves it as it is, the dashboard server adds the web interface.
 """
 
+import ipaddress
 import json
 import logging
 import math
@@ -19,6 +20,7 @@ from flask_cors import CORS
 from flask_socketio import SocketIO, emit
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import WSGIRequestHandler, make_server
+from werkzeug.wrappers import Response
 
 from .. import config
 from ..core import (
@@ -33,7 +35,7 @@ from ..core.prompt_optimizer import PromptOptimizer, build_request
 from ..core.runtime import run_sync
 from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
-from ..core.values import is_number
+from ..core.values import is_number, to_json
 from ..version import __version__
 
 logger = logging.getLogger(__name__)
@@ -434,6 +436,43 @@ def optimization_status():
 # Application ----------------------------------------------------------------
 
 
+class _HostCheck:
+    """Refuses requests for host names that are not this server's.
+
+    A website can point its own name at this computer (DNS rebinding). The
+    browser then takes this server for a part of that website and lets the
+    website read everything. The name in the Host header gives it away.
+    IP addresses are safe: they cannot be pointed anywhere else.
+    """
+
+    def __init__(self, wsgi_app, names: set[str]):
+        self._wsgi_app = wsgi_app
+        self._names = names
+
+    def __call__(self, environ, start_response):
+        host = environ.get("HTTP_HOST")
+        # Browsers always send the header. Simple health checks may not.
+        if host is None or self._is_allowed(host):
+            return self._wsgi_app(environ, start_response)
+        message = (
+            "This host name is not allowed. If it is yours, add it to AUTOPROMPTIX_ALLOWED_HOSTS."
+        )
+        response = Response(to_json({"error": message}), 403, mimetype="application/json")
+        return response(environ, start_response)
+
+    def _is_allowed(self, host: str) -> bool:
+        if "*" in self._names:
+            return True
+        try:
+            name = urlsplit(f"//{host}").hostname
+            if not name or name in self._names:
+                return bool(name)
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return False
+
+
 def _same_host(origin: Optional[str], environ: dict[str, Any]) -> bool:
     return bool(origin) and urlsplit(origin).netloc == environ.get("HTTP_HOST")
 
@@ -501,8 +540,11 @@ def _register_socket_handlers(socketio: SocketIO):
         socketio.start_background_task(work)
 
 
-def create_app(serve_dashboard: bool = False) -> Flask:
-    """Build the application. The Socket.IO server is in ``app.extensions['socketio']``."""
+def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Flask:
+    """Build the application. The Socket.IO server is in ``app.extensions['socketio']``.
+
+    ``host`` is the address the server listens on, if it is not the configured one.
+    """
     app = Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     CORS(app, origins=config.cors_origins())
@@ -565,6 +607,9 @@ def create_app(serve_dashboard: bool = False) -> Flask:
         ),
     )
     _register_socket_handlers(socketio)
+    # Outermost, so that it also covers Socket.IO.
+    names = {"localhost", (host or config.host()).lower(), *config.allowed_hosts()}
+    app.wsgi_app = _HostCheck(app.wsgi_app, names)
     return app
 
 
@@ -583,7 +628,7 @@ class Server:
     def __init__(self, host: Optional[str] = None, port: Optional[int] = None):
         self.host = host or config.host()
         self.port = port if port is not None else self.default_port()
-        self.app = create_app(self.serve_dashboard)
+        self.app = create_app(self.serve_dashboard, self.host)
         self._server = None
         self._thread: Optional[threading.Thread] = None
 

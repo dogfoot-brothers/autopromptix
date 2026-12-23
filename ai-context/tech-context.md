@@ -30,6 +30,7 @@ them in `autopromptix/config.py`.
 
 ### API Security
 - **No login**: the server listens on `127.0.0.1` by default
+- **Host names**: `localhost`, IP addresses and `AUTOPROMPTIX_ALLOWED_HOSTS`
 - **CORS**: only the dashboard's own address and `AUTOPROMPTIX_CORS_ORIGINS`
 - **Error Handling**: no internal details in error responses
 - **Rate Limiting**: none

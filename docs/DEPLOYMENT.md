@@ -97,6 +97,10 @@ server {
 }
 ```
 
+Set `AUTOPROMPTIX_ALLOWED_HOSTS=autopromptix.example.com`, or the server refuses requests for that
+name. The same goes for any other name under which it is reached, such as a Docker service name. This
+keeps websites from posing as your server by pointing their own name at it (DNS rebinding).
+
 If a website on another address calls the API, add it to `AUTOPROMPTIX_CORS_ORIGINS`.
 
 ## Limits

@@ -7,6 +7,7 @@ import os
 from typing import Any, Callable, Optional
 
 from .. import config  # noqa: F401  (loads .env)
+from .runtime import mark_ignored
 from .values import to_json
 
 logger = logging.getLogger(__name__)
@@ -27,9 +28,19 @@ class LLMProvider:
     name = "custom"
     # True when replies are canned, so nothing in them can be judged.
     is_mock = False
+    # Parameters that the API does not accept. ask_llm() leaves them out.
+    unsupported: tuple[str, ...] = ()
 
     async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
         raise NotImplementedError
+
+    def accepted(self, parameters: dict[str, Any]) -> dict[str, Any]:
+        """``parameters`` without the unsupported ones."""
+        for name in self.unsupported:
+            if parameters.get(name) is not None:
+                logger.warning("The %s API does not accept %s; ignoring it", self.name, name)
+                mark_ignored(name)
+        return {k: v for k, v in parameters.items() if k not in self.unsupported}
 
 
 def _import_sdk(module: str, label: str):
@@ -43,6 +54,7 @@ class OpenAIProvider(LLMProvider):
     """OpenAI chat completions. Set OPENAI_BASE_URL for a compatible local server."""
 
     name = "openai"
+    unsupported = ("top_k",)
 
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
         self._sdk = _import_sdk("openai", "OpenAI")
@@ -70,6 +82,8 @@ class AnthropicProvider(LLMProvider):
     """Anthropic Claude."""
 
     name = "anthropic"
+    # The current API rejects sampling parameters.
+    unsupported = ("temperature", "top_p", "top_k")
 
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
         self._sdk = _import_sdk("anthropic", "Anthropic")
@@ -78,10 +92,6 @@ class AnthropicProvider(LLMProvider):
         self.model = model or os.getenv("ANTHROPIC_MODEL") or "claude-opus-5-5"
 
     async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
-        # The current API rejects sampling parameters.
-        for name in ("temperature", "top_p", "top_k"):
-            if kwargs.pop(name, None) is not None:
-                logger.warning("Claude no longer accepts %s; ignoring it", name)
         request: dict[str, Any] = {
             "model": self.model,
             "max_tokens": 16000,
@@ -181,7 +191,8 @@ async def ask_llm(
 
     Extra arguments go to the provider's API call.
     """
-    return await get_provider(provider_type).ask(prompt, user_input, **kwargs)
+    provider = get_provider(provider_type)
+    return await provider.ask(prompt, user_input, **provider.accepted(kwargs))
 
 
 def json_task(

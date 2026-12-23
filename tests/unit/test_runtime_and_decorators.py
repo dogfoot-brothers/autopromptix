@@ -250,3 +250,19 @@ def test_context_undoes_registrations():
         register()(lambda: 0)
         assert get_test_registry() != before
     assert get_test_registry() == before
+
+
+def test_methods_with_the_same_name_have_their_own_ids():
+    class First:
+        @register(target_score=0.1)
+        def answer(self):
+            pass
+
+    class Second:
+        @register(target_score=0.2)
+        def answer(self):
+            pass
+
+    assert function_id(First.answer).endswith(".First.answer")
+    assert get_function_metadata(function_id(First.answer))["target_score"] == 0.1
+    assert get_function_metadata(function_id(Second.answer))["target_score"] == 0.2
