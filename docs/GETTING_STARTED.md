@@ -177,6 +177,8 @@ autopromptix prompts my_app.route_ticket --diff 1 2   # what changed
 autopromptix insights                                 # what stands out
 ```
 
+`insights` compares runs with each other, so after these few it has nothing to say yet.
+
 The dashboard shows the same in the browser. Its web page is built from a checkout of the repository,
 see the [README](../README.md#installation). Then start it with:
 
