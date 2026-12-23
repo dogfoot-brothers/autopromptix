@@ -29,7 +29,14 @@ PROMPT_PARAMETERS = ("system_prompt", "prompt", "prompt_template")
 class Session:
     """Settings in force for one call, and the values the function asked for."""
 
-    def __init__(self, overrides: Optional[dict] = None, defaults: Optional[dict] = None):
+    def __init__(
+        self,
+        overrides: Optional[dict] = None,
+        defaults: Optional[dict] = None,
+        testing: Optional[str] = None,
+    ):
+        # Id of the function that a test run is calling.
+        self.testing = testing
         self.overrides = overrides or {}
         self.defaults = defaults or {}
         self.seen: dict[str, Any] = {}
@@ -45,6 +52,12 @@ def active(session: Session):
         yield
     finally:
         _session.reset(token)
+
+
+def is_testing(func_id: str) -> bool:
+    """Whether a test run is calling this function, and has set and records everything itself."""
+    session = _session.get()
+    return session is not None and session.testing == func_id
 
 
 def use_param(name: str, default: Any = None) -> Any:
@@ -117,11 +130,12 @@ def call_in_session(func: Callable, args: tuple, kwargs: dict, session: Session)
             async def collect():
                 return [item async for item in stream]
 
-            return _join(run_sync(collect()))
-        return _join(list(result)) if inspect.isgenerator(result) else result
+            return join_items(run_sync(collect()))
+        return join_items(list(result)) if inspect.isgenerator(result) else result
 
 
-def _join(items: list) -> Any:
+def join_items(items: list) -> Any:
+    """What a generator produced: text if every part is text, a list otherwise."""
     return "".join(items) if items and all(isinstance(i, str) for i in items) else items
 
 
@@ -152,6 +166,7 @@ def find_marked_prompt(func: Callable) -> Optional[str]:
 
     None if it is not a string or a module-level constant, or if there are several.
     """
+    func = inspect.unwrap(func)
     tree = _parse_source(func)
     if tree is None:
         return None

@@ -133,6 +133,18 @@ In the same way, `use_param("temperature", 0.7)` or a `temperature` argument all
 `test_types=["temperature"]`, which tries several values. `top_k` works alike. A parameter that the
 provider does not accept is not tried: neither of them for Claude, `top_k` for OpenAI.
 
+### What can be decorated
+
+Functions, async functions, generators that stream their answer, and methods. For a method, a test
+run makes a new object without arguments for every case. If your class needs arguments, decorate a
+small function that creates the object and calls the method.
+
+The order of several decorators does not matter for AutoPromptix. One of your own between two of ours
+is tested too, if it uses `functools.wraps`.
+
+A decorated function behaves like the original. Calls are logged when they are finished; of a
+stream, the log keeps the first 1000 parts.
+
 ### All settings of `@autopromptix.test`
 
 | Setting | Default | Meaning |
@@ -150,8 +162,11 @@ provider does not accept is not tried: neither of them for Claude, `top_k` for O
 | `client` | by API key | Provider that writes improved prompts: `openai`, `anthropic`, `gemini`, `mock`, or one from a plugin |
 | `config_file` | none | JSON or YAML file with any of these settings |
 
-`@autopromptix(role=..., temperature=..., max_tokens=...)` accepts the same settings and makes the
-model settings available through `use_param()`.
+`@autopromptix(role=..., temperature=..., max_tokens=..., top_k=...)` accepts the same settings and
+makes the model settings available through `use_param()`.
+
+A setting that can never work, such as `target_score=85`, is an error as soon as the module is
+loaded. Without settings, the parentheses are optional.
 
 ### From Python
 
