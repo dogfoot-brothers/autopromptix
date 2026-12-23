@@ -14,6 +14,7 @@ from .runtime import run_sync
 from .scorer import tokenize
 from .storage import StorageManager
 from .test_runner import BASELINE
+from .usage import working_as
 from .values import to_text
 
 # What can be wrong with a result, and its name for people.
@@ -402,7 +403,8 @@ def explain_failures(
         },
     )
     try:
-        cases = parse_json_object(run_sync(ask_llm(*message, provider_type))).get("cases")
+        with working_as("analysis", report["function_id"]):
+            cases = parse_json_object(run_sync(ask_llm(*message, provider_type))).get("cases")
     except Exception as error:
         return found, f"The LLM could not be asked, so these come from fixed rules: {error}"
     answered = 0

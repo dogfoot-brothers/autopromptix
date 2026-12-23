@@ -6,12 +6,13 @@ import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from .. import config
 from .cache import cache_key, get_cache
 from .plugins import plugins
 from .runtime import mark_ignored
+from .usage import measure, record_saved, report_usage
 from .values import to_json
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,10 @@ _FALLBACK_MODELS = {
 
 
 class LLMProvider:
-    """Base class. Subclass it and pass an instance to set_provider() for others."""
+    """Base class. Subclass it and pass an instance to set_provider() for others.
+
+    ``ask()`` should tell the tokens with report_usage(). Otherwise they are unknown.
+    """
 
     name = "custom"
     # True when replies are canned, so nothing in them can be judged.
@@ -79,6 +83,15 @@ class OpenAIProvider(LLMProvider):
                 ],
                 **kwargs,
             )
+        usage = response.usage  # Compatible servers may leave it out.
+        if usage:
+            details = usage.prompt_tokens_details
+            report_usage(
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                cached_tokens=details and details.cached_tokens,
+                cache_write_tokens=details and details.cache_write_tokens,
+            )
         return response.choices[0].message.content or ""
 
 
@@ -111,9 +124,28 @@ class AnthropicProvider(LLMProvider):
                 )
             else:
                 message = await client.messages.create(**request)
+        self._report(message.usage)
         if message.stop_reason == "refusal":
             raise RuntimeError("Claude declined the request")
         return "".join(block.text for block in message.content if block.type == "text")
+
+    @staticmethod
+    def _report(usage: Any):
+        """With fallbacks, only ``iterations`` tells what each model used.
+
+        Some attempts that a model declined before it wrote anything are not billed, but
+        the reply does not say which. They count in full: too much rather than too little.
+        """
+        for part in getattr(usage, "iterations", None) or [usage]:
+            read, written = part.cache_read_input_tokens or 0, part.cache_creation_input_tokens or 0
+            report_usage(
+                # Anthropic counts these three separately.
+                part.input_tokens + read + written,
+                part.output_tokens,
+                model=getattr(part, "model", None),
+                cached_tokens=read,
+                cache_write_tokens=written,
+            )
 
 
 class GeminiProvider(LLMProvider):
@@ -137,9 +169,24 @@ class GeminiProvider(LLMProvider):
                 contents=user_input,
                 config={"system_instruction": system_prompt, **kwargs},
             )
+        self._report(response.usage_metadata)
         if not response.candidates:
             raise RuntimeError("Gemini declined the request")
         return response.text or ""
+
+    @staticmethod
+    def _report(usage: Any):
+        if not usage or usage.prompt_token_count is None:
+            return
+        tokens = usage.prompt_token_count + (usage.tool_use_prompt_token_count or 0)
+        if usage.total_token_count is not None:
+            # The rest is the answer and the thoughts, which are paid like the answer.
+            output = usage.total_token_count - tokens
+        elif usage.candidates_token_count is not None:
+            output = usage.candidates_token_count + (usage.thoughts_token_count or 0)
+        else:
+            output = None
+        report_usage(tokens, output, cached_tokens=usage.cached_content_token_count)
 
 
 class LangChainProvider(LLMProvider):
@@ -156,7 +203,17 @@ class LangChainProvider(LLMProvider):
 
     async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
         messages = [("system", system_prompt), ("human", user_input)]
-        content = (await self.chat_model.ainvoke(messages, **kwargs)).content
+        reply = await self.chat_model.ainvoke(messages, **kwargs)
+        usage = getattr(reply, "usage_metadata", None)
+        if usage:
+            details = usage.get("input_token_details") or {}
+            report_usage(
+                usage.get("input_tokens"),
+                usage.get("output_tokens"),
+                cached_tokens=details.get("cache_read"),
+                cache_write_tokens=details.get("cache_creation"),
+            )
+        content = reply.content
         if isinstance(content, str):
             return content
         # Some models answer in blocks, of which only those with text matter here.
@@ -300,14 +357,21 @@ async def ask_llm(
     if use is not None:
         use.asked.append(provider)
     kwargs = provider.accepted(kwargs)
+
+    def ask() -> Awaitable[str]:
+        return provider.ask(prompt, user_input, **kwargs)
+
     cache = None if use is not None and use.fresh else get_cache()
     if cache is None:
-        return await provider.ask(prompt, user_input, **kwargs)
+        return (await measure(provider, ask))[0]
     key = cache_key(provider.name, getattr(provider, "model", None), prompt, user_input, kwargs)
     reply = cache.get(key)
-    if reply is None:
-        reply = await provider.ask(prompt, user_input, **kwargs)
-        cache.set(key, reply, config.cache_seconds())
+    if reply is not None:
+        record_saved(provider, json.loads(cache.get(f"{key}:usage") or "[]"))
+        return reply
+    reply, used = await measure(provider, ask)
+    cache.set(key, reply, config.cache_seconds())
+    cache.set(f"{key}:usage", to_json(used), config.cache_seconds())
     return reply
 
 

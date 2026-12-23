@@ -11,9 +11,14 @@ from typing import Any
 from flask import Flask
 
 from ..core.accounts import ROLES
+from ..core.budgets import PERIODS, UNITS, UNKNOWN
 from ..core.comparison import GROUPINGS
 from ..core.prompt_improver import IMPROVEMENT_TYPES
+from ..core.pool_assistant import MAX_GENERATED, METHODS
+from ..core.pool_files import EXPORT_FORMATS
+from ..core.pool_templates import TEMPLATES
 from ..core.reports import MIME_TYPES
+from ..core.test_data_pool import PRIORITIES
 from ..core.webhooks import EVENTS
 from ..version import __version__
 from .common import API_VERSION, SESSION_COOKIE, needed_role
@@ -39,7 +44,12 @@ CASE = _object(
     tags=STRINGS,
     id=STRING,
     type={"enum": ["test_cases", "edge_cases", "negative_cases"]},
+    priority={"enum": list(PRIORITIES)},
+    category=STRING,
 )
+# Which version the person had on the screen, to notice changes by others.
+_CHANGE = {"note": STRING, "base_version": INTEGER}
+_CASE_FIELDS = {k: v for k, v in CASE["properties"].items() if k != "id"}
 OPTIMIZATION = _object(
     ("user_input",),
     user_input=STRING,
@@ -51,6 +61,10 @@ OPTIMIZATION = _object(
 )
 IMPROVE = _object(prompt=STRING, improvement_type={"enum": list(IMPROVEMENT_TYPES)})
 ROLE = {"enum": list(ROLES)}
+PRICE = {"type": "number", "minimum": 0}
+OPTIONAL_PRICE = {"type": ["number", "null"], "minimum": 0}
+AMOUNT = {"type": "number", "exclusiveMinimum": 0}
+WARN_AT = {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
 
 # Name of the endpoint's function -> schema of the JSON body.
 BODIES = {
@@ -61,6 +75,7 @@ BODIES = {
         test_cases={"type": "array"},
         concurrency=INTEGER,
         repeat=INTEGER,
+        priority={"enum": list(PRIORITIES)},
     ),
     "explain_run": _object(),
     "compare_versions": _object(
@@ -85,8 +100,31 @@ BODIES = {
         description=STRING,
         category=STRING,
         test_cases={"type": "array", "items": CASE},
+        template={"enum": list(TEMPLATES)},
     ),
     "add_pool_case": CASE,
+    "change_pool": _object(description=STRING, category=STRING, **_CHANGE),
+    "change_pool_case": _object(**_CASE_FIELDS, **_CHANGE),
+    "change_pool_cases": _object(
+        add={"type": "array", "items": CASE},
+        update={"type": "array", "items": _object(("id",), id=STRING, **_CASE_FIELDS)},
+        remove=STRINGS,
+        **_CHANGE,
+    ),
+    "import_test_pool": _object(
+        ("content", "format"),
+        content=STRING,
+        format={"enum": ["csv", "json", "jsonl", "yaml"]},
+        replace={"type": "boolean"},
+        **_CHANGE,
+    ),
+    "generate_cases": _object(
+        count={"type": "integer", "minimum": 1, "maximum": MAX_GENERATED},
+        function_id=STRING,
+        instructions=STRING,
+    ),
+    "classify_cases": _object(method={"enum": list(METHODS)}, overwrite={"type": "boolean"}),
+    "restore_pool_version": _object(base_version=INTEGER),
     "optimize": OPTIMIZATION,
     "optimize_batch": _object(("requests",), requests={"type": "array", "items": OPTIMIZATION}),
     "login": _object(("username", "password"), username=STRING, password=STRING),
@@ -102,6 +140,26 @@ BODIES = {
         ("url",), url=STRING, events={"type": "array", "items": {"enum": list(EVENTS)}}
     ),
     "test_webhook": _object(),
+    "set_price": _object(
+        ("model", "input_price", "output_price"),
+        model=STRING,
+        input_price=PRICE,
+        output_price=PRICE,
+        cached_input_price=OPTIONAL_PRICE,
+        cache_write_price=OPTIONAL_PRICE,
+    ),
+    "add_budget": _object(
+        ("amount",),
+        amount=AMOUNT,
+        unit={"enum": list(UNITS)},
+        period={"enum": list(PERIODS)},
+        function_id=STRING,
+        warn_at=WARN_AT,
+        unknown_usage={"enum": list(UNKNOWN)},
+    ),
+    "change_budget": _object(
+        amount=AMOUNT, warn_at=WARN_AT, unknown_usage={"enum": list(UNKNOWN)}
+    ),
     "batch": _object(
         ("operations",),
         operations={
@@ -132,12 +190,24 @@ QUERIES = {
     "suggest_refactoring": {"version": INTEGER},
     "monitoring": {"function_id": STRING, "minutes": INTEGER},
     "list_alerts": {"function_id": STRING, "limit": INTEGER},
+    "delete_pool": {"purge": {"type": "boolean"}},
+    "delete_pool_case": {"base_version": INTEGER},
+    "export_test_pool": {"format": {"enum": list(EXPORT_FORMATS)}},
+    "pool_quality": {"min_cases": INTEGER},
+    "list_pool_versions": {"limit": INTEGER},
+    "compare_pool_versions": {"from": INTEGER, "to": INTEGER},
+    "get_usage": {"function_id": STRING, "days": INTEGER},
+    "usage_suggestions": {"function_id": STRING},
+    "usage_report": {"format": STRING, "function_id": STRING, "days": INTEGER},
 }
 
-_FILES = ("run_report", "reports")
+_FILES = {
+    "run_report": MIME_TYPES, "reports": MIME_TYPES, "export_test_pool": EXPORT_FORMATS,
+    "usage_report": MIME_TYPES,
+}  # fmt: skip
 _CREATE = (
     "create_pool", "add_pool_case", "save_prompt", "create_token", "add_user", "add_comment",
-    "add_webhook",
+    "add_webhook", "set_price", "add_budget",
 )  # fmt: skip
 
 
@@ -157,7 +227,7 @@ def _operation(view: Any, name: str, method: str, arguments: dict[str, str]) -> 
         {"name": parameter, "in": "query", "schema": schema}
         for parameter, schema in QUERIES.get(name, {}).items()
     ]
-    kinds = MIME_TYPES.values() if name in _FILES else ["application/json"]
+    kinds = _FILES[name].values() if name in _FILES else ["application/json"]
     error = {"$ref": "#/components/responses/Error"}
     operation = {
         "operationId": name,

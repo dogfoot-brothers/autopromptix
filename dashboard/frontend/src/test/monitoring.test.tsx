@@ -268,7 +268,6 @@ describe('A function', () => {
       note: null,
     })
     open('/functions/app.greet')
-    await userEvent.click(await screen.findByRole('button', { name: /Open the run/ }))
     expect(await screen.findByText(/can hardly be trusted \(0.21 of 1\)/)).toBeTruthy()
     expect(screen.getByText('Only one case.')).toBeTruthy()
     const failed = screen.getByRole('table', { name: 'Why cases failed' })

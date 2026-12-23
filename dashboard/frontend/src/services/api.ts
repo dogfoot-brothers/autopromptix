@@ -42,6 +42,11 @@ export interface RunSummary {
   best_score: number
   target_score: number
   case_count: number
+  /** Where cases came from. Without a version, its file was edited by hand. */
+  pool_name?: string | null
+  pool_version?: number | null
+  /** A budget ended it before every case was measured. The scores are those of the others. */
+  incomplete?: boolean | number | null
 }
 
 export interface FunctionInfo {
@@ -57,7 +62,10 @@ export interface FunctionInfo {
     improvement_count: number
     test_count: number
     avg_score: number
-    latest_run: { initial_score: number; best_score: number; timestamp: string } | null
+    latest_run: Pick<
+      RunSummary,
+      'initial_score' | 'best_score' | 'target_score' | 'timestamp'
+    > | null
   }
   has_test_pool: boolean
   test_pool_info: { total_cases: number; description: string } | null
@@ -106,6 +114,10 @@ export interface RunReport {
     passed_cases: number
     prompt: string | null
     parameters: Record<string, unknown>
+    /** Runs of older versions lack these. null: unknown. */
+    input_tokens?: number | null
+    output_tokens?: number | null
+    incomplete?: boolean
   }[]
   initial_prompt: string | null
   best_prompt: string | null
@@ -115,6 +127,76 @@ export interface RunReport {
   notes: string[]
   passed: boolean
   improved: boolean
+  test_pool?: { name: string; version: number; modified: boolean } | null
+  /** Runs of older versions lack these. */
+  stopped?: string | null
+  incomplete?: RunSummary['incomplete']
+  usage?: UsageSummary & { by_purpose: (UsageSummary & { purpose: string })[] }
+}
+
+/** Tokens and cost of some LLM calls. null: unknown. */
+export interface UsageSummary {
+  calls: number
+  failed_calls: number
+  /** Calls that did not tell their tokens. */
+  unknown_calls: number
+  input_tokens: number | null
+  output_tokens: number | null
+  tokens: number | null
+  /** US dollars. Too low if `cost_complete` is false. */
+  cost: number | null
+  cost_complete: boolean
+  average_seconds: number | null
+  saved_calls: number
+  saved_tokens: number
+  saved_cost: number | null
+}
+
+export interface UsageStatistics {
+  /** First and last day, UTC. */
+  since: string
+  until: string
+  totals: UsageSummary
+  by_day: (UsageSummary & { day: string })[]
+  by_model: (UsageSummary & { model: string | null })[]
+  by_function: (UsageSummary & { function_id: string | null })[]
+  by_purpose: (UsageSummary & { purpose: string })[]
+  models_without_price: string[]
+}
+
+export interface UsageSuggestion {
+  function_id: string
+  run_id: string
+  kind: string
+  message: string
+}
+
+/** US dollars for a million tokens. */
+export interface Price {
+  model: string
+  input_price: number
+  output_price: number
+  cached_input_price: number | null
+  cache_write_price: number | null
+}
+
+export interface NewBudget {
+  amount: number
+  unit: string
+  period: string
+  function_id: string
+  warn_at: number
+  unknown_usage: string
+}
+
+export interface Budget extends NewBudget {
+  id: number
+  description: string
+  /** null for budgets per run: each one starts anew. */
+  spent: number | null
+  /** More was used that cannot be counted. */
+  unknown: boolean
+  state: 'ok' | 'warning' | 'exceeded' | 'unknown'
 }
 
 export interface TestPool {
@@ -124,15 +206,95 @@ export interface TestPool {
   stats: { total_cases: number }
 }
 
-export interface TestCase {
-  id: string
+export type CaseType = 'test_cases' | 'edge_cases' | 'negative_cases'
+export type Priority = 'high' | 'normal' | 'low'
+
+/** What a person can change in a test case. */
+export interface CaseFields {
   input: unknown
   expected_output: unknown
   description: string
+  weight: number
+  tags: string[]
+  priority: Priority
+  category: string
+  type: CaseType
+}
+
+export interface TestCase extends CaseFields {
+  id: string
 }
 
 export interface PoolDetails extends TestPool {
+  version: number
+  /** The file was edited by hand since that version. */
+  modified: boolean
   test_cases: TestCase[]
+}
+
+export interface PoolTemplate {
+  name: string
+  title: string
+  description: string
+  advice: string
+  total_cases: number
+}
+
+/** Several changes that become one version of the pool. */
+export interface PoolChanges {
+  add?: Partial<CaseFields>[]
+  update?: ({ id: string } & Partial<CaseFields>)[]
+  remove?: string[]
+  note?: string
+  /** The version on the screen. If somebody changed the same case since then, the server refuses. */
+  base_version?: number
+}
+
+export interface PoolIssue {
+  kind: string
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  case_ids: string[]
+}
+
+export interface GeneratedCases {
+  cases: Partial<CaseFields>[]
+  message: string
+  is_mock: boolean
+  function_id: string | null
+}
+
+export interface Classification {
+  changes: {
+    id: string
+    input: unknown
+    before: { category: string; tags: string[] }
+    category: string
+    tags: string[]
+  }[]
+  message: string
+  method: 'llm' | 'rules' | 'none'
+}
+
+export interface PoolVersion {
+  version: number
+  created: string | null
+  author: string | null
+  note: string | null
+  total_cases: number
+}
+
+export interface PoolVersions {
+  current: number | null
+  modified: boolean
+  versions: PoolVersion[]
+}
+
+export interface PoolDifference {
+  details: Record<string, { before: string; after: string }>
+  added: TestCase[]
+  removed: TestCase[]
+  changed: { id: string; fields: (keyof CaseFields)[]; before: TestCase; after: TestCase }[]
 }
 
 export interface NewTestCase {
@@ -419,12 +581,55 @@ export const createPool = async (pool: {
   description: string
   category: string
   test_cases: NewTestCase[]
+  template?: string
 }) => {
   await api.post('/test-pools', pool)
 }
 
-export const addPoolCase = async (name: string, testCase: NewTestCase) => {
-  await api.post(`${poolPath(name)}/cases`, testCase)
+export const getPoolTemplates = async () =>
+  (await api.get<{ templates: PoolTemplate[] }>('/pool-templates')).data.templates
+
+export const changePool = async (
+  name: string,
+  change: { description: string; category: string; base_version: number },
+) => {
+  await api.patch(poolPath(name), change)
+}
+
+export const changePoolCases = async (name: string, changes: PoolChanges) => {
+  await api.post(`${poolPath(name)}/changes`, changes)
+}
+
+export const importPool = async (
+  name: string,
+  file: { content: string; format: string; replace: boolean },
+) =>
+  (
+    await api.post<{ added: number; updated: number; unchanged: number }>(
+      `${poolPath(name)}/import`,
+      file,
+    )
+  ).data
+
+export const getPoolQuality = async (name: string) =>
+  (await api.get<{ issues: PoolIssue[] }>(`${poolPath(name)}/quality`)).data.issues
+
+export const generateCases = async (name: string, count: number, instructions: string) =>
+  (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
+
+export const classifyCases = async (name: string, method: 'auto' | 'rules', overwrite: boolean) =>
+  (await api.post<Classification>(`${poolPath(name)}/classify`, { method, overwrite })).data
+
+export const getPoolVersions = async (name: string) =>
+  (await api.get<PoolVersions>(`${poolPath(name)}/versions`)).data
+
+export const comparePoolVersions = async (name: string, from: number, to: number) =>
+  (
+    await api.get<PoolDifference>(`${poolPath(name)}/versions/compare`, { params: { from, to } })
+  ).data
+
+export const restorePoolVersion = async (name: string, version: number, base_version?: number) => {
+  await api.post(`${poolPath(name)}/versions/${version}/restore`, { base_version })
 }
 
 export const deletePool = async (name: string) => {
@@ -499,8 +704,12 @@ export const comparePrompts = async (id: string, from: number, to: number) =>
 export const testPrompt = async (id: string, version: number) =>
   (await api.post<RunReport>(`${functionPath(id)}/prompts/${version}/test`, {})).data
 
-export const getInsights = async () =>
-  (await api.get<{ insights: Insight[] }>('/analytics/insights')).data.insights
+export const getInsights = async (functionId?: string) =>
+  (
+    await api.get<{ insights: Insight[] }>('/analytics/insights', {
+      params: { function_id: functionId },
+    })
+  ).data.insights
 
 export const getTimeline = async (days: number) =>
   (await api.get<{ timeline: Day[] }>('/analytics/timeline', { params: { days } })).data.timeline
@@ -564,9 +773,42 @@ export const acceptAlert = async (id: number) => {
   await api.post(`/monitoring/alerts/${id}/accept`, {})
 }
 
+export const getUsage = async (days: number) =>
+  (await api.get<UsageStatistics>('/usage', { params: { days } })).data
+
+export const getUsageSuggestions = async () =>
+  (await api.get<{ suggestions: UsageSuggestion[] }>('/usage/suggestions')).data.suggestions
+
+export const getPrices = async () =>
+  (await api.get<{ prices: Price[] }>('/usage/prices')).data.prices
+
+export const setPrice = async (price: Price) => {
+  await api.post('/usage/prices', price)
+}
+
+export const deletePrice = async (model: string) => {
+  // The name can contain slashes, which are part of the path here.
+  await api.delete(`/usage/prices/${model.split('/').map(encodeURIComponent).join('/')}`)
+}
+
+export const getBudgets = async () =>
+  (await api.get<{ budgets: Budget[] }>('/budgets')).data.budgets
+
+export const addBudget = async (budget: NewBudget) => {
+  await api.post('/budgets', budget)
+}
+
+export const deleteBudget = async (id: number) => {
+  await api.delete(`/budgets/${id}`)
+}
+
 /** Files to download. The browser sends the session along. */
 export const reportUrl = () => '/api/v1/reports?format=html'
+export const poolExportUrl = (name: string, format: string) =>
+  `/api/v1${poolPath(name)}/export?format=${format}`
 export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`
+
+export const usageReportUrl = (days: number) => `/api/v1/usage/report?format=html&days=${days}`
 
 /** The server's own explanation of a failed request, if it sent one. */
 export const errorMessage = (error: unknown): string => {

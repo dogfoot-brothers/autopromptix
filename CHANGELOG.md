@@ -24,9 +24,15 @@ incompatible changes.
 - Gemini and LangChain chat models as providers
 - Plugins for scorers, providers, databases and report formats
 - Test cases from files and functions, `concurrency`, optimization of several prompts at once
+- Test data pools: edit cases, versions, import and export, templates, quality check for CI, and
+  priorities. Cases proposed by an LLM enter a pool only when somebody accepts them
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications
+- Dashboard design: what needs attention first, light and dark mode, search, filters and sorting, a
+  comparison of the better prompt with the one in the code, a menu bar for phones, faster start
+- Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
+  cheaper and faster versions
 - Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
   failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
   and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))
@@ -44,6 +50,11 @@ incompatible changes.
 - CI referred to missing tests, scripts and files
 - Methods of the same name in two classes were mixed up
 - The command line stopped with an error when a run improved only a parameter
+- Decorators: `@autopromptix.test` without parentheses, methods, class and static methods,
+  `functools.partial` and callable objects failed; streaming functions ignored the decorator's
+  settings and were logged before they had run; `@autopromptix` ignored misspelled settings and
+  `config_file`, and its defaults replaced values of another decorator; a decorator between two of
+  ours was left out of tests
 
 ### Security
 - The server listens on `127.0.0.1` by default, and foreign websites can no longer call it, not even

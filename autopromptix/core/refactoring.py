@@ -9,6 +9,7 @@ import logging
 import re
 from typing import Any, Callable, Iterator, Optional
 
+from .budgets import BudgetExceeded
 from .decorators import get_test_registry
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .prompt_improver import _placeholders
@@ -282,6 +283,25 @@ class Refactoring:
 
         best, best_score = original, reference["score"]
 
+        def improve():
+            messages = {s["kind"]: s["message"] for s in suggestions}
+            for kind, rewrite in self._REWRITES:
+                candidate = rewrite(best)
+                if candidate.strip() and candidate != best:
+                    attempt(kind, messages.get(kind, "Tidied up"), candidate)
+            client = entry["metadata"].get("client")
+            if use_llm and suggestions and not get_provider(client).is_mock:
+                try:
+                    with measurement.improving():
+                        candidate, reason = self._rewrite_with_llm(best, entry["function"], client)
+                except BudgetExceeded:
+                    raise
+                except Exception as error:
+                    logger.warning("The LLM could not refactor the prompt: %s", error)
+                    notes.append(f"The LLM wrote no usable version: {error}")
+                else:
+                    attempt("llm", reason, candidate)
+
         def attempt(kind: str, message: str, candidate: str):
             nonlocal best, best_score
             entry = measurement.measure(candidate)
@@ -296,20 +316,11 @@ class Refactoring:
                 best, best_score = candidate, entry["score"]
 
         if usable:
-            messages = {s["kind"]: s["message"] for s in suggestions}
-            for kind, rewrite in self._REWRITES:
-                candidate = rewrite(best)
-                if candidate.strip() and candidate != best:
-                    attempt(kind, messages.get(kind, "Tidied up"), candidate)
-            client = entry["metadata"].get("client")
-            if use_llm and suggestions and not get_provider(client).is_mock:
-                try:
-                    candidate, reason = self._rewrite_with_llm(best, entry["function"], client)
-                except Exception as error:
-                    logger.warning("The LLM could not refactor the prompt: %s", error)
-                    notes.append(f"The LLM wrote no usable version: {error}")
-                else:
-                    attempt("llm", reason, candidate)
+            try:
+                improve()
+            except BudgetExceeded as error:
+                # What was measured until then counts.
+                notes.append(f"It was stopped early. {error}")
 
         saved = None
         if best != original:

@@ -49,6 +49,8 @@
 
 ### 6. Around the core
 - `accounts.py`: users, roles, sessions, API tokens
+- `usage.py`, `tokens.py`, `budgets.py`: tokens and cost of LLM calls, and limits for testing. A
+  context variable says on whose behalf a call is made
 - `webhooks.py`: events for other systems and for open dashboards
 - `insights.py`, `reports.py`: read recorded runs, never call an LLM
 - `plugins.py`: finds scorers, providers, databases and report formats by name

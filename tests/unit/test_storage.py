@@ -115,7 +115,8 @@ def test_runs_and_results(storage):
 
     summary = storage.get_summary()
     assert (summary["total_runs"], summary["total_results"], summary["passed_results"]) == (2, 2, 1)
-    assert storage.get_function_stats("m.f")["latest_run"]["best_score"] == 0.9
+    latest = storage.get_function_stats("m.f")["latest_run"]
+    assert (latest["best_score"], latest["target_score"]) == (0.9, 0.8)
     assert storage.get_function_stats("none")["latest_run"] is None
     assert storage.get_all_functions() == ["m.f", "m.g"]
 
@@ -126,6 +127,17 @@ def test_a_failed_save_leaves_nothing_behind(storage):
     with pytest.raises(KeyError):
         storage.save_run(broken)
     assert storage.get_runs() == []
+
+
+def test_runs_remember_the_version_of_the_pool(storage):
+    pool = {"name": "greet", "version": 3, "modified": False, "digest": "d"}
+    storage.save_run({**report("r1"), "test_pool": pool})
+    storage.save_run({**report("r2"), "test_pool": {**pool, "modified": True}})
+    storage.save_run(report("r3"))
+    assert [(run["pool_name"], run["pool_version"]) for run in storage.get_runs()] == [
+        (None, None), ("greet", None), ("greet", 3),
+    ]  # fmt: skip
+    assert storage.get_run("r2")["test_pool"]["version"] == 3
 
 
 def test_improvements(storage):
@@ -179,6 +191,7 @@ def test_a_database_of_version_1_0_is_upgraded(sqlite_storage):
     new, old = storage.get_test_results("m.f")
     assert (old["test_name"], old["score"], old["run_id"]) == ("old", 0.4, None)
     assert new["run_id"] == "r1"
+    assert not storage.get_runs("m.f")[0]["incomplete"]
     storage.save_prompt_improvement("m.f", "a", "b", "why", 0.9, 0.1)
 
 
@@ -252,6 +265,62 @@ def test_webhooks(storage):
     assert storage.delete_webhook(hook["id"]) == 0
 
 
+def usage_row(**values):
+    return {
+        "model": "m", "purpose": "judge", "status": "ok", "calls": 1, "unknown": 0, "timed": 1,
+        "duration": 0.25, "input_tokens": 10, "output_tokens": 5, "cached_tokens": None,
+        "cache_write_tokens": 0, **values,
+    }  # fmt: skip
+
+
+def test_usage_is_added_up(storage):
+    storage.add_usage(usage_row(function_id="a"))
+    storage.add_usage(usage_row(function_id="a", duration=None, input_tokens=None, unknown=1))
+    storage.add_usage(usage_row(model="other"))
+    rows = storage.get_usage(("model", "function_id"), "")
+    found = {(row["model"], row["function_id"]): row for row in rows}
+    assert set(found) == {("m", "a"), ("other", None)}
+    row = found["m", "a"]
+    assert (row["calls"], row["unknown"]) == (2, 1)
+    assert (row["input_tokens"], row["output_tokens"]) == (10, 10)
+    assert (row["duration"], row["cached_tokens"]) == (0.25, 0)
+    assert len(storage.get_usage(("model",), "", "a")) == 1
+    assert storage.get_usage(("model",), "9999") == []
+    # What a backend without an implementation of its own inherits.
+    by, sums = ("model", "function_id"), ("calls", "input_tokens", "duration")
+    for where, since in ((None, ""), ({"function_id": "a"}, ""), (None, "9999")):
+        own = storage.backend.totals("llm_usage", by, sums, where, since)
+        inherited = Backend.totals(storage.backend, "llm_usage", by, sums, where, since)
+        assert sorted(own, key=str) == sorted(inherited, key=str)
+
+
+def test_prices_and_budgets(storage):
+    price = {"input_price": 0.123456789, "output_price": 2.0, "cached_input_price": None,
+             "cache_write_price": None}  # fmt: skip
+    storage.set_price("a/b", price)
+    storage.set_price("a/b", {**price, "output_price": 3.0})
+    saved = storage.get_prices()["a/b"]
+    # More digits than a REAL of PostgreSQL has.
+    assert (saved["input_price"], saved["output_price"]) == (0.123456789, 3.0)
+    assert (storage.delete_price("a/b"), storage.get_prices()) == (1, {})
+
+    budget = storage.add_budget(
+        function_id="", period="day", unit="cost", amount=1.5, warn_at=0.8, unknown_usage="stop"
+    )
+    assert storage.update_budget(budget["id"], {"warned_for": ""}, {"warned_for": "x"}) == 1
+    assert storage.update_budget(budget["id"], {"warned_for": ""}, {"warned_for": "x"}) == 0
+    assert storage.get_budgets()[0]["warned_for"] == "x"
+    assert storage.delete_budget(budget["id"]) == 1 and storage.get_budgets() == []
+
+
+def test_the_usage_of_this_month_survives_a_cleanup(storage):
+    for days in (5, 40):
+        old = timestamp(timedelta(days=days))
+        storage.backend.insert({"llm_usage": [usage_row(timestamp=old, day=old[:10])]})
+    storage.cleanup_old_data(1)
+    assert storage.get_usage(("model",), "")[0]["calls"] == 1
+
+
 def test_the_configured_database_is_used(monkeypatch):
     class Custom(Backend):
         closed = False
@@ -293,7 +362,7 @@ def test_the_backend_interface_is_abstract():
         lambda: backend.insert({}), lambda: backend.find("t"), lambda: backend.count("t"),
         lambda: backend.average("t", "c"), lambda: backend.distinct("t", "c"),
         lambda: backend.update("t", {}, {}), lambda: backend.delete("t", {}),
-        lambda: backend.delete_before("t", ""),
+        lambda: backend.delete_before("t", ""), lambda: backend.totals("t", (), ()),
     ):  # fmt: skip
         with pytest.raises(NotImplementedError):
             call()

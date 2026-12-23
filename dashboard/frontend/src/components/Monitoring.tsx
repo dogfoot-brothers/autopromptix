@@ -98,7 +98,7 @@ const Monitoring: React.FC = () => {
     }
   }, [])
 
-  if (!data) return loadError ? <ErrorAlert message={loadError} /> : <Loading />
+  if (!data) return loadError ? <ErrorAlert message={loadError} onRetry={reload} /> : <Loading />
 
   const { overview, alerts } = data
   const { total, timeline, limits } = overview
