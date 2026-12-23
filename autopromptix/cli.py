@@ -13,11 +13,20 @@ from pathlib import Path
 from time import sleep as _wait
 from typing import Optional
 
-from . import config
-from .core import accounts, get_provider, get_test_registry, insights, storage, test_runner
+from . import cli_usage, config
+from .core import (
+    accounts,
+    get_provider,
+    get_test_registry,
+    insights,
+    storage,
+    test_runner,
+    usage,
+)
 from .core.accounts import ROLES
+from .core.budgets import BudgetExceeded
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
-from .core.reports import prompt_diff, render_reports, write_report
+from .core.reports import describe_usage, prompt_diff, render_reports, write_report
 from .core.runtime import run_sync
 from .core.test_data_pool import load_cases
 from .core.test_runner import BASELINE, better_prompt
@@ -107,7 +116,10 @@ def serve(args) -> int:
 
 
 def test(args) -> int:
-    """Exit code 0: every function reaches its target. 1: one misses it. 2: one could not run."""
+    """Exit code 0: every function reaches its target. 1: one misses it. 2: one could not run.
+
+    3: a budget ended a run early.
+    """
     _load_all(args.targets)
     function_ids = list(get_test_registry())
     if args.function:
@@ -131,7 +143,8 @@ def test(args) -> int:
             errors[function_id] = str(error) or type(error).__name__
 
     failed = sum(not report.passed for report in reports)
-    exit_code = 2 if errors else 1 if failed else 0
+    stopped = any(report.stopped for report in reports)
+    exit_code = 2 if errors else cli_usage.OVER_BUDGET if stopped else 1 if failed else 0
     everything = [r.to_dict() for r in reports] + [
         {"function_id": function_id, "passed": False, "error": error}
         for function_id, error in errors.items()
@@ -144,7 +157,8 @@ def test(args) -> int:
 
     for report in reports:
         print(
-            f"{'PASS' if report.passed else 'FAIL'}  {report.function_id}  "
+            f"{'STOP' if report.incomplete else 'PASS' if report.passed else 'FAIL'}  "
+            f"{report.function_id}  "
             f"score {report.initial_score:.2f} (target {report.target_score:.2f}, "
             f"{report.case_count} cases)"
         )
@@ -158,6 +172,9 @@ def test(args) -> int:
                 print("      Prompt:\n        " + prompt.replace("\n", "\n        "))
             for name, value in report.best_parameters.items():
                 print(f"      {name}: {value}")
+        used = describe_usage(report.to_dict())
+        if used:
+            print(f"      Usage: {used}")
         for note in report.notes:
             print(f"      Note: {note}")
     for function_id, error in errors.items():
@@ -209,15 +226,17 @@ def prompts(args) -> int:
 
 def optimize_file(args) -> int:
     results = run_sync(optimize_many(load_cases(args.file), args.concurrency))
-    failed = sum("error" in result for result in results)
+    stopped = any(result.get("stopped") for result in results)
+    failed = any("error" in result and not result.get("stopped") for result in results)
+    exit_code = 2 if failed else cli_usage.OVER_BUDGET if stopped else 0
     if args.json:
         print(to_json(results, indent=2))
-        return 2 if failed else 0
+        return exit_code
     for number, result in enumerate(results, 1):
         print(f"--- {number}: {result.get('error') or result['message']}")
         if "error" not in result:
             print(result["best_prompt"])
-    return 2 if failed else 0
+    return exit_code
 
 
 def optimize(args) -> int:
@@ -233,13 +252,14 @@ def optimize(args) -> int:
         print(message, file=sys.stderr)
 
     result = run_sync(PromptOptimizer().optimize(request, None if args.json else show))
+    exit_code = cli_usage.OVER_BUDGET if result["stopped"] else 0
     if args.json:
         print(to_json(result, indent=2))
-        return 0
+        return exit_code
     if result["is_mock"]:
         print("Warning: mock provider: the scores mean nothing. Set an API key.", file=sys.stderr)
     print(f"\n{result['message']}\n\n{result['best_prompt']}")
-    return 0
+    return exit_code
 
 
 def _read_password(args) -> str:
@@ -324,6 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
     )
+    cli_usage.add_limits(p)
     p.set_defaults(run=test)
 
     p = commands.add_parser("report", help="write a report about recorded test runs")
@@ -351,7 +372,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--exclude", action="append", default=[], metavar="WORD")
     p.add_argument("--require", action="append", default=[], metavar="REQUIREMENT")
     p.add_argument("--json", action="store_true")
+    cli_usage.add_limits(p)
     p.set_defaults(run=optimize)
+
+    cli_usage.add_commands(commands)
 
     users = commands.add_parser("user", help="manage who may use the server")
     actions = users.add_subparsers(dest="action", required=True)
@@ -385,7 +409,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     args = build_parser().parse_args(argv)
     try:
-        return args.run(args)
+        # Commands that call the LLM have these options.
+        with usage.limit(getattr(args, "max_tokens", None), getattr(args, "max_cost", None)):
+            return args.run(args)
+    except BudgetExceeded as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return cli_usage.OVER_BUDGET
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

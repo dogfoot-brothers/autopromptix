@@ -18,6 +18,7 @@ from .decorators import (
     test_context,
 )
 from .accounts import Accounts
+from .budgets import BudgetExceeded
 from .cache import reset_cache
 from .insights import Insights
 from .llm_integration import (
@@ -55,17 +56,20 @@ from .scorer import (
 from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPool, TestDataPoolManager
 from .test_runner import TestResult, TestRunner, TestRunReport
+from .usage import Usage, report_usage
 from .webhooks import Webhooks
 
 # Shared instances. They touch the disk on first use, not on import.
 storage = StorageManager()
 accounts = Accounts(storage)
+usage = Usage(storage)
 prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
-test_runner = TestRunner(storage, prompt_improver, test_data_manager)
+test_runner = TestRunner(storage, prompt_improver, test_data_manager, usage)
 insights = Insights(storage, prompt_improver)
 webhooks = Webhooks(storage)
 test_runner.add_run_callback(webhooks.run_finished)
+usage.budgets.add_alert_callback(webhooks.send)
 
 __all__ = [
     # Decorators
@@ -96,6 +100,7 @@ __all__ = [
     "test_data_manager",
     "insights",
     "webhooks",
+    "usage",
     # Classes
     "StorageManager",
     "Accounts",
@@ -139,6 +144,10 @@ __all__ = [
     "reset_provider",
     "ask_llm",
     "reset_cache",
+    # Usage and budgets
+    "Usage",
+    "report_usage",
+    "BudgetExceeded",
     # Plugins
     "plugins",
 ]

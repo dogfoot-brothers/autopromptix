@@ -18,6 +18,7 @@ from autopromptix.core import (
     get_provider,
     reset_provider,
     set_provider,
+    storage,
 )
 from autopromptix.core.llm_integration import parse_json_object
 
@@ -27,6 +28,10 @@ def vendor(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         requests = []
         stop_reason = "end_turn"
+        openai_usage = {
+            "prompt_tokens": 9, "completion_tokens": 4, "total_tokens": 13,
+            "prompt_tokens_details": {"cached_tokens": 3},
+        }  # fmt: skip
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -36,10 +41,15 @@ def vendor(monkeypatch):
                     "id": "1", "object": "chat.completion", "created": 1, "model": "m",
                     "choices": [{"index": 0, "finish_reason": "stop",
                                  "message": {"role": "assistant", "content": "from openai"}}],
+                    "usage": self.openai_usage,
                 }  # fmt: skip
             elif "generateContent" in self.path:
                 parts = [{"text": "from gemini"}]
                 answer = {"candidates": [{"content": {"role": "model", "parts": parts}}]}
+                answer["usageMetadata"] = {
+                    "promptTokenCount": 8, "candidatesTokenCount": 2, "thoughtsTokenCount": 5,
+                    "totalTokenCount": 15,
+                }  # fmt: skip
                 if self.stop_reason == "refusal":
                     answer = {"promptFeedback": {"blockReason": "SAFETY"}}
             else:
@@ -48,7 +58,8 @@ def vendor(monkeypatch):
                     "content": [{"type": "thinking", "thinking": "", "signature": "s"},
                                 {"type": "text", "text": "from claude"}],
                     "stop_reason": self.stop_reason, "stop_sequence": None,
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                    "usage": {"input_tokens": 6, "output_tokens": 2,
+                              "cache_read_input_tokens": 1, "cache_creation_input_tokens": 3},
                 }  # fmt: skip
             data = json.dumps(answer).encode()
             self.send_response(200)
@@ -71,6 +82,14 @@ def vendor(monkeypatch):
     server.server_close()
 
 
+def used():
+    """Calls, unknown calls, input, output, cached and written tokens for each status."""
+    names = ("calls", "unknown", "input_tokens", "output_tokens", "cached_tokens",
+             "cache_write_tokens")  # fmt: skip
+    rows = storage.get_usage(("status",), "")
+    return {row["status"]: tuple(row[name] for name in names) for row in rows}
+
+
 def test_openai(vendor, monkeypatch):
     pytest.importorskip("openai")
     monkeypatch.setenv("OPENAI_API_KEY", "test")
@@ -85,6 +104,15 @@ def test_openai(vendor, monkeypatch):
         {"role": "user", "content": "user"},
     ]
     assert (body["model"], body["temperature"]) == ("gpt-4o-mini", 0.2)
+    assert used() == {"ok": (2, 0, 18, 8, 6, 0)}
+
+
+def test_a_compatible_server_that_does_not_tell_tokens(vendor, monkeypatch):
+    pytest.importorskip("openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    vendor.openai_usage = None
+    asyncio.run(ask_llm("system", "user"))
+    assert used() == {"ok": (1, 1, 0, 0, 0, 0)}
 
 
 def test_anthropic(vendor, monkeypatch, caplog):
@@ -100,6 +128,8 @@ def test_anthropic(vendor, monkeypatch, caplog):
     assert body["system"] == "system"
     assert "temperature" not in body
     assert "does not accept temperature" in caplog.text
+    # Anthropic counts what was cached separately. Here it is part of the input.
+    assert used() == {"ok": (2, 0, 20, 4, 2, 6)}
 
 
 def test_anthropic_models_without_fallbacks(vendor):
@@ -114,6 +144,11 @@ def test_anthropic_refusal(vendor):
     vendor.stop_reason = "refusal"
     with pytest.raises(RuntimeError, match="declined"):
         asyncio.run(AnthropicProvider("test").ask("s", "u"))
+    set_provider(AnthropicProvider("test"))
+    with pytest.raises(RuntimeError, match="declined"):
+        asyncio.run(ask_llm("s", "u"))
+    # The refusal used tokens as well.
+    assert used()["error"] == (1, 0, 10, 2, 1, 3)
 
 
 def test_gemini(vendor, monkeypatch):
@@ -129,6 +164,7 @@ def test_gemini(vendor, monkeypatch):
     assert body["systemInstruction"]["parts"] == [{"text": "system"}]
     assert body["contents"][0]["parts"] == [{"text": "user"}]
     assert body["generationConfig"] == {"topK": 5, "maxOutputTokens": 9}
+    assert used() == {"ok": (2, 0, 16, 14, 0, 0)}
 
     vendor.stop_reason = "refusal"
     with pytest.raises(RuntimeError, match="declined"):

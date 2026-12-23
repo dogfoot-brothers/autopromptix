@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Optional, Union
 
 from .runtime import Session, active, find_prompt_literal
+from .usage import calling
 from .values import check_known
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ def _recorded(func_id: str, metadata: dict[str, Any], args: tuple, kwargs: dict)
     call = SimpleNamespace(result=None)
     started = time.perf_counter()
     try:
-        with active(Session(defaults=runtime_defaults(metadata))):
+        with active(Session(defaults=runtime_defaults(metadata))), calling(func_id):
             yield call
     except Exception as error:
         _log(func_id, args, kwargs, repr(error), started, False)
