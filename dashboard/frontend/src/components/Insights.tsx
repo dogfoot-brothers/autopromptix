@@ -25,6 +25,7 @@ const Insights: React.FC = () => {
   const [days, setDays] = useState(30)
   const { data, error, loading, reload } = useLoad(LOADERS[days])
   const { shown, button } = useShowMore(data?.insights ?? [], 8, 'findings')
+  const newest = useShowMore([...(data?.timeline ?? [])].reverse(), 10, 'days')
 
   if (!data) return error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />
 
@@ -88,7 +89,8 @@ const Insights: React.FC = () => {
             </Box>
             <DataTable
               label="Scores per day"
-              rows={[...data.timeline].reverse()}
+              phone="table"
+              rows={newest.shown}
               rowKey={(day) => day.date}
               columns={[
                 { label: 'Day (UTC)', value: (day) => day.date },
@@ -106,6 +108,7 @@ const Insights: React.FC = () => {
                 },
               ]}
             />
+            {newest.button}
           </Box>
         )}
       </Section>

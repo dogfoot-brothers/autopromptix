@@ -97,6 +97,7 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
   const { can } = useSession()
   const [report, setReport] = useState<RunReport | null>(null)
   const [running, setRunning] = useState<'test' | 'improve' | null>(null)
+  const [jumps, setJumps] = useState(0)
   const { shown: runs, button: moreRuns } = useShowMore(details?.runs ?? [], 5, 'runs')
 
   const latest = details?.runs[0]?.run_id
@@ -122,29 +123,29 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
     if (ready && hash) scrollTo(hash.slice(1))
   }, [ready, hash])
 
-  const show = (next: RunReport) => {
+  // After the page has changed, as that moves the results.
+  useEffect(() => {
+    if (jumps) scrollTo('results')
+  }, [jumps])
+
+  const show = async (next: RunReport) => {
     setReport(next)
     setParams({ run: next.run_id }, { replace: true })
-    scrollTo('results')
+    await Promise.all([reload(), reloadInsights()])
+    setJumps((count) => count + 1)
   }
 
   const run = async (improve: boolean) => {
     setRunning(improve ? 'improve' : 'test')
     await attempt(async () => {
-      show(await runTest(id, improve))
-      await Promise.all([reload(), reloadInsights()])
+      await show(await runTest(id, improve))
     })
     setRunning(null)
   }
 
   const openRun = (runId: string) => {
     setParams({ run: runId })
-    scrollTo('results')
-  }
-
-  const showTested = async (tested: RunReport) => {
-    show(tested)
-    await Promise.all([reload(), reloadInsights()])
+    setJumps((count) => count + 1)
   }
 
   if (!details) {
@@ -309,7 +310,7 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
           functionId={id}
           currentPrompt={details.current_prompt}
           runnable={details.registered}
-          onTested={showTested}
+          onTested={show}
         />
       </Box>
 

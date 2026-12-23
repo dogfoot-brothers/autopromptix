@@ -146,6 +146,7 @@ const Tokens: React.FC = () => {
         <TextField
           size="small"
           label="Name of the new token"
+          sx={{ minWidth: 260 }}
           value={name}
           onChange={(event) => setName(event.target.value)}
           required

@@ -121,13 +121,15 @@ describe('The frame', () => {
       throw new Error('gone')
     }
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    window.addEventListener('error', (event) => event.preventDefault(), { once: true })
+    const quiet = (event: Event) => event.preventDefault()
+    window.addEventListener('error', quiet)
     render(
       <ErrorBoundary>
         <Broken />
       </ErrorBoundary>,
     )
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy()
+    window.removeEventListener('error', quiet)
     vi.restoreAllMocks()
   })
 })

@@ -14,15 +14,26 @@ const MEANINGS =
   'A viewer sees everything. A member also runs tests and changes prompts and pools. An admin ' +
   'also manages users and webhooks.'
 
-const RoleSelect: React.FC<{ label: string; role: Role; onChange: (role: Role) => void }> = ({
+interface RoleSelectProps {
+  label: string
+  /** In a table, whose heading already says it: the label is only for screen readers. */
+  hideLabel?: boolean
+  role: Role
+  onChange: (role: Role) => void
+}
+
+const RoleSelect: React.FC<RoleSelectProps> = ({
   label,
+  hideLabel,
   role,
   onChange,
 }) => (
   <TextField
     select
     size="small"
-    label={label}
+    label={hideLabel ? undefined : label}
+    hiddenLabel={hideLabel}
+    SelectProps={hideLabel && { SelectDisplayProps: { 'aria-label': label } }}
     value={role}
     onChange={(event) => onChange(event.target.value as Role)}
     sx={{ minWidth: 120 }}
@@ -81,6 +92,7 @@ const Users: React.FC = () => {
             value: (user) => (
               <RoleSelect
                 label={`Role of ${user.username}`}
+                hideLabel
                 role={user.role}
                 onChange={(next) => change(() => changeUser(user.username, { role: next }))}
               />
