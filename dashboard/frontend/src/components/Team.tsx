@@ -33,7 +33,7 @@ const RoleSelect: React.FC<RoleSelectProps> = ({
     size="small"
     label={hideLabel ? undefined : label}
     hiddenLabel={hideLabel}
-    SelectProps={hideLabel && { SelectDisplayProps: { 'aria-label': label } }}
+    SelectProps={hideLabel ? { SelectDisplayProps: { 'aria-label': label } } : undefined}
     value={role}
     onChange={(event) => onChange(event.target.value as Role)}
     sx={{ minWidth: 120 }}

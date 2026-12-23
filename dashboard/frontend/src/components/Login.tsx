@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Button, Card, CardContent, TextField, Typography } from '@mui/material'
 import RocketIcon from '@mui/icons-material/RocketLaunch'
 import { login } from '../services/api'
@@ -10,6 +10,11 @@ const Login: React.FC<{ onLogin: () => Promise<void> }> = ({ onLogin }) => {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const { error, attempt } = useAttempt()
+
+  // Otherwise the tab still names the page that was open before.
+  useEffect(() => {
+    document.title = 'Log in - AutoPromptix'
+  }, [])
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
