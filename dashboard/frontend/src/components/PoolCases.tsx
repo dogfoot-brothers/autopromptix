@@ -146,6 +146,8 @@ const PoolCases: React.FC<Props> = ({ pool, editable, reload }) => {
           rows={cases.slice(0, shown)}
           rowKey={(item) => item.id}
           columns={[
+            // The quality check and test reports name cases by their id.
+            { label: 'Case', longText: true, value: (item) => item.id },
             ...CASE_COLUMNS,
             {
               label: 'Actions',
