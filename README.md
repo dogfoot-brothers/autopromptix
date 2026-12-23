@@ -321,6 +321,7 @@ not decorate functions that handle secrets.
 
 ## Documentation
 
+- [Test data pools](docs/TEST_DATA.md): edit, generate, check and compare test cases
 - [API reference](docs/API.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md)
 - [Jenkins](integrations/jenkins/README.md)

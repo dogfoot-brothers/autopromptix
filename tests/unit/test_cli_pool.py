@@ -34,10 +34,10 @@ def test_working_with_a_pool(pool, tmp_path):
     case = manager.get_test_case("p", "mine")
     assert (case.expected_output, case.priority, case.weight) == ("5", "high", 2)
     assert case.tags == ["a", "b"]
-    pool("edit-case", "p", "mine", "--expected", "5", "--json-values", "--note", "a number")
+    pool("edit-case", "p", "mine", "--expected-json", "5", "--note", "a number")
     assert manager.get_test_case("p", "mine").expected_output == 5
     assert pool("edit-case", "p", "mine")[0] == 2
-    assert "Not valid JSON" in pool("edit-case", "p", "mine", "--input", "{", "--json-values")[2]
+    assert "Not valid JSON" in pool("edit-case", "p", "mine", "--input-json", "{")[2]
     pool("edit", "p", "--description", "New", "--category", "reviews")
     assert pool("edit", "p")[0] == 2
     assert "hi -> 5  [edge, high, c, #a, #b]" in pool("show", "p")[1]

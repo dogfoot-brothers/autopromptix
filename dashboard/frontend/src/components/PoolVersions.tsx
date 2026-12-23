@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Box, Button, Chip, Typography } from '@mui/material'
 import {
   comparePoolVersions,
@@ -72,13 +72,9 @@ interface Props {
 /** Every version of a pool, what changed in it, and the way back. */
 const PoolVersions: React.FC<Props> = ({ pool, editable, reload }) => {
   const load = useCallback(() => getPoolVersions(pool.name), [pool.name])
-  const { data, error: loadError, reload: reloadVersions } = useLoad(load)
+  const { data, error: loadError } = useLoad(load)
   const { error, attempt } = useAttempt()
   const [open, setOpen] = useState<{ version: number; rows: Change[] } | null>(null)
-
-  useEffect(() => {
-    reloadVersions()
-  }, [reloadVersions, pool.version])
 
   const compare = (from: number, to: number) =>
     attempt(async () => {

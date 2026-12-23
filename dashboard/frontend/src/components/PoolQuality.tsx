@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import { Alert, Box, Typography } from '@mui/material'
 import { getPoolQuality, PoolDetails } from '../services/api'
 import { useLoad } from '../hooks'
@@ -7,11 +7,7 @@ import { ErrorAlert, Loading } from './ui'
 /** What is wrong with the cases, found by fixed rules. */
 const PoolQuality: React.FC<{ pool: PoolDetails }> = ({ pool }) => {
   const load = useCallback(() => getPoolQuality(pool.name), [pool.name])
-  const { data: issues, error, reload } = useLoad(load)
-
-  useEffect(() => {
-    reload()
-  }, [reload, pool.version])
+  const { data: issues, error } = useLoad(load)
 
   if (error) return <ErrorAlert message={error} />
   if (!issues) return <Loading />

@@ -72,10 +72,13 @@ const PoolPage: React.FC = () => {
         </Tabs>
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           {tab === 'cases' && <PoolCases pool={pool} editable={editable} reload={reload} />}
-          {tab === 'quality' && <PoolQuality pool={pool} />}
+          {/* The key makes them load again for every version. */}
+          {tab === 'quality' && <PoolQuality key={pool.version} pool={pool} />}
           {tab === 'generate' && <GenerateCases pool={pool} reload={reload} />}
           {tab === 'classify' && <ClassifyCases pool={pool} reload={reload} />}
-          {tab === 'versions' && <PoolVersions pool={pool} editable={editable} reload={reload} />}
+          {tab === 'versions' && (
+            <PoolVersions key={pool.version} pool={pool} editable={editable} reload={reload} />
+          )}
         </CardContent>
       </Card>
 

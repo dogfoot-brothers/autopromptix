@@ -133,17 +133,7 @@ def delete(args) -> int:
 def _case_fields(args) -> dict[str, Any]:
     """The fields of a case that were given as options."""
 
-    def value(text: str) -> Any:
-        if not args.json_values:
-            return text
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError as error:
-            raise ValueError(f"Not valid JSON: {text!r} ({error})") from error
-
     fields = {
-        "input": None if args.input is None else value(args.input),
-        "expected_output": None if args.expected is None else value(args.expected),
         "description": args.description,
         "weight": args.weight,
         "priority": args.priority,
@@ -151,8 +141,19 @@ def _case_fields(args) -> dict[str, Any]:
         "tags": args.tag,
         "type": args.type and TYPES[args.type],
     }
-    given = {"input": args.input, "expected_output": args.expected}
-    return {k: v for k, v in fields.items() if given.get(k, v) is not None}
+    found = {name: value for name, value in fields.items() if value is not None}
+    for name, text, as_json in (
+        ("input", args.input, args.input_json),
+        ("expected_output", args.expected, args.expected_json),
+    ):
+        if text is not None:
+            found[name] = text
+        elif as_json is not None:
+            try:
+                found[name] = json.loads(as_json)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"Not valid JSON: {as_json!r} ({error})") from error
+    return found
 
 
 def add(args) -> int:
@@ -399,11 +400,12 @@ def add_commands(commands):
             p.add_argument("--id", help="default: made from the name of the pool")
         else:
             p.add_argument("case_id")
-        p.add_argument("--input", required=name == "add")
-        p.add_argument("--expected", help="the expected output")
-        p.add_argument(
-            "--json-values", action="store_true", help="--input and --expected are JSON, not text"
-        )
+        given = p.add_mutually_exclusive_group(required=name == "add")
+        given.add_argument("--input", metavar="TEXT")
+        given.add_argument("--input-json", metavar="JSON", help="for example a number or an object")
+        given = p.add_mutually_exclusive_group()
+        given.add_argument("--expected", metavar="TEXT", help="the expected output")
+        given.add_argument("--expected-json", metavar="JSON", help="null: nothing is expected")
         p.add_argument("--description")
         p.add_argument("--type", choices=TYPES)
         p.add_argument("--priority", choices=PRIORITIES, help="which cases run first, or at all")
