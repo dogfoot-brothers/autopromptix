@@ -8,7 +8,7 @@ way the result is a proposal: only a test run shows whether it is better.
 import json
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
@@ -61,6 +61,22 @@ def _sentences_with(prompt: str, words: Iterable[str]) -> list[str]:
 def _placeholders(prompt: str) -> set[str]:
     """Names in ``{braces}`` that the calling code fills in."""
     return set(re.findall(r"(?<!\{)\{(\w*)\}(?!\})", prompt))
+
+
+def _weakest(results: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
+    """The results with the lowest scores.
+
+    Among equal scores, different expected outputs come first. With a poor prompt nearly
+    everything scores 0, and the LLM would otherwise see only the kinds of cases listed first.
+    """
+    seen: Counter = Counter()
+    ranked = []
+    for result in results:
+        score = result.get("score") or 0
+        kind = (score, to_text(result.get("expected_output")))
+        ranked.append((score, seen[kind], result))
+        seen[kind] += 1
+    return [result for _, _, result in sorted(ranked, key=lambda r: r[:2])[:count]]
 
 
 class PromptImprover:
@@ -287,7 +303,7 @@ class PromptImprover:
             text = to_text(value) or ""
             return text if len(text) <= 1500 else text[:1500] + " [shortened]"
 
-        weakest = sorted(results, key=lambda r: r.get("score") or 0)[:5]
+        weakest = _weakest(results, 5)
         analysis = self.analyze_prompt(prompt)
         material = {
             "current_prompt": prompt,
