@@ -220,7 +220,7 @@ const CompareVersions: React.FC<{ functionId: string }> = ({ functionId }) => {
             <Button
               key={item.comparison_id}
               size="small"
-              sx={{ display: 'block', textTransform: 'none', textAlign: 'left' }}
+              sx={{ display: 'block', textAlign: 'left', whiteSpace: 'normal' }}
               onClick={() =>
                 attempt(async () => setComparison(await getComparison(item.comparison_id)))
               }
