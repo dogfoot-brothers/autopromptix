@@ -1,4 +1,4 @@
-"""Command line: ``autopromptix serve | test | optimize``."""
+"""The ``autopromptix`` command. docs/CLI.md describes it."""
 
 import argparse
 import getpass
@@ -296,10 +296,13 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     p = commands.add_parser("serve", help="start the API and the dashboard")
-    p.add_argument("--mode", choices=["api", "dashboard", "full"], default="full")
+    p.add_argument("--mode", choices=["api", "dashboard", "full"], default="full",
+                   help="what to start (default: full, which is both)")  # fmt: skip
     p.add_argument("--host", default=config.host(), help="default: %(default)s")
-    p.add_argument("--api-port", type=int, default=config.api_port())
-    p.add_argument("--dashboard-port", type=int, default=config.dashboard_port())
+    p.add_argument("--api-port", type=int, default=config.api_port(), help="default: %(default)s")
+    p.add_argument(
+        "--dashboard-port", type=int, default=config.dashboard_port(), help="default: %(default)s"
+    )
     p.add_argument(
         "--load",
         action="append",
@@ -313,10 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("targets", nargs="+", metavar="FILE_OR_MODULE")
     p.add_argument("--function", help="only this function (name or full id)")
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
-    p.add_argument("--max-iterations", type=int)
+    p.add_argument("--max-iterations", type=int, help="most prompt versions to try (default: 10)")
     p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
-    p.add_argument("--json", action="store_true")
+    p.add_argument("--json", action="store_true", help="print full reports as JSON")
     p.add_argument(
         "--report",
         action="append",
@@ -338,19 +341,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = commands.add_parser("prompts", help="show the prompt history of a function")
     p.add_argument("function", help="full id")
-    p.add_argument("--show", type=int, metavar="VERSION")
-    p.add_argument("--diff", type=int, nargs=2, metavar=("OLD", "NEW"))
+    p.add_argument("--show", type=int, metavar="VERSION", help="print this prompt")
+    p.add_argument(
+        "--diff", type=int, nargs=2, metavar=("OLD", "NEW"), help="print what changed between two"
+    )
     p.set_defaults(run=prompts)
 
     p = commands.add_parser("optimize", help="turn a request into a better prompt")
-    p.add_argument("request", nargs="?")
+    p.add_argument("request", nargs="?", help="what you would ask the model")
     p.add_argument("--file", help="a JSON, JSON Lines or YAML file with several requests")
     p.add_argument("--concurrency", type=int, default=3, help="requests at the same time")
     p.add_argument("--expected", default="", help="what a good result looks like")
     p.add_argument("--product", default="", help="name that must appear")
-    p.add_argument("--exclude", action="append", default=[], metavar="WORD")
-    p.add_argument("--require", action="append", default=[], metavar="REQUIREMENT")
-    p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--exclude", action="append", default=[], metavar="WORD",
+        help="word that must not appear (repeatable)",
+    )  # fmt: skip
+    p.add_argument(
+        "--require", action="append", default=[], metavar="REQUIREMENT",
+        help="further requirement (repeatable)",
+    )  # fmt: skip
+    p.add_argument("--json", action="store_true", help="print the full result as JSON")
     p.set_defaults(run=optimize)
 
     users = commands.add_parser("user", help="manage who may use the server")

@@ -17,7 +17,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md#project-structure).
 
 ## 🔧 Configuration Management
 
-Environment variables or `.env`; the [README](../README.md#configuration) lists them. The code reads
+Environment variables or `.env`; [docs/CONFIGURATION.md](../docs/CONFIGURATION.md) lists them. The code reads
 them in `autopromptix/config.py`.
 
 ## 📊 Data Management

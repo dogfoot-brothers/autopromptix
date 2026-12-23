@@ -31,20 +31,13 @@ AutoPromptix provides:
 
 ## 🚀 Deployment Strategy
 - **Docker-first**: Primary deployment via Docker containers
-- **Python Package**: Available as pip-installable package
+- **Python Package**: Installable with pip from the repository, not on PyPI yet
 - **Web Interface**: Browser-based dashboard for easy access
 - **Cross-platform**: Works on Windows, macOS, and Linux
 
 ## 🔄 Current Phase
-**Alpha Development** - Core framework complete, focusing on:
-- Enhanced web dashboard with Material Design
-- Test data pool management
-- Improved user experience and documentation
-- Docker deployment optimization
+**Alpha Development** - see [active-context.md](active-context.md) and [progress.md](progress.md)
 
 ## 📈 Future Vision
-- Integration with popular AI frameworks (LangChain, etc.)
-- Support for multiple LLM providers
-- Advanced analytics and insights
-- Team collaboration features
-- CI/CD pipeline integrations
+Framework and provider integrations, insights, team features and CI integrations exist since 1.1.0.
+[progress.md](progress.md#still-open) lists what is still open.

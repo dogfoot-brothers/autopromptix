@@ -1,0 +1,10 @@
+# The documents in docs/ as a website: pip install -e ".[docs]", then mkdocs serve.
+site_name: AutoPromptix
+repo_url: https://github.com/dogfoot-brothers/autopromptix
+edit_uri: edit/dev/docs/
+docs_dir: docs
+theme: readthedocs
+hooks:
+  - tools/mkdocs_hooks.py    # README as the start page and as the menu
+validation:
+  anchors: warn    # An error with --strict

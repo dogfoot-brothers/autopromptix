@@ -112,7 +112,7 @@ still counts as failed, because your code still has the old prompt.
 
 ## 5. Take the prompt over
 
-AutoPromptix never edits your code. In `my_app.py`, replace the line with `use_prompt` yourself:
+AutoPromptix never edits your code. So replace the line with the prompt yourself, in `my_app.py`:
 
 ```python
     prompt = use_prompt(

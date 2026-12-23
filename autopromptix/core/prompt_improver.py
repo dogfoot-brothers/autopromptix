@@ -49,6 +49,7 @@ class PromptImprovement:
 
     @property
     def changed(self) -> bool:
+        """Whether there is a proposal at all."""
         return self.improved_prompt != self.original_prompt
 
 
@@ -259,7 +260,9 @@ class PromptImprover:
         Args:
             test_results: Results of the prompt (``input``, ``expected_output``,
                 ``actual_output``, ``score``, ``error``), to learn from.
-            improvement_type: One of IMPROVEMENT_TYPES.
+            improvement_type: ``auto``, ``clarity``, ``specificity``, ``completeness`` or
+                ``performance``.
+            provider_type: Provider that writes the prompt (default: the configured one).
             tried: Prompts that were already measured, with their scores.
             save: Whether to record the proposal in the storage.
         """
@@ -366,4 +369,5 @@ class PromptImprover:
         return PromptImprovement(prompt, prompt, "No further rule applies", 0.0, "none")
 
     def get_improvement_history(self, function_id: str) -> list[dict[str, Any]]:
+        """Better prompts that were found or proposed for a function, newest first."""
         return self.storage.get_prompt_improvements(function_id)

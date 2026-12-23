@@ -19,7 +19,7 @@
 - **✅ Quick Start**: One-command Docker deployment
 - **✅ Interactive Dashboard**: Visual test management and monitoring
 - **✅ Test Data Pools**: Systematic test case management
-- **✅ Documentation**: Basic setup and usage guides
+- **✅ Documentation**: A guided start, guides and reference in `docs/`, runnable examples
 
 ### Data Management
 - **✅ Persistent Storage**: Reliable data storage with backup capabilities

@@ -43,6 +43,7 @@ class StorageManager:
 
     @property
     def storage_dir(self) -> Path:
+        """Folder of the SQLite file and the chat histories."""
         return Path(self._storage_dir or config.storage_dir())
 
     @property
@@ -83,6 +84,7 @@ class StorageManager:
         execution_time: Optional[float] = None,
         success: bool = True,
     ):
+        """Record one ordinary call of a decorated function."""
         self._insert(
             "test_executions",
             function_id=function_id,
@@ -94,6 +96,7 @@ class StorageManager:
         )
 
     def get_execution_history(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Recorded calls of a function, newest first."""
         return self.backend.find("test_executions", {"function_id": function_id}, limit=limit)
 
     # Test runs -------------------------------------------------------------
@@ -129,6 +132,7 @@ class StorageManager:
         return self.backend.find("test_runs", _given(function_id=function_id), columns, limit)
 
     def get_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        """The full report of a run, or None if there is none with this id."""
         rows = self.backend.find("test_runs", {"run_id": run_id})
         return self._full_report(rows[0]) if rows else None
 
@@ -150,11 +154,13 @@ class StorageManager:
     def get_test_results(
         self, function_id: Optional[str] = None, limit: int = 1000, offset: int = 0
     ) -> list[dict[str, Any]]:
+        """Single results of all versions, newest first."""
         return self.backend.find(
             "test_results", _given(function_id=function_id), limit=limit, offset=offset
         )
 
     def count_test_results(self, function_id: Optional[str] = None) -> int:
+        """How many results get_test_results() could return without a limit."""
         return self.backend.count("test_results", _given(function_id=function_id))
 
     # Prompts ---------------------------------------------------------------
@@ -184,6 +190,7 @@ class StorageManager:
         )
 
     def get_prompt_improvements(self, function_id: Optional[str] = None) -> list[dict[str, Any]]:
+        """Better prompts that were found or proposed, newest first."""
         return self.backend.find("prompt_improvements", _given(function_id=function_id))
 
     def save_prompt_version(
@@ -233,6 +240,7 @@ class StorageManager:
         return self.backend.find("prompt_versions", {"function_id": function_id})
 
     def get_prompt_version(self, function_id: str, version: int) -> Optional[dict[str, Any]]:
+        """One entry of the function's prompt history, or None."""
         where = {"function_id": function_id, "version": version}
         return next(iter(self.backend.find("prompt_versions", where)), None)
 
@@ -245,6 +253,7 @@ class StorageManager:
         content: str,
         metadata: Optional[dict[str, Any]] = None,
     ):
+        """Remember something about a function, such as what a changed prompt gained."""
         self._insert(
             "knowledge_base",
             function_id=function_id,
@@ -259,6 +268,7 @@ class StorageManager:
         knowledge_type: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> list[dict[str, Any]]:
+        """What save_knowledge() stored, newest first."""
         where = _given(function_id=function_id, knowledge_type=knowledge_type)
         return self.backend.find("knowledge_base", where, limit=limit)
 
@@ -268,6 +278,7 @@ class StorageManager:
         return self.storage_dir / "chat_history" / f"{session_id}.json"
 
     def save_chat_history(self, session_id: str, messages: list[dict[str, Any]]):
+        """Write a conversation to a file, replacing an earlier one of the session."""
         path = self._chat_file(session_id)
         path.parent.mkdir(parents=True, exist_ok=True)
         data = {
@@ -278,6 +289,7 @@ class StorageManager:
         path.write_text(to_json(data, indent=2), encoding="utf-8")
 
     def load_chat_history(self, session_id: str) -> Optional[list[dict[str, Any]]]:
+        """The messages of a session, or None if there is none."""
         path = self._chat_file(session_id)
         if not path.exists():
             return None
@@ -290,12 +302,15 @@ class StorageManager:
         self._insert("users", username=username, password_hash=password_hash, role=role)
 
     def get_users(self) -> list[dict[str, Any]]:
+        """All users with their password hashes. Accounts.list_users() leaves those out."""
         return self.backend.find("users")
 
     def get_user(self, username: str) -> Optional[dict[str, Any]]:
+        """One user, or None."""
         return next(iter(self.backend.find("users", {"username": username})), None)
 
     def update_user(self, username: str, **values: Any) -> int:
+        """Change columns of a user. Returns 0 if there is no such user."""
         return self.backend.update("users", {"username": username}, values)
 
     def delete_user(self, username: str) -> int:
@@ -304,15 +319,19 @@ class StorageManager:
         return self.backend.delete("users", {"username": username})
 
     def add_token(self, token_hash: str, username: str, kind: str, name: str):
+        """Store the hash of a session (``kind`` is ``session``) or an API token (``api``)."""
         self._insert("tokens", token_hash=token_hash, username=username, kind=kind, name=name)
 
     def get_tokens(self, **where: Any) -> list[dict[str, Any]]:
+        """The tokens whose columns have the given values."""
         return self.backend.find("tokens", where)
 
     def delete_tokens(self, **where: Any) -> int:
+        """Delete the tokens whose columns have the given values and count them."""
         return self.backend.delete("tokens", where)
 
     def add_comment(self, run_id: str, username: Optional[str], text: str):
+        """Add a comment to a run. ``username`` is None without login."""
         self._insert("comments", run_id=run_id, username=username, text=text)
 
     def get_comments(self, run_id: str) -> list[dict[str, Any]]:
@@ -320,25 +339,31 @@ class StorageManager:
         return self.backend.find("comments", {"run_id": run_id})[::-1]
 
     def log_activity(self, username: Optional[str], action: str, target: str, detail: str = ""):
+        """Record who did what, for the team page of the dashboard."""
         self._insert("activity", username=username, action=action, target=target, detail=detail)
 
     def get_activity(self, limit: int = 50) -> list[dict[str, Any]]:
+        """The newest entries of log_activity()."""
         return self.backend.find("activity", limit=limit)
 
     # Webhooks --------------------------------------------------------------
 
     def add_webhook(self, url: str, events: list[str], secret: str) -> dict[str, Any]:
+        """Save a receiver and return it with its id. Webhooks.add() checks the values first."""
         self._insert("webhooks", url=url, events=",".join(events), secret=secret)
         return self.get_webhooks()[0]
 
     def get_webhooks(self) -> list[dict[str, Any]]:
+        """All receivers with their secrets, newest first."""
         rows = self.backend.find("webhooks")
         return [{**row, "events": row["events"].split(",")} for row in rows]
 
     def set_webhook_status(self, webhook_id: int, status: str):
+        """Remember how the last delivery went."""
         self.backend.update("webhooks", {"id": webhook_id}, {"last_status": status})
 
     def delete_webhook(self, webhook_id: int) -> int:
+        """Delete a receiver. Returns 0 if there is none with this id."""
         return self.backend.delete("webhooks", {"id": webhook_id})
 
     # Statistics ------------------------------------------------------------
@@ -349,6 +374,7 @@ class StorageManager:
         return sorted({name for t in tables for name in self.backend.distinct(t, "function_id")})
 
     def get_function_stats(self, function_id: str) -> dict[str, Any]:
+        """Counts and averages of a function, and the scores of its latest run."""
         backend, where = self.backend, {"function_id": function_id}
         columns = ("initial_score", "best_score", "timestamp")
         latest = backend.find("test_runs", where, columns, limit=1)

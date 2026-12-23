@@ -74,8 +74,10 @@ autopromptix/
 ├── integrations/               # Its script, and the Jenkins step
 ├── deploy/kubernetes/
 ├── docker/                     # Dockerfile and Compose files
-├── docs/                       # API reference and deployment guide
-├── examples/
+├── docs/                       # Guides and reference, listed in the README
+├── tools/                      # Writes the Python reference, helps to build the site
+├── mkdocs.yml                  # The same documents as a website
+├── examples/                   # Run by the tests
 └── tests/                      # unit/ and integration/
 ```
 
@@ -321,43 +323,45 @@ npm test
 
 ## Documentation
 
-### API Documentation
+### Docstrings and the Python reference
 
-Use clear docstrings with examples:
+Everything in `__all__` of `autopromptix/core/__init__.py` is public. Its docstrings become
+[docs/PYTHON.md](docs/PYTHON.md). After a change, write that file again:
 
-```python
-def create_test_pool(name: str, description: str, test_cases: List[TestCase]) -> TestDataPool:
-    """Create a new test data pool.
-    
-    Args:
-        name: Unique name for the test pool
-        description: Human-readable description
-        test_cases: List of test cases to include
-        
-    Returns:
-        Created test data pool instance
-        
-    Raises:
-        ValueError: If name is empty or already exists
-        
-    Example:
-        >>> pool = create_test_pool(
-        ...     name="math_tests",
-        ...     description="Basic math operations",
-        ...     test_cases=[TestCase("2+2", "4", "addition")]
-        ... )
-        >>> pool.name
-        'math_tests'
-    """
+```bash
+python tools/python_reference.py
 ```
 
-### README Updates
+A docstring says in one sentence what the function does, and then only what the signature does not
+show:
 
-Keep the main README.md updated with:
-- New features and their usage
-- Updated installation instructions
-- New examples
-- Breaking changes
+```python
+def keyword_coverage(text: str, keywords: Optional[list[str]]) -> float:
+    """Share of the keywords that occur in the text."""
+```
+
+If arguments need an explanation, list them under `Args:`, one per line.
+
+### Guides
+
+- The README says what the tool is and how to start. Everything else is in `docs/`.
+- A new page needs a link in the README's list. The website takes its menu from there too.
+- Describe a new option, variable or decorator setting where the others of its kind are.
+- Breaking changes go into [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md), all changes into
+  [CHANGELOG.md](CHANGELOG.md).
+
+`tests/unit/test_docs.py` checks this. It finds broken links and undocumented options, compares the
+Python reference with the code, runs the examples, and follows the samples of the guides like a reader.
+Its class `Page` says how a sample is understood.
+
+To see the website, install its tools and start it:
+
+```bash
+pip install -e ".[docs]"
+mkdocs serve
+```
+
+`mkdocs build --strict` runs in CI. The site is not published.
 
 ## Issue Reporting
 
@@ -392,7 +396,7 @@ For feature requests, include:
 
 ### Getting Help
 
-1. **Check documentation**: Look at README and docs/ folder
+1. **Check documentation**: Start with [Troubleshooting](docs/TROUBLESHOOTING.md) and the list in the [README](README.md#documentation)
 2. **Search issues**: Check if your question was already asked
 3. **Create an issue**: For bugs or feature requests
 4. **Join discussions**: For general questions
@@ -400,7 +404,6 @@ For feature requests, include:
 ### Recognition
 
 Contributors will be recognized in:
-- CONTRIBUTORS.md file
 - Release notes for significant contributions
 - GitHub contributors section
 

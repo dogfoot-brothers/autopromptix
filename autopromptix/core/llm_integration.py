@@ -34,6 +34,10 @@ class LLMProvider:
     unsupported: tuple[str, ...] = ()
 
     async def ask(self, system_prompt: str, user_input: str, **kwargs) -> str:
+        """Send one request and return the text of the answer. Errors are raised.
+
+        ``kwargs`` holds the extra arguments of ask_llm() that the provider accepts.
+        """
         raise NotImplementedError
 
     def accepted(self, parameters: dict[str, Any]) -> dict[str, Any]:
@@ -53,7 +57,10 @@ def _import_sdk(module: str, label: str, package: str = ""):
 
 
 class OpenAIProvider(LLMProvider):
-    """OpenAI chat completions. Set OPENAI_BASE_URL for a compatible local server."""
+    """OpenAI chat completions. Uses OPENAI_API_KEY and OPENAI_MODEL unless they are given.
+
+    Set OPENAI_BASE_URL for a compatible local server.
+    """
 
     name = "openai"
     unsupported = ("top_k",)
@@ -81,7 +88,10 @@ class OpenAIProvider(LLMProvider):
 
 
 class AnthropicProvider(LLMProvider):
-    """Anthropic Claude."""
+    """Anthropic Claude. Uses ANTHROPIC_API_KEY and ANTHROPIC_MODEL unless they are given.
+
+    Temperature, top_p and top_k are left out, since the API rejects them.
+    """
 
     name = "anthropic"
     # The current API rejects sampling parameters.
@@ -115,7 +125,7 @@ class AnthropicProvider(LLMProvider):
 
 
 class GeminiProvider(LLMProvider):
-    """Google Gemini."""
+    """Google Gemini. Uses GEMINI_API_KEY and GEMINI_MODEL unless they are given."""
 
     name = "gemini"
 

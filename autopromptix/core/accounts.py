@@ -65,14 +65,17 @@ class Accounts:
         self._lock = threading.Lock()
 
     def login_required(self) -> bool:
+        """Whether requests need a login: once there is a user, or if it is configured."""
         return config.auth_required() or self._storage.backend.count("users") > 0
 
     # Users -----------------------------------------------------------------
 
     def list_users(self) -> list[dict[str, Any]]:
+        """All users by name, with their role and since when they exist."""
         return sorted(map(_public, self._storage.get_users()), key=lambda u: u["username"])
 
     def add_user(self, username: Any, password: Any, role: Any = "member") -> dict[str, Any]:
+        """Add a user. The first one has to be an admin and turns the login on."""
         if not isinstance(username, str) or not re.fullmatch(r"[\w.@+-]{1,64}", username):
             raise ValueError("The user name may have up to 64 letters, digits and . _ @ + -")
         _check_role(role)
@@ -98,6 +101,7 @@ class Accounts:
             raise ValueError("The last admin must stay an admin")
 
     def set_role(self, username: str, role: Any):
+        """Change what a user may do. The last admin has to stay one."""
         _check_role(role)
         with self._lock:
             user = self._require(username)
@@ -112,6 +116,7 @@ class Accounts:
         self._storage.delete_tokens(username=username, kind="session")
 
     def remove_user(self, username: str):
+        """Delete a user with all sessions and tokens. The last admin has to stay."""
         with self._lock:
             self._keep_an_admin(self._require(username))
             self._storage.delete_user(username)
@@ -119,6 +124,7 @@ class Accounts:
     # Sessions and tokens ---------------------------------------------------
 
     def check_password(self, username: Any, password: Any) -> bool:
+        """Whether the name and the password belong together."""
         if not isinstance(username, str) or not isinstance(password, str):
             return False
         user = self._storage.get_user(username)
@@ -144,13 +150,16 @@ class Accounts:
         return token
 
     def list_api_tokens(self, username: str) -> list[dict[str, Any]]:
+        """The user's API tokens, without their secrets."""
         rows = self._storage.get_tokens(username=username, kind="api")
         return [{"id": r["id"], "name": r["name"], "created": r["timestamp"]} for r in rows]
 
     def delete_api_token(self, username: str, token_id: int) -> bool:
+        """Delete one of the user's API tokens. Returns False if there is none with this id."""
         return bool(self._storage.delete_tokens(username=username, kind="api", id=token_id))
 
     def end_session(self, token: str):
+        """Log out: the session's secret is worth nothing afterwards."""
         self._storage.delete_tokens(token_hash=_hash(token), kind="session")
 
     def authenticate(self, token: Optional[str]) -> Optional[dict[str, Any]]:

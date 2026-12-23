@@ -86,6 +86,7 @@ def get_cache() -> Any:
 
 
 def reset_cache():
+    """Forget the caches of this process. Replies in Redis stay there."""
     _caches.clear()
 
 

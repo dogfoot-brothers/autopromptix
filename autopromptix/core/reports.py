@@ -32,6 +32,12 @@ def prompt_diff(old: str, new: str) -> str:
 
 
 def render_reports(reports: list[Report], format: str) -> str:
+    """The text of a report file.
+
+    Args:
+        reports: Run reports as dicts, from ``TestRunReport.to_dict()`` or the storage.
+        format: ``html``, ``md``, ``csv``, ``json``, ``xml``, or the name of a plugin's format.
+    """
     render = _FORMATS.get(format) or plugins.get("report", format)
     if render is None:
         known = ", ".join([*_FORMATS, *plugins.names("report")])

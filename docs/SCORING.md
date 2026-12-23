@@ -38,6 +38,9 @@ reliably separated by spaces.
 If a wrong label should never get a part of the points, demand equality:
 
 ```python
+from autopromptix import autopromptix, use_prompt
+
+
 def exact(output, expected):
     return float(output.strip().lower() == expected)
 

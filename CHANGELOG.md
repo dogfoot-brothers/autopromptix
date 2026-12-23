@@ -29,6 +29,8 @@ incompatible changes.
 - The dashboard can be installed as an app, works on phones and shows notifications
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
+- A guided start, guides for the usual tasks, a Python reference made from the docstrings, more
+  examples and a troubleshooting page. Tests keep them in line with the code
 
 ### Fixed
 - The package could not be imported after installation; `run.py` and the dashboard server did not start

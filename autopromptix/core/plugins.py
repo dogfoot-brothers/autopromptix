@@ -53,10 +53,12 @@ class Plugins:
     # For AutoPromptix ------------------------------------------------------
 
     def get(self, kind: str, name: str) -> Any:
+        """What a plugin added as ``kind`` under this name, or None."""
         self.load()
         return self._items[kind].get(name)
 
     def names(self, kind: str) -> list[str]:
+        """What there is of a kind: ``scorer``, ``provider``, ``storage`` or ``report``."""
         self.load()
         return sorted(self._items[kind])
 
