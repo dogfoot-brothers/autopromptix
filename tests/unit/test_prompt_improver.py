@@ -55,6 +55,27 @@ def test_proposals_are_saved_as_unmeasured():
     assert storage.get_prompt_improvements("g") == []
 
 
+def test_llm_sees_different_kinds_of_equally_weak_results(fake_llm):
+    requests = []
+
+    def reply(system_prompt, user_input):
+        requests.append(json.loads(user_input))
+        return json.dumps({"improved_prompt": "Better.", "reason": "test"})
+
+    fake_llm(reply)
+    kinds = ["delivery"] * 3 + ["refund"] * 3 + ["exchange", ["a", "list"], None]
+    results = [
+        {"input": str(i), "expected_output": kind, "actual_output": "?", "score": 0}
+        for i, kind in enumerate(kinds)
+    ]
+    # A lower score still comes first, whatever it expected.
+    results[0]["score"] = results[6]["score"] = 0.5
+    results += [{**results[7], "input": "good", "expected_output": "new", "score": 0.9}]
+    prompt_improver.improve_prompt("m.f", "Sort it.", results)
+    shown = [r["input"] for r in requests[0]["weakest_test_results"]]
+    assert shown == ["1", "3", "7", "8", "2"]
+
+
 def test_llm_sees_the_weakest_results(fake_llm):
     requests = []
 
