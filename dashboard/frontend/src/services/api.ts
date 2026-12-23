@@ -59,7 +59,10 @@ export interface FunctionInfo {
     improvement_count: number
     test_count: number
     avg_score: number
-    latest_run: { initial_score: number; best_score: number; timestamp: string } | null
+    latest_run: Pick<
+      RunSummary,
+      'initial_score' | 'best_score' | 'target_score' | 'timestamp'
+    > | null
   }
   has_test_pool: boolean
   test_pool_info: { total_cases: number; description: string } | null
@@ -425,8 +428,12 @@ export const comparePrompts = async (id: string, from: number, to: number) =>
 export const testPrompt = async (id: string, version: number) =>
   (await api.post<RunReport>(`${functionPath(id)}/prompts/${version}/test`, {})).data
 
-export const getInsights = async () =>
-  (await api.get<{ insights: Insight[] }>('/analytics/insights')).data.insights
+export const getInsights = async (functionId?: string) =>
+  (
+    await api.get<{ insights: Insight[] }>('/analytics/insights', {
+      params: { function_id: functionId },
+    })
+  ).data.insights
 
 export const getTimeline = async (days: number) =>
   (await api.get<{ timeline: Day[] }>('/analytics/timeline', { params: { days } })).data.timeline

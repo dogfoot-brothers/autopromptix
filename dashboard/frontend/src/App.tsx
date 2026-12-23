@@ -1,33 +1,66 @@
-import { Routes, Route } from 'react-router-dom'
-import { Box } from '@mui/material'
+import { lazy, Suspense, useEffect } from 'react'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
-import Dashboard from './components/Dashboard'
-import Functions from './components/Functions'
-import FunctionDetail from './components/FunctionDetail'
-import Optimize from './components/Optimize'
-import TestPools from './components/TestPools'
-import Insights from './components/Insights'
-import Usage from './components/Usage'
-import Team from './components/Team'
-import Settings from './components/Settings'
+import NotFound from './components/NotFound'
+import { Loading } from './components/ui'
+
+// Every page is a file of its own, so that the first one appears sooner.
+const pages = {
+  Dashboard: () => import('./components/Dashboard'),
+  Functions: () => import('./components/Functions'),
+  FunctionDetail: () => import('./components/FunctionDetail'),
+  Optimize: () => import('./components/Optimize'),
+  TestPools: () => import('./components/TestPools'),
+  Insights: () => import('./components/Insights'),
+  Usage: () => import('./components/Usage'),
+  Team: () => import('./components/Team'),
+  Settings: () => import('./components/Settings'),
+}
+const Dashboard = lazy(pages.Dashboard)
+const Functions = lazy(pages.Functions)
+const FunctionDetail = lazy(pages.FunctionDetail)
+const Optimize = lazy(pages.Optimize)
+const TestPools = lazy(pages.TestPools)
+const Insights = lazy(pages.Insights)
+const Usage = lazy(pages.Usage)
+const Team = lazy(pages.Team)
+const Settings = lazy(pages.Settings)
+
+/** Fetches the other pages once this one is there: they open at once, and without a connection. */
+const usePreload = () =>
+  useEffect(() => {
+    if (!import.meta.env.PROD) return
+    const timer = setTimeout(
+      () => Object.values(pages).forEach((load) => load().catch(() => undefined)),
+      3000,
+    )
+    return () => clearTimeout(timer)
+  }, [])
 
 function App() {
+  const { pathname } = useLocation()
+  usePreload()
+
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-      <Layout>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/functions" element={<Functions />} />
-          <Route path="/functions/:id" element={<FunctionDetail />} />
-          <Route path="/optimize" element={<Optimize />} />
-          <Route path="/test-pools" element={<TestPools />} />
-          <Route path="/insights" element={<Insights />} />
-          <Route path="/usage" element={<Usage />} />
-          <Route path="/team" element={<Team />} />
-          <Route path="/settings" element={<Settings />} />
-        </Routes>
-      </Layout>
-    </Box>
+    <Layout>
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/functions" element={<Functions />} />
+            <Route path="/functions/:id" element={<FunctionDetail />} />
+            <Route path="/optimize" element={<Optimize />} />
+            <Route path="/test-pools" element={<TestPools />} />
+            <Route path="/insights" element={<Insights />} />
+            <Route path="/usage" element={<Usage />} />
+            <Route path="/team" element={<Team />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
+    </Layout>
   )
 }
 

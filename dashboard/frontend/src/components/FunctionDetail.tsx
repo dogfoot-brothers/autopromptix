@@ -1,81 +1,210 @@
-import { useCallback, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { Alert, Box, Button, Typography } from '@mui/material'
+import { useCallback, useEffect, useState } from 'react'
+import { useLocation, useParams, useSearchParams } from 'react-router-dom'
+import {
+  Accordion,
+  AccordionDetails,
+  AccordionSummary,
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Link,
+  Typography,
+} from '@mui/material'
 import RunIcon from '@mui/icons-material/PlayArrow'
 import ImproveIcon from '@mui/icons-material/AutoFixHigh'
-import { getFunction, getRun, runReportUrl, RunReport, runTest } from '../services/api'
+import BackIcon from '@mui/icons-material/ArrowBack'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import { Link as RouterLink } from 'react-router-dom'
+import {
+  FunctionDetails,
+  getFunction,
+  getInsights,
+  getRun,
+  runReportUrl,
+  RunReport,
+  runTest,
+} from '../services/api'
 import { formatScore, formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
+import { functionStatus } from '../status'
+import CopyButton from './CopyButton'
+import InsightList from './InsightList'
 import PromptHistory from './PromptHistory'
 import RunComments from './RunComments'
 import RunReportView from './RunReportView'
 import RunsTable from './RunsTable'
+import ScoreBar from './ScoreBar'
 import ScoreChart from './ScoreChart'
+import { useShowMore } from './ShowMore'
+import StatusChip from './StatusChip'
+import Time from './Time'
 import { ErrorAlert, Loading, PageHeader, PromptText, Section } from './ui'
 
-const FunctionDetail: React.FC = () => {
-  const { id = '' } = useParams()
+const scrollTo = (section: string) => document.getElementById(section)?.scrollIntoView?.()
+
+/** The state in one line, and the way to each part of the page. */
+const Summary: React.FC<{ details: FunctionDetails }> = ({ details }) => {
+  const run = details.stats.latest_run
+  const sections = [
+    run && ['results', 'Results'],
+    ['history', 'Score over time'],
+    details.current_prompt && ['prompt', 'Current prompt'],
+    ['prompts', 'Prompt history'],
+  ].filter(Boolean) as [string, string][]
+
+  return (
+    <Box sx={{ mb: 3, display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
+      <StatusChip status={functionStatus(details)} />
+      {run && <ScoreBar score={run.initial_score} target={run.target_score} />}
+      {run && (
+        <Typography variant="body2" color="text.secondary">
+          Last test <Time value={run.timestamp} />
+        </Typography>
+      )}
+      <Box
+        component="nav"
+        aria-label="On this page"
+        sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 2, rowGap: 0.5, ml: { md: 'auto' } }}
+      >
+        {sections.map(([id, title]) => (
+          <Link
+            key={id}
+            href={`#${id}`}
+            variant="body2"
+            onClick={(event) => {
+              event.preventDefault()
+              scrollTo(id)
+            }}
+          >
+            {title}
+          </Link>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
+const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
+  const { hash } = useLocation()
+  const [params, setParams] = useSearchParams()
   const load = useCallback(() => getFunction(id), [id])
   const { data: details, error: loadError, reload } = useLoad(load)
+  const loadInsights = useCallback(() => getInsights(id), [id])
+  const { data: insights, reload: reloadInsights } = useLoad(loadInsights)
   const { error, attempt } = useAttempt()
   const { can } = useSession()
   const [report, setReport] = useState<RunReport | null>(null)
   const [running, setRunning] = useState<'test' | 'improve' | null>(null)
+  const [jumps, setJumps] = useState(0)
+  const { shown: runs, button: moreRuns } = useShowMore(details?.runs ?? [], 5, 'runs')
+
+  const latest = details?.runs[0]?.run_id
+  // The address can name a run, so that it can be shared.
+  const wanted = params.get('run') ?? latest
+  const shown = report?.run_id === wanted ? report : null
+
+  useEffect(() => {
+    if (!wanted || report?.run_id === wanted) return
+    let outdated = false
+    attempt(async () => {
+      const loaded = await getRun(wanted)
+      if (!outdated) setReport(loaded)
+    })
+    return () => {
+      outdated = true
+    }
+  }, [wanted, report, attempt])
+
+  // The browser looked for the section before it was there.
+  const ready = shown !== null
+  useEffect(() => {
+    if (ready && hash) scrollTo(hash.slice(1))
+  }, [ready, hash])
+
+  // After the page has changed, as that moves the results.
+  useEffect(() => {
+    if (jumps) scrollTo('results')
+  }, [jumps])
+
+  const show = async (next: RunReport) => {
+    setReport(next)
+    setParams({ run: next.run_id }, { replace: true })
+    await Promise.all([reload(), reloadInsights()])
+    setJumps((count) => count + 1)
+  }
 
   const run = async (improve: boolean) => {
     setRunning(improve ? 'improve' : 'test')
-    setReport(null)
     await attempt(async () => {
-      setReport(await runTest(id, improve))
-      await reload()
+      await show(await runTest(id, improve))
     })
     setRunning(null)
   }
 
-  const openRun = (runId: string) =>
-    attempt(async () => {
-      setReport(await getRun(runId))
-      window.scrollTo({ top: 0 })
-    })
-
-  const showTested = async (tested: RunReport) => {
-    setReport(tested)
-    window.scrollTo({ top: 0 })
-    await reload()
+  const openRun = (runId: string) => {
+    setParams({ run: runId })
+    setJumps((count) => count + 1)
   }
 
-  if (!details) return loadError ? <ErrorAlert message={loadError} /> : <Loading />
+  if (!details) {
+    return loadError ? <ErrorAlert message={loadError} onRetry={reload} /> : <Loading />
+  }
+
+  const shownRun = details.runs.find((item) => item.run_id === wanted)
 
   const completeRuns = details.runs.filter((run) => !run.incomplete)
 
   return (
     <Box>
-      <PageHeader title={details.name} subtitle={details.module} />
-      {details.metadata.description && (
-        <Typography sx={{ mb: 2 }}>{details.metadata.description}</Typography>
-      )}
-
-      {details.registered && can('member') && (
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 3 }}>
-          <Button
-            variant="contained"
-            startIcon={<RunIcon />}
-            onClick={() => run(false)}
-            disabled={running !== null}
-          >
-            {running === 'test' ? 'Testing...' : 'Run test'}
-          </Button>
-          <Button
-            variant="outlined"
-            startIcon={<ImproveIcon />}
-            onClick={() => run(true)}
-            disabled={running !== null}
-          >
-            {running === 'improve' ? 'Improving...' : 'Test and improve'}
-          </Button>
+      <Button
+        component={RouterLink}
+        to="/functions"
+        size="small"
+        startIcon={<BackIcon />}
+        sx={{ mb: 1, ml: -0.5 }}
+      >
+        All functions
+      </Button>
+      <PageHeader
+        title={details.name}
+        subtitle={[details.module, details.metadata.description].filter(Boolean).join(': ')}
+        action={
+          details.registered &&
+          can('member') && (
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+              <Button
+                variant="contained"
+                startIcon={<RunIcon />}
+                onClick={() => run(false)}
+                disabled={running !== null}
+              >
+                {running === 'test' ? 'Testing...' : 'Run test'}
+              </Button>
+              <Button
+                variant="outlined"
+                startIcon={<ImproveIcon />}
+                onClick={() => run(true)}
+                disabled={running !== null}
+              >
+                {running === 'improve' ? 'Improving...' : 'Test and improve'}
+              </Button>
+            </Box>
+          )
+        }
+      />
+      {running && (
+        <Box role="status" sx={{ mb: 3 }}>
+          <Typography variant="body2" gutterBottom>
+            {running === 'test'
+              ? 'Running every test case. This can take a while with a real model.'
+              : 'Running every test case and trying other prompts. This can take minutes.'}
+          </Typography>
+          <LinearProgress aria-label="Test progress" />
         </Box>
       )}
+      <Summary details={details} />
       {!details.registered && (
         <Alert severity="info" sx={{ mb: 3 }}>
           This function is known from earlier activity but is not loaded, so it cannot be tested
@@ -84,25 +213,52 @@ const FunctionDetail: React.FC = () => {
       )}
       <ErrorAlert message={error ?? loadError} />
 
-      {report && (
-        <Section title="Test run">
-          <RunReportView report={report} />
-          <Button href={runReportUrl(report.run_id)} size="small" sx={{ mt: 2 }}>
-            Download report
-          </Button>
-          <RunComments runId={report.run_id} />
+      {insights && insights.length > 0 && (
+        <Section title="What stands out">
+          <InsightList insights={insights} />
         </Section>
       )}
 
-      {details.current_prompt && (
-        <Section title="Current prompt">
-          <PromptText>{details.current_prompt}</PromptText>
+      {wanted && (
+        <Section
+          id="results"
+          title="Test run"
+          action={
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+              {shownRun && (
+                <Typography variant="body2" color="text.secondary">
+                  {formatTime(shownRun.timestamp)}
+                  {wanted === latest && ' (latest)'}
+                </Typography>
+              )}
+              {wanted !== latest && latest && (
+                <Button size="small" onClick={() => openRun(latest)}>
+                  Show the latest
+                </Button>
+              )}
+              <Button href={runReportUrl(wanted)} size="small">
+                Download report
+              </Button>
+            </Box>
+          }
+        >
+          {shown ? (
+            <>
+              <RunReportView report={shown} currentPrompt={details.current_prompt} />
+              <RunComments key={shown.run_id} runId={shown.run_id} />
+            </>
+          ) : (
+            !error && <Loading />
+          )}
         </Section>
       )}
 
-      <Section title="Score over time">
+      <Section id="history" title="Score over time">
         {details.runs.length === 0 ? (
-          <Typography color="text.secondary">No test runs yet.</Typography>
+          <Typography color="text.secondary">
+            No test runs yet.{' '}
+            {details.registered && can('member') && 'Choose "Run test" to get the first score.'}
+          </Typography>
         ) : (
           <>
             {completeRuns.length > 0 && (
@@ -112,9 +268,15 @@ const FunctionDetail: React.FC = () => {
             )}
             <RunsTable
               label="Test runs"
-              runs={details.runs}
+              runs={runs}
+              all={details.runs}
               after={[
-                { label: 'Cases', align: 'right', value: (item) => item.case_count },
+                {
+                  label: 'Cases',
+                  align: 'right',
+                  hideOnPhone: true,
+                  value: (item) => item.case_count,
+                },
                 {
                   label: '',
                   align: 'right',
@@ -122,42 +284,69 @@ const FunctionDetail: React.FC = () => {
                     <Button
                       size="small"
                       onClick={() => openRun(item.run_id)}
+                      disabled={item.run_id === shown?.run_id}
                       aria-label={`Open the run of ${formatTime(item.timestamp)}`}
                     >
-                      Open
+                      {item.run_id === shown?.run_id ? 'Shown' : 'Open'}
                     </Button>
                   ),
                 },
               ]}
             />
+            {moreRuns}
           </>
         )}
       </Section>
 
-      <PromptHistory
-        key={details.runs[0]?.run_id}
-        functionId={id}
-        runnable={details.registered}
-        onTested={showTested}
-      />
+      {details.current_prompt && (
+        <Section
+          id="prompt"
+          title="Current prompt"
+          action={<CopyButton text={details.current_prompt} />}
+        >
+          <PromptText>{details.current_prompt}</PromptText>
+        </Section>
+      )}
+
+      <Box id="prompts" sx={{ scrollMarginTop: 72 }}>
+        <PromptHistory
+          key={latest}
+          functionId={id}
+          currentPrompt={details.current_prompt}
+          runnable={details.registered}
+          onTested={show}
+        />
+      </Box>
 
       {details.improvements.length > 0 && (
-        <Section title="Prompt improvements">
-          {details.improvements.map((item) => (
-            <Box key={item.id} sx={{ mb: 2 }}>
-              <Typography variant="body2" gutterBottom>
-                {formatTime(item.timestamp)}: {item.improvement_reason}{' '}
-                {item.baseline_score === null
-                  ? '(not measured)'
-                  : `(${formatScore(item.baseline_score)} to ${formatScore(item.performance_score)})`}
-              </Typography>
-              <PromptText>{item.improved_prompt}</PromptText>
-            </Box>
-          ))}
-        </Section>
+        <Accordion>
+          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+            <Typography component="h2" variant="h6">
+              Prompt improvements ({details.improvements.length})
+            </Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            {details.improvements.map((item) => (
+              <Box key={item.id} sx={{ mb: 2 }}>
+                <Typography variant="body2" gutterBottom>
+                  {formatTime(item.timestamp)}: {item.improvement_reason}{' '}
+                  {item.baseline_score === null
+                    ? '(not measured)'
+                    : `(${formatScore(item.baseline_score)} to ${formatScore(item.performance_score)})`}
+                </Typography>
+                <PromptText>{item.improved_prompt}</PromptText>
+              </Box>
+            ))}
+          </AccordionDetails>
+        </Accordion>
       )}
     </Box>
   )
+}
+
+const FunctionDetail: React.FC = () => {
+  const { id = '' } = useParams()
+  return <FunctionPage key={id} id={id} />
 }
 
 export default FunctionDetail

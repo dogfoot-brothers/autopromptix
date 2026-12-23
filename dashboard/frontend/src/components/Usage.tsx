@@ -3,8 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Grid,
   Link,
   MenuItem,
@@ -30,6 +28,7 @@ import {
   formatTokens,
   PURPOSES,
 } from '../usageFormat'
+import StatTile from './StatTile'
 import { Budgets, Prices } from './UsageBudgets'
 import UsageChart from './UsageChart'
 import { Column, DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
@@ -45,28 +44,6 @@ const LOADERS = Object.fromEntries(
       return { usage, suggestions, days }
     },
   ]),
-)
-
-const Tile: React.FC<{ label: string; value: string; children?: React.ReactNode }> = ({
-  label,
-  value,
-  children,
-}) => (
-  <Grid item xs={12} sm={6} md={3}>
-    <Card sx={{ height: '100%' }}>
-      <CardContent>
-        <Typography variant="body2" color="text.secondary">
-          {label}
-        </Typography>
-        <Typography variant="h5" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
-          {value}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {children}
-        </Typography>
-      </CardContent>
-    </Card>
-  </Grid>
 )
 
 const seconds = (value: number | null) => (value === null ? '-' : `${value.toFixed(1)} s`)
@@ -165,10 +142,37 @@ const Usage: React.FC = () => {
     await reload()
   }
 
-  if (!data) return error ? <ErrorAlert message={error} /> : <Loading />
+  if (!data) return error ? <ErrorAlert message={error} onRetry={reload} /> : <Loading />
 
   const { usage, suggestions } = data
   const { totals } = usage
+  const tiles = [
+    {
+      label: 'Tokens',
+      value: formatTokens(totals.tokens),
+      note: `${formatTokens(totals.input_tokens)} input, ${formatTokens(totals.output_tokens)} output`,
+    },
+    {
+      label: 'Cost',
+      value: formatCost(totals),
+      note: totals.cost_complete ? undefined : 'Some prices or tokens are unknown',
+    },
+    {
+      label: 'LLM calls',
+      value: formatTokens(totals.calls),
+      note: [
+        totals.failed_calls > 0 && `${totals.failed_calls} failed.`,
+        totals.unknown_calls > 0 && `${totals.unknown_calls} did not tell their tokens.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    },
+    {
+      label: 'Saved by the cache',
+      value: `${formatTokens(totals.saved_tokens)} tokens`,
+      note: `${formatTokens(totals.saved_calls)} calls`,
+    },
+  ]
 
   return (
     <Box>
@@ -200,19 +204,11 @@ const Usage: React.FC = () => {
       </TextField>
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Tile label="Tokens" value={formatTokens(totals.tokens)}>
-          {formatTokens(totals.input_tokens)} input, {formatTokens(totals.output_tokens)} output
-        </Tile>
-        <Tile label="Cost" value={formatCost(totals)}>
-          {!totals.cost_complete && 'Some prices or tokens are unknown'}
-        </Tile>
-        <Tile label="LLM calls" value={formatTokens(totals.calls)}>
-          {totals.failed_calls > 0 && `${totals.failed_calls} failed. `}
-          {totals.unknown_calls > 0 && `${totals.unknown_calls} did not tell their tokens.`}
-        </Tile>
-        <Tile label="Saved by the cache" value={`${formatTokens(totals.saved_tokens)} tokens`}>
-          {formatTokens(totals.saved_calls)} calls
-        </Tile>
+        {tiles.map((tile) => (
+          <Grid item xs={6} md={3} key={tile.label}>
+            <StatTile {...tile} />
+          </Grid>
+        ))}
       </Grid>
 
       {suggestions.length > 0 && (

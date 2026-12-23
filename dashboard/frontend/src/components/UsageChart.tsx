@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Box, Typography } from '@mui/material'
+import { Box, Typography, useTheme } from '@mui/material'
+import { chartColors } from '../theme'
 import { axisMaximum } from '../usageFormat'
+import { useWidth } from './ScoreChart'
 
-const WIDTH = 720
+const MAX_WIDTH = 720
 const HEIGHT = 220
 const LEFT = 56
 const RIGHT = 8
@@ -10,10 +12,6 @@ const TOP = 14
 const BOTTOM = 26
 const GAP = 2
 const MAX_COLUMN = 24
-
-const COLUMN = '#257de0'
-const TEXT = '#666666'
-const GRID = '#e6e6e6'
 
 export interface Column {
   day: string
@@ -34,8 +32,12 @@ interface Props {
 /** A column for each day. The page also has to show the numbers in a table. */
 const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
   const [active, setActive] = useState<number | null>(null)
+  const { ref, width: total } = useWidth()
+  const { palette } = useTheme()
+  const { line, grid } = chartColors(palette.mode)
+  const muted = palette.text.secondary
   const maximum = axisMaximum(Math.max(...columns.map((column) => column.value)))
-  const slot = (WIDTH - LEFT - RIGHT) / columns.length
+  const slot = (total - LEFT - RIGHT) / columns.length
   const width = Math.min(slot - GAP, MAX_COLUMN)
   const center = (index: number) => LEFT + (index + 0.5) * slot
   const y = (value: number) => TOP + (1 - value / maximum) * (HEIGHT - TOP - BOTTOM)
@@ -56,7 +58,7 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
   // The whole height of a day reacts, not only its column.
   const pick = (event: React.MouseEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
-    const position = ((event.clientX - box.left) / box.width) * WIDTH
+    const position = ((event.clientX - box.left) / box.width) * total
     setActive(limit(Math.floor((position - LEFT) / slot)))
   }
 
@@ -68,9 +70,9 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
   }
 
   return (
-    <Box sx={{ position: 'relative', maxWidth: WIDTH }}>
+    <Box ref={ref} sx={{ position: 'relative', maxWidth: MAX_WIDTH }}>
       <svg
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        viewBox={`0 0 ${total} ${HEIGHT}`}
         width="100%"
         role="img"
         tabIndex={0}
@@ -83,8 +85,8 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
       >
         {[0, maximum / 2, maximum].map((tick) => (
           <g key={tick}>
-            <line x1={LEFT} x2={WIDTH - RIGHT} y1={y(tick)} y2={y(tick)} stroke={GRID} />
-            <text x={LEFT - 8} y={y(tick) + 4} textAnchor="end" fontSize={12} fill={TEXT}>
+            <line x1={LEFT} x2={total - RIGHT} y1={y(tick)} y2={y(tick)} stroke={grid} />
+            <text x={LEFT - 8} y={y(tick) + 4} textAnchor="end" fontSize={12} fill={muted}>
               {format(tick)}
             </text>
           </g>
@@ -95,15 +97,15 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
               <path
                 key={day}
                 d={shape(index, value)}
-                fill={COLUMN}
+                fill={line}
                 opacity={active === null || active === index ? 1 : 0.5}
               />
             ),
         )}
-        <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={TEXT}>
+        <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={muted}>
           {columns[0].day}
         </text>
-        <text x={WIDTH - RIGHT} y={HEIGHT - 6} textAnchor="end" fontSize={12} fill={TEXT}>
+        <text x={total - RIGHT} y={HEIGHT - 6} textAnchor="end" fontSize={12} fill={muted}>
           {columns[columns.length - 1].day}
         </text>
       </svg>
@@ -113,7 +115,7 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
           sx={{
             position: 'absolute',
             top: 0,
-            left: `${(center(active) / WIDTH) * 100}%`,
+            left: `${(center(active) / total) * 100}%`,
             transform:
               active > (columns.length - 1) / 2
                 ? 'translateX(calc(-100% - 16px))'
