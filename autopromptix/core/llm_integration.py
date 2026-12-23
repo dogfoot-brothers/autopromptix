@@ -180,7 +180,8 @@ class MockProvider(LLMProvider):
             return self._reply(system_prompt, user_input)
         return (
             f"[Mock response - no LLM was called]\n\nRequest: {user_input}\n\n"
-            "## Summary\n\nSet OPENAI_API_KEY or ANTHROPIC_API_KEY to get real output.\n\n"
+            "## Summary\n\nSet OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY "
+            "to get real output.\n\n"
             "## Next steps\n\n1. Add an API key to .env\n2. Restart AutoPromptix\n"
         )
 

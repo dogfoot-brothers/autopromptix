@@ -248,13 +248,19 @@ def _junit(reports: list[Report]) -> str:
             ElementTree.SubElement(case, "error", message=clean(r["error"]))
             continue
         results = _baseline(r)
+        # The function is what passes or fails. A weak case of one that reached its target is
+        # only noted, or CI systems would call the build failed although the command did not.
+        errors = [] if r["passed"] else [x for x in results if x["error"] is not None]
+        failures = [] if r["passed"] else [
+            x for x in results if x["error"] is None and not x["passed"]
+        ]
         suite = ElementTree.SubElement(
             root,
             "testsuite",
             name=name,
             tests=str(len(results)),
-            failures=str(sum(x["error"] is None and not x["passed"] for x in results)),
-            errors=str(sum(x["error"] is not None for x in results)),
+            failures=str(len(failures)),
+            errors=str(len(errors)),
             time=f"{sum(x['duration'] for x in results):.3f}",
         )
         for x in results:
@@ -265,15 +271,18 @@ def _junit(reports: list[Report]) -> str:
                 name=clean(x["test_name"]),
                 time=f"{x['duration']:.3f}",
             )
-            if x["error"] is not None:
+            message = f"score {x['score']:.2f}, target {r['target_score']:.2f}"
+            if x in errors:
                 ElementTree.SubElement(case, "error", message=clean(x["error"]))
-            elif not x["passed"]:
-                message = f"score {x['score']:.2f}, target {r['target_score']:.2f}"
+            elif x in failures:
                 failure = ElementTree.SubElement(case, "failure", message=message)
                 failure.text = clean(
                     f"Input: {_text(x['input'])}\nExpected: {_text(x['expected_output'])}\n"
                     f"Actual: {_text(x['actual_output'])}"
                 )
+            elif not x["passed"]:
+                note = ElementTree.SubElement(case, "system-out")
+                note.text = clean(f"{message}. {x['error'] or ''}".strip())
     declaration = '<?xml version="1.0" encoding="UTF-8"?>\n'
     return declaration + ElementTree.tostring(root, encoding="unicode") + "\n"
 

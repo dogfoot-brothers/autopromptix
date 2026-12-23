@@ -1,0 +1,10 @@
+# The SQLite database and the test data pools.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: autopromptix-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

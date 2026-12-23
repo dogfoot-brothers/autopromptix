@@ -1,0 +1,25 @@
+// Without the shared library: everything it does, written out.
+pipeline {
+    agent { docker { image 'python:3.13-slim'; args '-u root' } }
+    environment {
+        OPENAI_API_KEY = credentials('openai-api-key')
+    }
+    stages {
+        stage('Prompt tests') {
+            steps {
+                sh 'pip install "autopromptix[openai] @ git+https://github.com/dogfoot-brothers/autopromptix"'
+                sh '''
+                    autopromptix test my_app.py --fail-under 0.8 \
+                        --report autopromptix-report/report.html \
+                        --report autopromptix-report/report.xml
+                '''
+            }
+        }
+    }
+    post {
+        always {
+            junit testResults: 'autopromptix-report/report.xml', allowEmptyResults: true
+            archiveArtifacts artifacts: 'autopromptix-report/*', allowEmptyArchive: true
+        }
+    }
+}

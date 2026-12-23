@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    # There is no login, so only this computer may connect. See docs/DEPLOYMENT.md.
+    # Without users there is no login, so only this computer may connect. See docs/DEPLOYMENT.md.
     ports:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8001:8001"

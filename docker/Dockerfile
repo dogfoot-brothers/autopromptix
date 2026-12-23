@@ -12,7 +12,7 @@ WORKDIR /src
 COPY LICENSE MANIFEST.in README.md setup.py ./
 COPY autopromptix/ autopromptix/
 COPY --from=dashboard /src/autopromptix/static/ autopromptix/static/
-RUN pip install --no-cache-dir ".[ai]" \
+RUN pip install --no-cache-dir ".[ai,server]" \
     && useradd --create-home autopromptix \
     && install -d -o autopromptix /data
 

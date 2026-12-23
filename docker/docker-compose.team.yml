@@ -1,0 +1,36 @@
+# For a team: PostgreSQL, a shared cache of LLM replies, and login from the start.
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.team.yml up --build -d
+services:
+  autopromptix:
+    environment:
+      AUTOPROMPTIX_AUTH: required
+      AUTOPROMPTIX_DATABASE_URL: postgresql://autopromptix:${POSTGRES_PASSWORD:?Set it in .env, letters and digits only}@postgres/autopromptix
+      AUTOPROMPTIX_CACHE: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: autopromptix
+      POSTGRES_DB: autopromptix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, autopromptix, -h, 127.0.0.1]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:8
+    # Only a cache: it may forget everything, and must not fill the memory.
+    command: [redis-server, --save, "", --maxmemory, 256mb, --maxmemory-policy, allkeys-lru]
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

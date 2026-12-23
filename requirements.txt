@@ -1,2 +1,2 @@
-# AutoPromptix with both LLM providers. The dependencies are listed in setup.py.
+# AutoPromptix with the LLM providers. The dependencies are listed in setup.py.
 -e .[ai]

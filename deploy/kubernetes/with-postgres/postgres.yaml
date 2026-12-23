@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: autopromptix-postgres
+spec:
+  serviceName: autopromptix-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: autopromptix-postgres}
+  template:
+    metadata:
+      labels: {app: autopromptix-postgres}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:17
+          ports:
+            - {name: postgres, containerPort: 5432}
+          env:
+            - {name: POSTGRES_USER, value: autopromptix}
+            - {name: POSTGRES_DB, value: autopromptix}
+            # Not the volume itself: it can contain a lost+found folder.
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: autopromptix-postgres, key: password}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, autopromptix, -h, 127.0.0.1]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: autopromptix-postgres
+spec:
+  clusterIP: None
+  selector: {app: autopromptix-postgres}
+  ports:
+    - {name: postgres, port: 5432}

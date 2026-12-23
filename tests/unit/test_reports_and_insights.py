@@ -57,6 +57,18 @@ def test_csv_report(reports):
     assert len(rows) == len(reports[0]["results"]) + 1
 
 
+def test_junit_agrees_with_the_result_of_the_function():
+    @register(test_cases=[("a", "a"), ("b", "other")], target_score=0.5)
+    def half(text):
+        return text
+
+    report = test_runner.run(half._autopromptix_id, auto_improve=False).to_dict()
+    suite = ElementTree.fromstring(render_reports([report], "xml")).find("testsuite")
+    assert (suite.get("tests"), suite.get("failures"), suite.get("errors")) == ("2", "0", "0")
+    assert suite.find(".//failure") is None
+    assert suite.find(".//system-out").text.startswith("score 0.00, target 0.50")
+
+
 def test_junit_report(reports):
     root = ElementTree.fromstring(render_reports(reports, "xml").encode())
     first, second = root
