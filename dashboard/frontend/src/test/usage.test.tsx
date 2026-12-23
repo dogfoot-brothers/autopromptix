@@ -1,0 +1,255 @@
+/** The usage page, and usage in a run's report. */
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import RunReportView from '../components/RunReportView'
+import { SessionProvider } from '../session'
+import * as api from '../services/api'
+import { axisMaximum, daysBetween, formatCost, formatMoney } from '../usageFormat'
+
+vi.mock('../services/api', async (original) => {
+  const real = await original<typeof api>()
+  const kept = ['errorMessage', 'onSessionEnd', 'usageReportUrl']
+  const mocked = Object.fromEntries(
+    Object.entries(real).map(([name, value]) => [name, kept.includes(name) ? value : vi.fn()]),
+  )
+  return mocked as typeof api
+})
+vi.mock('socket.io-client', () => ({ io: () => ({ on: vi.fn(), disconnect: vi.fn() }) }))
+
+const mocks = vi.mocked(api)
+
+const summary: api.UsageSummary = {
+  calls: 3,
+  failed_calls: 0,
+  unknown_calls: 0,
+  input_tokens: 1000,
+  output_tokens: 234,
+  tokens: 1234,
+  cost: 0.5,
+  cost_complete: true,
+  average_seconds: 1.25,
+  saved_calls: 0,
+  saved_tokens: 0,
+  saved_cost: 0,
+}
+const unknown = { ...summary, tokens: null, input_tokens: null, cost: null, cost_complete: false }
+
+const usage: api.UsageStatistics = {
+  since: '2026-01-01',
+  until: '2026-01-07',
+  totals: summary,
+  by_day: [
+    { ...summary, day: '2026-01-02' },
+    { ...unknown, day: '2026-01-07' },
+  ],
+  by_model: [{ ...summary, model: 'small' }],
+  by_function: [{ ...summary, function_id: null }],
+  by_purpose: [{ ...summary, purpose: 'judge' }],
+  models_without_price: ['small'],
+}
+
+const budget: api.Budget = {
+  id: 7,
+  amount: 100,
+  unit: 'tokens',
+  period: 'day',
+  function_id: '',
+  warn_at: 0.8,
+  unknown_usage: 'stop',
+  description: '100 tokens per day for all functions',
+  spent: 90,
+  unknown: false,
+  state: 'warning',
+}
+
+const open = () =>
+  render(
+    <MemoryRouter initialEntries={['/usage']}>
+      <SessionProvider>
+        <App />
+      </SessionProvider>
+    </MemoryRouter>,
+  )
+
+const signIn = (role: api.Role) =>
+  mocks.getMe.mockResolvedValue({
+    login_required: true,
+    user: { username: 'ann', role, created: '2026-01-02 03:04:05' },
+  })
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  signIn('admin')
+  mocks.getUsage.mockResolvedValue(usage)
+  mocks.getUsageSuggestions.mockResolvedValue([])
+  mocks.getPrices.mockResolvedValue([])
+  mocks.getBudgets.mockResolvedValue([budget])
+  mocks.getFunctions.mockResolvedValue([])
+})
+
+describe('Usage', () => {
+  it('shows totals, breakdowns and suggestions', async () => {
+    mocks.getUsageSuggestions.mockResolvedValue([
+      { function_id: 'app.greet', run_id: 'r', kind: 'faster', message: 'v1 is faster.' },
+    ])
+    open()
+    expect(await screen.findByText('1,000 input, 234 output')).toBeTruthy()
+    expect(screen.getByText(/v1 is faster/)).toBeTruthy()
+    expect(within(screen.getByRole('table', { name: 'By model' })).getByText('small')).toBeTruthy()
+    expect(
+      within(screen.getByRole('table', { name: 'By function' })).getByText('no function'),
+    ).toBeTruthy()
+    expect(
+      within(screen.getByRole('table', { name: 'By purpose' })).getByText('Scoring'),
+    ).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Download report' })
+    expect(link.getAttribute('href')).toContain('days=30')
+  })
+
+  it('never shows unknown usage as nothing', async () => {
+    mocks.getUsage.mockResolvedValue({ ...usage, totals: unknown })
+    open()
+    expect(await screen.findByText('Some prices or tokens are unknown')).toBeTruthy()
+    const table = screen.getByRole('table', { name: 'Usage per day' })
+    expect(within(table).getAllByText('unknown').length).toBe(2)
+  })
+
+  it('can be read day by day with the keyboard, in tokens and money', async () => {
+    open()
+    const chart = await screen.findByRole('img', { name: /Tokens on each day/ })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(screen.getByRole('status').textContent).toContain('unknown tokens')
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(screen.getByRole('status').textContent).toContain('No calls')
+    // One day has a known number, so there is one column.
+    expect(chart.querySelectorAll('path').length).toBe(1)
+
+    await userEvent.click(screen.getByLabelText('Show'))
+    await userEvent.click(screen.getByRole('option', { name: 'Cost' }))
+    expect(screen.getByRole('img', { name: /Cost on each day/ })).toBeTruthy()
+  })
+
+  it('loads another period', async () => {
+    open()
+    await userEvent.click(await screen.findByLabelText('Period'))
+    await userEvent.click(screen.getByRole('option', { name: '7 days' }))
+    await waitFor(() => expect(mocks.getUsage).toHaveBeenLastCalledWith(7))
+  })
+
+  it('says when there is nothing yet', async () => {
+    mocks.getUsage.mockResolvedValue({ ...usage, by_day: [] })
+    open()
+    expect(await screen.findByText(/No LLM calls in this period/)).toBeTruthy()
+  })
+
+  it('manages budgets', async () => {
+    open()
+    expect(await screen.findByText('Nearly used up')).toBeTruthy()
+    expect(screen.getByText(/90 tokens \(90%\)/)).toBeTruthy()
+    await userEvent.type(screen.getByLabelText(/Amount/), '5000')
+    await userEvent.click(screen.getByLabelText(/Go on when usage/))
+    await userEvent.click(screen.getByRole('button', { name: 'Add budget' }))
+    expect(mocks.addBudget).toHaveBeenCalledWith({
+      amount: 5000,
+      unit: 'tokens',
+      period: 'day',
+      function_id: '',
+      warn_at: 0.8,
+      unknown_usage: 'allow',
+    })
+    await userEvent.click(screen.getByRole('button', { name: /Delete the budget/ }))
+    expect(mocks.deleteBudget).toHaveBeenCalledWith(7)
+  })
+
+  it('saves a price and computes the costs again', async () => {
+    open()
+    expect(await screen.findByText('Without a price: small')).toBeTruthy()
+    await userEvent.type(screen.getByLabelText(/Model/), 'small')
+    await userEvent.type(screen.getByLabelText(/^Input/), '1.5')
+    await userEvent.type(screen.getByLabelText(/^Output/), '6')
+    await userEvent.click(screen.getByRole('button', { name: 'Save price' }))
+    expect(mocks.setPrice).toHaveBeenCalledWith({
+      model: 'small',
+      input_price: 1.5,
+      output_price: 6,
+      cached_input_price: null,
+      cache_write_price: null,
+    })
+    await waitFor(() => expect(mocks.getUsage).toHaveBeenCalledTimes(2))
+  })
+
+  it('lets only admins change something', async () => {
+    signIn('member')
+    open()
+    expect(await screen.findByText('Nearly used up')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add budget' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save price' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull()
+  })
+})
+
+describe('Run report', () => {
+  const report: api.RunReport = {
+    run_id: 'r1',
+    function_id: 'app.greet',
+    target_score: 0.8,
+    case_count: 2,
+    results: [],
+    versions: [],
+    initial_prompt: null,
+    best_prompt: null,
+    initial_score: 1,
+    best_score: 1,
+    best_parameters: {},
+    notes: [],
+    passed: false,
+    improved: false,
+  }
+
+  it('shows the usage and that a budget stopped it', () => {
+    const by_purpose = [
+      { ...summary, purpose: 'function' },
+      { ...summary, purpose: 'judge', tokens: null },
+    ]
+    render(
+      <RunReportView
+        report={{ ...report, incomplete: true, usage: { ...summary, saved_calls: 1, by_purpose } }}
+      />,
+    )
+    expect(screen.getByText(/Stopped early: score 1.00/)).toBeTruthy()
+    expect(screen.getByText(/Tokens: 1,234 in 3 LLM calls. Cost: \$0.50/).textContent).toContain(
+      'Scoring: unknown',
+    )
+  })
+
+  it('also shows runs of older versions', () => {
+    render(<RunReportView report={report} />)
+    expect(screen.getByText(/Below target/)).toBeTruthy()
+    expect(screen.queryByText(/Tokens/)).toBeNull()
+  })
+})
+
+describe('Formats', () => {
+  it('writes money and unknown costs', () => {
+    expect([0, 0.00001, 0.0123, 1234.5].map(formatMoney)).toEqual([
+      '$0.00',
+      '<$0.0001',
+      '$0.0123',
+      '$1,234.50',
+    ])
+    expect(formatCost({ cost: null, cost_complete: false })).toBe('unknown')
+    expect(formatCost({ cost: 2, cost_complete: false })).toBe('at least $2.00')
+  })
+
+  it('finds days and axes', () => {
+    expect(daysBetween('2026-02-27', '2026-03-01')).toEqual([
+      '2026-02-27',
+      '2026-02-28',
+      '2026-03-01',
+    ])
+    expect([0, 7, 35, 1000, 0.03].map(axisMaximum)).toEqual([1, 8, 40, 1000, 0.04])
+  })
+})

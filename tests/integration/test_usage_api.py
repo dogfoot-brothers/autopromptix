@@ -68,7 +68,8 @@ def test_budgets(client, function_id):
         assert client.patch(url, json=wrong).status_code == 400
     assert client.post("/api/budgets", json={}).status_code == 400
     assert client.delete(url).status_code == 200
-    assert client.delete(url).status_code == client.patch(url, json={"amount": 1}).status_code == 404
+    assert client.delete(url).status_code == 404
+    assert client.patch(url, json={"amount": 1}).status_code == 404
 
 
 def test_an_optimization_without_budget_left(client, function_id):

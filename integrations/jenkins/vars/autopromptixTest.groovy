@@ -3,7 +3,7 @@
  *
  *   autopromptixTest targets: ['my_app.py'], failUnder: 0.8
  *
- * Settings: targets (required), function, failUnder, improve, concurrency,
+ * Settings: targets (required), function, failUnder, improve, concurrency, maxTokens, maxCost,
  * reportDir ('autopromptix-report'), python ('python3'), unstable (true: a missed
  * target makes the build unstable, not failed).
  */
@@ -23,6 +23,12 @@ def call(Map settings) {
     if (settings.concurrency) {
         command << "--concurrency=${settings.concurrency}".toString()
     }
+    if (settings.maxTokens) {
+        command << "--max-tokens=${settings.maxTokens}".toString()
+    }
+    if (settings.maxCost) {
+        command << "--max-cost=${settings.maxCost}".toString()
+    }
     if (settings.improve) {
         command << '--improve'
     }
@@ -39,7 +45,8 @@ def call(Map settings) {
     if (status == 1 && settings.unstable) {
         unstable 'A function missed its target score'
     } else if (status != 0) {
-        error(status == 1 ? 'A function missed its target score' : 'The prompt tests could not run')
+        error([1: 'A function missed its target score', 3: 'A budget ended the prompt tests early']
+            .get(status, 'The prompt tests could not run'))
     }
 }
 

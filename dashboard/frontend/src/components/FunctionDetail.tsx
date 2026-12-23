@@ -47,6 +47,8 @@ const FunctionDetail: React.FC = () => {
 
   if (!details) return loadError ? <ErrorAlert message={loadError} /> : <Loading />
 
+  const completeRuns = details.runs.filter((run) => !run.incomplete)
+
   return (
     <Box>
       <PageHeader title={details.name} subtitle={details.module} />
@@ -103,9 +105,11 @@ const FunctionDetail: React.FC = () => {
           <Typography color="text.secondary">No test runs yet.</Typography>
         ) : (
           <>
-            <Box sx={{ mb: 2 }}>
-              <ScoreChart runs={details.runs} />
-            </Box>
+            {completeRuns.length > 0 && (
+              <Box sx={{ mb: 2 }}>
+                <ScoreChart runs={completeRuns} />
+              </Box>
+            )}
             <RunsTable
               label="Test runs"
               runs={details.runs}

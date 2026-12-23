@@ -1,10 +1,17 @@
 import { Alert, Box, Chip, Typography } from '@mui/material'
 import { RunReport } from '../services/api'
 import { formatScore, formatValue } from '../format'
+import { formatTokens } from '../usageFormat'
+import { RunUsage } from './RunUsage'
 import { DataTable, PromptText } from './ui'
 
 /** Version name of the function exactly as it is. */
 const BASELINE = 'v0'
+
+const versionTokens = ({ input_tokens, output_tokens }: RunReport['versions'][number]) =>
+  typeof input_tokens === 'number' && typeof output_tokens === 'number'
+    ? formatTokens(input_tokens + output_tokens)
+    : 'unknown'
 
 /** The outcome of one test run: scores, the best prompt found, and every case. */
 const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
@@ -14,7 +21,7 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Alert severity={report.passed ? 'success' : 'warning'}>
-        {report.passed ? 'Passed' : 'Below target'}: score {formatScore(report.initial_score)},
+        {report.incomplete ? 'Stopped early' : report.passed ? 'Passed' : 'Below target'}: score {formatScore(report.initial_score)},
         target {formatScore(report.target_score)}.
         {report.improved && ` Best version found: ${formatScore(report.best_score)}.`}
       </Alert>
@@ -23,6 +30,8 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
           {note}
         </Alert>
       ))}
+
+      <RunUsage usage={report.usage} />
 
       {newPrompt && (
         <Box>
@@ -77,7 +86,9 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
           columns={[
             {
               label: 'Version',
-              value: ({ version }) => (version === BASELINE ? `${BASELINE} (unchanged)` : version),
+              value: ({ version, incomplete }) =>
+                (version === BASELINE ? `${BASELINE} (unchanged)` : version) +
+                (incomplete ? ' (stopped early)' : ''),
             },
             { label: 'Score', align: 'right', value: ({ score }) => formatScore(score) },
             {
@@ -85,6 +96,7 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
               align: 'right',
               value: (version) => `${version.passed_cases} / ${report.case_count}`,
             },
+            { label: 'Tokens', align: 'right', value: versionTokens },
           ]}
         />
       )}
