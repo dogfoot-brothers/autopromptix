@@ -33,6 +33,8 @@ Existing databases and pool files keep working. The database gets its new column
 | `evaluate_prompt_quality(prompt, output, ...)` | `evaluate_prompt_quality(output, ...)`; the prompt was never used |
 | `create_greeting_test_pool()`, `create_sentiment_test_pool()` | Removed. Use `TestDataPool(...)` and `add_test_case(...)` |
 | `eventlet`, `rouge-score` | No longer needed |
+| `POST /api/improve/{id}` | `POST /api/functions/{id}/improve`. The old address still works |
+| `StorageManager(db_path)` with SQLite only | The same, or a `postgresql://` or `mongodb://` address |
 
 Scores from 1.0 and 1.1 are not comparable: the metrics were corrected.
 

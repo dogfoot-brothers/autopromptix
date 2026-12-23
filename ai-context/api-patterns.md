@@ -13,16 +13,14 @@ The endpoints, fields and events are described in [docs/API.md](../docs/API.md).
   CORS check.
 - Long work is either a request that waits (running a test) or a Socket.IO stream (optimizing).
 
-## 🔮 Future API Evolution
+## Versions
+- `/api/v1` is fixed. `/api` is the same as the current version.
+- An incompatible change needs `/api/v2`. The version before it stays for at least one more.
+- `@deprecated(since, successor)` in `api/common.py` announces the end of an endpoint in the headers.
 
-### Versioning Strategy
-- URL path versioning: `/api/v2/`
-- Backward compatibility for at least 2 versions
-- Deprecation notices in response headers
-- Migration guides for breaking changes
-
-### Planned Enhancements
-- **GraphQL Endpoint**: Flexible data querying
-- **Batch Operations**: Multiple operations in single request
-- **Webhooks**: Event notifications to external systems
-- **OpenAPI Specification**: Machine-readable API description
+## Adding an endpoint
+- Register it on the blueprint `api`. By default reading takes a viewer and everything else a member;
+  `@needs("admin")` or `@needs("anyone")` changes that.
+- Describe its body in `BODIES` and its query parameters in `QUERIES` of `api/openapi.py`. A test
+  fails if one is missing.
+- `record()` what a team wants to see in the activity log.

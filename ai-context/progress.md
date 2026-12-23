@@ -27,23 +27,29 @@
 - **✅ Improvement Tracking**: Historical improvement suggestions
 - **✅ Function Registry**: Automatic discovery and registration
 
-## 📋 Planned Features (Roadmap)
+## 📋 Roadmap
 
-### Short-term
-- **🔌 Plugin System**: Extensible architecture for custom components
-- **🗄️ Multi-Storage**: PostgreSQL and MongoDB support
-- **🔐 Authentication**: User management and access control
+Implemented in 1.1.0, not released yet:
 
-### Medium-term
-- **🤖 Multi-AI Support**: Gemini (Claude, OpenAI and OpenAI-compatible local servers work)
-- **📊 Reporting**: Automated report generation and export
-- **🔄 CI/CD Integration**: Ready-made GitHub Action and Jenkins plugin (the CLI works in both)
+| Planned | What exists | Where |
+|---|---|---|
+| 🔌 Plugin system | Scorers, providers, databases, report formats | `core/plugins.py` |
+| 🗄️ Multi-storage | PostgreSQL, MongoDB | `core/backends.py` |
+| 🔐 Authentication | Users, three roles, sessions, API tokens | `core/accounts.py`, `api/team.py` |
+| 🤖 Multi-AI support | Gemini, LangChain chat models | `core/llm_integration.py` |
+| 📊 Reporting | HTML, Markdown, CSV, JSON, JUnit | `core/reports.py` |
+| 🔄 CI/CD integration | GitHub Action, Jenkins pipeline step | `action.yml`, `integrations/` |
+| 👥 Team collaboration | Shared server, comments, activity log, webhooks | `api/team.py` |
+| 🧠 Smart insights | Regressions, unstable and failing cases, slowdowns, rules that tend to help | `core/insights.py` |
+| 📱 Mobile app | Installable dashboard for phones, notifications while it is open | `dashboard/frontend/public/` |
+| ☁️ Cloud deployment | Kubernetes manifests | `deploy/kubernetes/` |
 
-### Long-term (6+ Months)
-- **☁️ Cloud Deployment**: Managed service offering
-- **👥 Team Collaboration**: Multi-user workspace features
-- **🧠 Smart Insights**: ML-powered pattern recognition
-- **📱 Mobile App**: Mobile dashboard and notifications
+### Still open
+- **A managed service** needs somebody to run it: accounts, billing, separate data per customer.
+  One server is one workspace today.
+- **A native mobile app, and push to closed apps.** Push needs a push service and stored subscriptions.
+- **Several server processes.** Running optimizations live in memory, and pools are files.
+- **A learned model** in the insights. They follow fixed rules and count what helped before.
 
 ## 🏆 Major Milestones Achieved
 
@@ -71,7 +77,7 @@
 - [x] Score history in the dashboard
 
 ## 🐛 Known Limitations
-- Test cases run one after another.
 - The default score compares words, not meaning. `scorer="llm"` judges meaning.
 - The search for a prompt uses the same cases that measure it, so it can fit them too closely.
-- The server is a single process without login, for internal use.
+- The server is a single process, for internal use.
+- Everybody with a login sees all functions of the server.

@@ -107,11 +107,11 @@ sio.emit('start_optimization', {...})
 
 ## 🏗️ Future Roadmap
 
-- [ ] Prompt version control and history
-- [ ] Team collaboration features
-- [ ] Advanced analytics dashboard
-- [ ] Plugin system for custom evaluators
-- [ ] Batch optimization for multiple prompts
+- [x] Prompt version control and history
+- [x] Team collaboration features
+- [x] Advanced analytics dashboard
+- [x] Plugin system for custom evaluators
+- [x] Batch optimization for multiple prompts
 
 ## 📚 Resources
 

@@ -9,6 +9,10 @@
 | Frontend | `dashboard/frontend/src/test/` | Every page with a mocked API (Vitest, Testing Library) |
 | Package and Docker | `.github/workflows/ci.yml` | Installs the built wheel, starts the servers and the image |
 
+The storage tests run on SQLite and on a stand-in for MongoDB. With `TEST_POSTGRES_URL` or
+`TEST_MONGO_URL` they also run on that server, in a database of their own; the CI job `databases`
+does both.
+
 ## Rules
 - No test needs an API key, the network or existing data. `tests/conftest.py` gives each test its
   own storage, pools, registry and provider.
@@ -21,6 +25,7 @@
 
 ```bash
 python -m pytest                    # everything
+python -m pytest -n auto            # the same on all processor cores
 python -m pytest tests/unit         # without the servers
 python -m pytest --cov              # with coverage
 flake8 .
@@ -30,5 +35,6 @@ npm run lint && npm test && npm run build
 ```
 
 ## Not covered
-- The real OpenAI and Anthropic APIs
+- The real OpenAI, Anthropic and Gemini APIs
+- The Jenkins step
 - Clicking through the dashboard in a real browser. CI only checks that the built page shows up

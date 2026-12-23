@@ -1,13 +1,22 @@
 # Deployment
 
-## Read this first: there is no login
+## Read this first: turn the login on
 
-Everyone who can reach the server can read all stored inputs and outputs, run the loaded functions,
-change the test data pools, and spend your LLM budget. By default it therefore listens only on
-`127.0.0.1`.
+Until you add a user there is no login. Everyone who can reach the server can then read all stored
+inputs and outputs, run the loaded functions, change the test data pools, and spend your LLM budget.
+By default it therefore listens only on `127.0.0.1`.
 
-To share it, keep it on a private address and put a reverse proxy with authentication and TLS in
-front. Do not publish ports 8000 and 8001 to the internet.
+Before other computers can reach it:
+
+1. Set `AUTOPROMPTIX_AUTH=required`. The server then refuses everybody until the first user exists.
+2. Add yourself: `autopromptix user add NAME --role admin`, with the same settings as the server.
+3. Put a reverse proxy with TLS in front. Without TLS, passwords and tokens travel readable.
+
+Prefer a private address all the same. A member can run every loaded function with any input.
+
+A session ends after 30 days, after logging out, or when the password changes. After ten failed logins, a
+name is blocked for 15 minutes from that address. If you lose the password:
+`autopromptix user password NAME`.
 
 ## Docker
 
@@ -20,6 +29,15 @@ Dashboard: http://127.0.0.1:8001, API: http://127.0.0.1:8000. Both ports are pub
 computer only.
 
 The database and the pools are in the volume `autopromptix_data`, mounted at `/data`.
+
+For a team, a second file adds PostgreSQL, a Redis cache of LLM replies, and login from the start.
+Set `POSTGRES_PASSWORD` in `.env` first, with letters and digits only:
+
+```bash
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.team.yml up --build --detach
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.team.yml \
+  exec autopromptix autopromptix user add NAME --role admin
+```
 
 To test your own functions, mount the file and load it:
 
@@ -42,12 +60,16 @@ USER autopromptix
 The image's health check asks port 8001. Override it if you run `serve --mode api` or change the
 port.
 
+## Kubernetes
+
+See [deploy/kubernetes](../deploy/kubernetes/README.md).
+
 ## Without Docker
 
 ```bash
 npm --prefix dashboard/frontend ci
 npm --prefix dashboard/frontend run build
-pip install ".[ai]"
+pip install ".[ai]"          # plus postgres, mongodb, redis, graphql as needed
 autopromptix serve --load my_app.py
 ```
 
@@ -82,14 +104,13 @@ server {
     server_name autopromptix.example.com;
     # ssl_certificate ...
 
-    auth_basic "AutoPromptix";
-    auth_basic_user_file /etc/nginx/autopromptix.htpasswd;
-
     location / {
         proxy_pass http://127.0.0.1:8001;
         proxy_http_version 1.1;
         # Socket.IO compares this with the page's address.
         proxy_set_header Host $http_host;
+        # Marks the session cookie as secure.
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 900s;
@@ -103,15 +124,30 @@ keeps websites from posing as your server by pointing their own name at it (DNS 
 
 If a website on another address calls the API, add it to `AUTOPROMPTIX_CORS_ORIGINS`.
 
+Failed logins are counted per address, and behind a proxy all of them come from the proxy's. Ten
+wrong passwords for a name therefore block that name for everybody for 15 minutes.
+
+## Databases
+
+| `AUTOPROMPTIX_DATABASE_URL` | Extra | Use it |
+|---|---|---|
+| not set: SQLite in `AUTOPROMPTIX_STORAGE_DIR` | none | For one computer |
+| `postgresql://user:password@host/name` | `postgres` | When several computers, such as CI and a server, record into one database |
+| `mongodb://host/name` | `mongodb` | The same, if you already run MongoDB |
+
+Tables are created on first use. Test data pools stay files in `AUTOPROMPTIX_POOLS_DIR`. There is no
+command that moves data from one database to another.
+
 ## Limits
 
 - **One process.** The server is threaded, based on Werkzeug, and meant for a team's internal use.
   Running optimizations live in memory, so do not start several copies behind a load balancer.
-- **SQLite.** Keep the storage folder on a local disk, not on a network share.
+- **SQLite.** With SQLite, keep the storage folder on a local disk, not on a network share.
 
 ## Backup and cleanup
 
-Back up the storage folder and the pools folder. To copy the database while the server runs:
+Back up the storage folder and the pools folder, and PostgreSQL or MongoDB with their own tools. To
+copy a SQLite database while the server runs:
 
 ```bash
 sqlite3 autopromptix_data/autopromptix.db ".backup backup.db"
@@ -130,7 +166,7 @@ python -c "from autopromptix.core import storage; storage.cleanup_old_data(90)"
 
 To watch the quality of your functions, run `autopromptix test my_app.py` on a schedule with the
 same storage folder. Each run appears in the dashboard's score chart, and the exit code tells your
-scheduler when a function falls below its target.
+scheduler when a function falls below its target. A webhook can tell a chat or an alarm system.
 
 ## Upgrading
 
