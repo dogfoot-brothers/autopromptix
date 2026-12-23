@@ -1,4 +1,4 @@
-"""Command line: ``autopromptix serve | test | optimize``."""
+"""Command line: ``autopromptix serve | test | optimize | pool``."""
 
 import argparse
 import getpass
@@ -13,14 +13,14 @@ from pathlib import Path
 from time import sleep as _wait
 from typing import Optional
 
-from . import config
+from . import cli_pool, config
 from .core import accounts, get_provider, get_test_registry, insights, storage, test_runner
 from .core.accounts import ROLES
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
-from .core.reports import prompt_diff, render_reports, write_report
+from .core.reports import pool_label, prompt_diff, render_reports, write_report
 from .core.runtime import run_sync
-from .core.test_data_pool import load_cases
-from .core.test_runner import BASELINE, better_prompt
+from .core.test_data_pool import PRIORITIES, load_cases
+from .core.test_runner import BASELINE, NoMatchingCasesError, better_prompt
 from .core.values import to_json
 from .version import __version__
 
@@ -116,7 +116,7 @@ def test(args) -> int:
     if not function_ids:
         raise ValueError("No matching functions. Decorate them with @autopromptix.test(...)")
 
-    reports, errors = [], {}
+    reports, errors, skipped = [], {}, []
     for function_id in function_ids:
         try:
             report = test_runner.run(
@@ -125,10 +125,18 @@ def test(args) -> int:
                 target_score=args.fail_under,
                 auto_improve=args.improve,
                 concurrency=args.concurrency,
+                priority=args.priority,
             )
             reports.append(report)
+        except NoMatchingCasesError as error:
+            skipped.append(str(error))
         except Exception as error:  # The other functions still get their turn.
             errors[function_id] = str(error) or type(error).__name__
+
+    for text in skipped:
+        print(f"SKIP  {text}", file=sys.stderr)
+    if skipped and not reports and not errors:
+        raise ValueError("Nothing was tested")
 
     failed = sum(not report.passed for report in reports)
     exit_code = 2 if errors else 1 if failed else 0
@@ -143,10 +151,11 @@ def test(args) -> int:
         return exit_code
 
     for report in reports:
+        pool = pool_label(report.to_dict())
         print(
             f"{'PASS' if report.passed else 'FAIL'}  {report.function_id}  "
             f"score {report.initial_score:.2f} (target {report.target_score:.2f}, "
-            f"{report.case_count} cases)"
+            f"{report.case_count} cases{f', {pool}' if pool else ''})"
         )
         for result in report.results:
             if result.prompt_version == BASELINE and not result.passed:
@@ -315,6 +324,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
     p.add_argument("--max-iterations", type=int)
     p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
+    p.add_argument(
+        "--priority",
+        choices=PRIORITIES,
+        help="only cases that are at least this important; functions without any are skipped",
+    )
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
     p.add_argument("--json", action="store_true")
     p.add_argument(
@@ -352,6 +366,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--require", action="append", default=[], metavar="REQUIREMENT")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=optimize)
+
+    cli_pool.add_commands(commands)
 
     users = commands.add_parser("user", help="manage who may use the server")
     actions = users.add_subparsers(dest="action", required=True)

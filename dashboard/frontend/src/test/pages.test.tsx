@@ -110,6 +110,7 @@ beforeEach(() => {
   mocks.getExamples.mockResolvedValue([])
   mocks.getPrompts.mockResolvedValue([])
   mocks.getComments.mockResolvedValue([])
+  mocks.getPoolTemplates.mockResolvedValue([])
   window.scrollTo = vi.fn()
 })
 
@@ -224,27 +225,6 @@ describe('Test pools', () => {
       category: 'general',
       test_cases: [{ input: 'Ann', expected_output: '', description: '' }],
     })
-  })
-
-  it('shows structured cases and adds one', async () => {
-    mocks.getTestPools.mockResolvedValue([pool])
-    mocks.getPoolDetails.mockResolvedValue({
-      ...pool,
-      test_cases: [{ id: '1', input: { name: 'Ann' }, expected_output: null, description: 'Ann' }],
-    })
-    open('/test-pools')
-    await userEvent.click(await screen.findByRole('button', { name: 'View Details' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText(/"name": "Ann"/)).toBeTruthy()
-
-    await userEvent.type(dialog.getByLabelText('Input'), 'Bob')
-    await userEvent.click(dialog.getByRole('button', { name: 'Add' }))
-    expect(mocks.addPoolCase).toHaveBeenCalledWith('greet', {
-      input: 'Bob',
-      expected_output: '',
-      description: '',
-    })
-    await waitFor(() => expect(mocks.getPoolDetails).toHaveBeenCalledTimes(2))
   })
 
   it('reports a failed deletion', async () => {

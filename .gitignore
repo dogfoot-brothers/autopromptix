@@ -313,3 +313,6 @@ build/
 # AutoPromptix
 autopromptix_data/
 autopromptix/static/
+
+# Versions and locks of test data pools
+test_data_pools/.history/

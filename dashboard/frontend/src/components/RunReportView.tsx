@@ -1,6 +1,7 @@
 import { Alert, Box, Chip, Typography } from '@mui/material'
 import { RunReport } from '../services/api'
 import { formatScore, formatValue } from '../format'
+import PoolOfRun from './PoolOfRun'
 import { DataTable, PromptText } from './ui'
 
 /** Version name of the function exactly as it is. */
@@ -17,6 +18,7 @@ const RunReportView: React.FC<{ report: RunReport }> = ({ report }) => {
         {report.passed ? 'Passed' : 'Below target'}: score {formatScore(report.initial_score)},
         target {formatScore(report.target_score)}.
         {report.improved && ` Best version found: ${formatScore(report.best_score)}.`}
+        <PoolOfRun report={report} />
       </Alert>
       {report.notes.map((note) => (
         <Alert key={note} severity="info">

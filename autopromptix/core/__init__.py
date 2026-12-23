@@ -33,6 +33,8 @@ from .llm_integration import (
     set_provider,
 )
 from .plugins import plugins
+from .pool_assistant import PoolAssistant
+from .pool_quality import check_pool
 from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
 from .prompt_optimizer import (
     PromptOptimizer,
@@ -53,7 +55,13 @@ from .scorer import (
     structure_score,
 )
 from .storage import StorageManager
-from .test_data_pool import TestCase, TestDataPool, TestDataPoolManager
+from .test_data_pool import (
+    NotInPoolError,
+    PoolConflictError,
+    TestCase,
+    TestDataPool,
+    TestDataPoolManager,
+)
 from .test_runner import TestResult, TestRunner, TestRunReport
 from .webhooks import Webhooks
 
@@ -63,6 +71,7 @@ accounts = Accounts(storage)
 prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
 test_runner = TestRunner(storage, prompt_improver, test_data_manager)
+pool_assistant = PoolAssistant(test_runner)
 insights = Insights(storage, prompt_improver)
 webhooks = Webhooks(storage)
 test_runner.add_run_callback(webhooks.run_finished)
@@ -94,6 +103,7 @@ __all__ = [
     "prompt_improver",
     "test_runner",
     "test_data_manager",
+    "pool_assistant",
     "insights",
     "webhooks",
     # Classes
@@ -110,6 +120,10 @@ __all__ = [
     "TestDataPoolManager",
     "TestDataPool",
     "TestCase",
+    "PoolAssistant",
+    "PoolConflictError",
+    "NotInPoolError",
+    "check_pool",
     # Optimization
     "PromptOptimizer",
     "optimize_many",

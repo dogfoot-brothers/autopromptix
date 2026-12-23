@@ -26,6 +26,8 @@ TABLES: dict[str, dict[str, str]] = {
     "test_runs": {
         "run_id": "TEXT", "function_id": "TEXT", "initial_score": "REAL", "best_score": "REAL",
         "target_score": "REAL", "case_count": "INTEGER", "report": "TEXT",
+        # NULL: no pool. Without a version: the file of the pool was edited by hand.
+        "pool_name": "TEXT", "pool_version": "INTEGER",
     },
     "test_results": {
         "run_id": "TEXT", "function_id": "TEXT", "test_name": "TEXT", "prompt_version": "TEXT",

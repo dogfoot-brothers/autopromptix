@@ -37,11 +37,12 @@ from ..core.accounts import UnknownUserError, allows
 from ..core.backends import DuplicateError
 from ..core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from ..core.runtime import run_sync
-from ..core.test_data_pool import CASE_GROUPS, TestDataPool
+from ..core.test_data_pool import NotInPoolError, PoolConflictError
 from ..core.test_runner import BASELINE
-from ..core.values import is_number, to_json
+from ..core.values import to_json
 from ..version import __version__
 from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
+from . import pools as _pools  # noqa: F401
 from .common import (
     API_VERSION,
     api,
@@ -126,7 +127,7 @@ def test_function(function_id):
     _require_function(function_id, registered=True)
     data = body(required=False)
     allowed = {"max_iterations": int, "target_score": (int, float), "auto_improve": bool,
-               "test_cases": list, "concurrency": int}  # fmt: skip
+               "test_cases": list, "concurrency": int, "priority": str}  # fmt: skip
     for name, value in data.items():
         if name not in allowed:
             abort(400, f"Unknown setting: {name}")
@@ -231,100 +232,6 @@ def get_stats():
             "system_status": "running",
         }
     )
-
-
-# Test data pools ------------------------------------------------------------
-
-
-def _require_pool(name: str) -> TestDataPool:
-    pool = test_data_manager.load_pool(name)
-    if pool is None:
-        abort(404, "Test data pool not found")
-    return pool
-
-
-def _describe_pool(pool: TestDataPool) -> dict[str, Any]:
-    return {
-        "name": pool.name,
-        "description": pool.description,
-        "category": pool.category,
-        "stats": test_data_manager.get_statistics(pool.name),
-    }
-
-
-def _add_case(pool: TestDataPool, data: Any):
-    if not isinstance(data, dict) or "input" not in data:
-        raise ValueError("Every test case must be an object with an 'input'")
-    weight = data.get("weight", 1.0)
-    if not is_number(weight):
-        raise ValueError("weight must be a number")
-    return pool.add_test_case(
-        data["input"],
-        # An empty field in the web form means that nothing is expected.
-        None if data.get("expected_output") == "" else data.get("expected_output"),
-        data.get("description") or "",
-        weight,
-        data.get("tags") or [],
-        data.get("id"),
-        data.get("type", "test_cases"),
-    )
-
-
-@api.get("/test-pools")
-def list_pools():
-    pools = [_describe_pool(_require_pool(name)) for name in test_data_manager.list_pools()]
-    return jsonify({"pools": pools, "total": len(pools)})
-
-
-@api.get("/test-pools/<name>")
-def get_pool(name):
-    pool = _require_pool(name)
-    return jsonify(
-        {
-            **_describe_pool(pool),
-            "test_cases": [
-                {**vars(case), "type": group}
-                for group in CASE_GROUPS
-                for case in getattr(pool, group)
-            ],
-        }
-    )
-
-
-@api.post("/test-pools")
-def create_pool():
-    data = body()
-    name = data.get("name")
-    if not name:
-        abort(400, "Pool name is required")
-    if test_data_manager.load_pool(name):
-        abort(409, "Test data pool already exists")
-    cases = data.get("test_cases") or []
-    if not isinstance(cases, list):
-        abort(400, "test_cases must be a list")
-    pool = TestDataPool(name, data.get("description") or "", data.get("category") or "general")
-    for case in cases:
-        _add_case(pool, case)
-    test_data_manager.create_pool(pool)
-    record("pool.created", name)
-    return jsonify({"message": "Test data pool created", "pool": _describe_pool(pool)}), 201
-
-
-@api.post("/test-pools/<name>/cases")
-def add_pool_case(name):
-    pool = _require_pool(name)
-    case = _add_case(pool, body())
-    test_data_manager.create_pool(pool)
-    record("pool.changed", name, "case added")
-    return jsonify(vars(case)), 201
-
-
-@api.delete("/test-pools/<name>")
-def delete_pool(name):
-    if not test_data_manager.delete_pool(name):
-        abort(404, "Test data pool not found")
-    record("pool.deleted", name)
-    return jsonify({"message": "Test data pool deleted", "pool_name": name})
 
 
 # Prompt optimization --------------------------------------------------------
@@ -588,6 +495,11 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
     def unknown_user(error):
         return jsonify({"error": str(error)}), 404
 
+    @app.errorhandler(NotInPoolError)
+    def not_in_pool(error):
+        return jsonify({"error": str(error)}), 404
+
+    @app.errorhandler(PoolConflictError)
     @app.errorhandler(DuplicateError)
     def duplicate(error):
         return jsonify({"error": str(error)}), 409

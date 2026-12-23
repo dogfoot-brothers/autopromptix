@@ -4,9 +4,11 @@ import StorageIcon from '@mui/icons-material/Storage'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
 import AssignmentIcon from '@mui/icons-material/Assignment'
-import { deletePool, getPoolDetails, getTestPools, PoolDetails, TestPool } from '../services/api'
+import { useNavigate } from 'react-router-dom'
+import { deletePool, getTestPools, TestPool } from '../services/api'
+import { poolPagePath } from '../format'
 import { useAttempt, useLoad } from '../hooks'
-import { CreatePoolDialog, PoolDetailsDialog } from './PoolDialogs'
+import { CreatePoolDialog } from './PoolDialogs'
 import { CardDescription, EmptyState, ErrorAlert, HoverCard, Loading, PageHeader } from './ui'
 
 const PoolCard: React.FC<{ pool: TestPool; onOpen: () => void; onDelete: () => void }> = ({
@@ -65,9 +67,7 @@ const TestPools: React.FC = () => {
   const { data: pools, error: loadError, reload } = useLoad(getTestPools)
   const { error, attempt } = useAttempt()
   const [creating, setCreating] = useState(false)
-  const [selected, setSelected] = useState<PoolDetails | null>(null)
-
-  const open = (name: string) => attempt(async () => setSelected(await getPoolDetails(name)))
+  const navigate = useNavigate()
 
   const remove = (name: string) => {
     if (!window.confirm(`Are you sure you want to delete pool "${name}"?`)) return
@@ -109,7 +109,7 @@ const TestPools: React.FC = () => {
           <Grid item xs={12} md={6} lg={4} key={pool.name}>
             <PoolCard
               pool={pool}
-              onOpen={() => open(pool.name)}
+              onOpen={() => navigate(poolPagePath(pool.name))}
               onDelete={() => remove(pool.name)}
             />
           </Grid>
@@ -117,16 +117,6 @@ const TestPools: React.FC = () => {
       </Grid>
 
       <CreatePoolDialog open={creating} onClose={() => setCreating(false)} onSaved={reload} />
-      {selected && (
-        <PoolDetailsDialog
-          pool={selected}
-          onClose={() => setSelected(null)}
-          onChanged={(pool) => {
-            setSelected(pool)
-            reload()
-          }}
-        />
-      )}
     </Box>
   )
 }
