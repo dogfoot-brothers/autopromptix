@@ -6,17 +6,6 @@ You decorate a function and give it a few inputs with the output you expect. Aut
 the function, scores what comes back, tries other prompts, and keeps one only if it measured
 better. Every run is stored, so you can see how a function's quality changes over time.
 
-```text
-$ autopromptix test my_app.py --improve
-FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
-      ...
-      Best version found: 1.00
-      Prompt:
-        Decide which team gets the ticket: billing, technical or other.
-
-        Use a short, clearly structured format for the answer.
-```
-
 **It helps you if** your program asks an LLM to classify, extract, summarize or answer, and you want to know
 
 - whether a prompt works, with a number instead of a feeling,
@@ -27,13 +16,47 @@ FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
 
 - A decorator for functions you already have, sync or async, with any model or framework
 - A test and improve loop that measures every prompt on the same cases. It never edits your code
-- Scoring by text similarity, by your own function, or by an LLM as the judge
+- Scoring by equality, by words, by the fields of JSON, by your own function, or by an LLM as the judge
 - Prompt history, reports, and insights into regressions and unstable cases
 - A command line for CI, a web dashboard, and a REST, GraphQL and Socket.IO API
 - Local storage in SQLite without an account or a server. For teams: login, roles, PostgreSQL, webhooks
 - OpenAI, Anthropic, Gemini, LangChain chat models, and plugins for everything else
 - [Claude Code and Codex](docs/CODING_AGENTS.md): use their login instead of an API key, improve `CLAUDE.md`,
   `AGENTS.md` and skills without Python, or let them use AutoPromptix over MCP
+
+## Does it work?
+
+A higher score is easy to get: try enough prompts and one is lucky, or fits your test cases and nothing
+else. So AutoPromptix measures a winner twice, and hides some cases from the LLM that writes the prompts.
+How often a new prompt is adopted, in a simulation in which it is known what the prompt is worth:
+
+| The new prompt | Highest score wins | Measured twice | With held-out cases |
+|---|---|---|---|
+| only fits the cases it was written from | 97% | 77% | 14% |
+| exactly as good as the old one | 40% | 7% | 6% |
+| really better | 98% | 84% | 81% |
+
+The first two lines should be low and the last one high. "Highest score wins" is what you do when you try a
+few prompts by hand and keep the best. Repeat it with `python benchmarks/adoption.py`.
+
+This shows that the decisions are sound. It does not show how much a real LLM improves your prompt, which
+depends on the prompt, the task and the model. [benchmarks/](benchmarks/README.md) measures that with your
+model, on questions that the search never saw. There are no published results yet.
+
+## Is it the right tool?
+
+| | AutoPromptix | [promptfoo](https://www.promptfoo.dev/) | [DSPy](https://dspy.ai/) |
+|---|---|---|---|
+| Made for | Testing the AI functions you have and improving their prompts | Evaluating and red-teaming LLM applications | Building AI programs whose prompts are tuned for you |
+| You write | A decorator on your Python function, or a file with cases for a prompt file | A configuration with prompts, models and checks | Signatures and modules in place of prompts |
+| You get | A new text for your prompt, if it measured better. You decide | Results side by side, and security reports | An optimized program |
+
+- **Take promptfoo** if you want to compare many models, need its large choice of checks or look for security
+  holes, or do not use Python.
+- **Take DSPy** if you start from scratch or can restructure your program, and want the choice between several
+  optimizers.
+- **Take AutoPromptix** if your prompts are already in Python functions or in files such as `CLAUDE.md`, should
+  stay there as readable text, and you want a careful answer to "is this one really better?".
 
 ## Installation
 
@@ -101,22 +124,30 @@ autopromptix serve --load my_app.py     # dashboard on http://127.0.0.1:8001, AP
 
 ## Documentation
 
-### Guides
+### The core
+
+This is all you need to test and improve prompts:
 
 - [Getting started](docs/GETTING_STARTED.md)
 - [Writing tests](docs/WRITING_TESTS.md)
-- [Test data pools](docs/TEST_DATA.md)
 - [Scoring](docs/SCORING.md)
 - [Reading a run report](docs/RUN_REPORTS.md)
-- [Analysis and monitoring](docs/MONITORING.md)
 - [Improving prompts](docs/IMPROVING_PROMPTS.md)
 - [Claude Code and Codex](docs/CODING_AGENTS.md)
+- [Tests in CI](docs/CI.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+### When you need more
+
+Nothing here has to be set up, and you can skip it until you miss it:
+
+- [Test data pools](docs/TEST_DATA.md)
+- [Analysis and monitoring](docs/MONITORING.md)
 - [Token usage, cost and budgets](docs/USAGE_AND_BUDGETS.md)
-- [Tests in CI](docs/CI.md), [Jenkins](integrations/jenkins/README.md)
 - [Working as a team](docs/TEAMS.md)
 - [Writing a plugin](docs/PLUGINS.md)
-- [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md),
+  [Jenkins](integrations/jenkins/README.md)
 
 ### Reference
 

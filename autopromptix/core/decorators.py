@@ -328,8 +328,9 @@ def test(
             Any list counts as a pair, so write a list input as ``{"input": [...]}``.
         test_data_pool: Pool to take cases from (default: one named like the
             function, if it exists).
-        scorer: ``scorer(output, expected) -> 0..1``, ``"llm"`` to have the
-            provider grade each output, or the name of a plugin's scorer.
+        scorer: ``scorer(output, expected) -> 0..1``, or a name: ``"exact"``,
+            ``"contains"``, ``"json"`` for its fields, ``"llm"`` to have the provider
+            grade each output, or the one of a plugin.
         concurrency: Cases to run at the same time (default 1). The function must
             then be safe to call from several threads.
         repeat: How often to run each case (default 1). Its score is the average.

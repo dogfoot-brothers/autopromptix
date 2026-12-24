@@ -11,14 +11,31 @@ from typing import Any, Optional
 
 from .coding_agents import CodingAgentProvider
 from .decorators import test
+from .diagnosis import FREE_TEXT_WORDS
 from .llm_integration import ask_llm, get_provider
 from .runtime import run_sync, use_prompt
+from .scorer import tokenize
+from .test_runner import TestRunner
 from .values import to_text
 
 # Files that coding agents read by themselves, in addition to their own prompt.
 INSTRUCTION_FILES = ("agents.md", "claude.local.md", "claude.md")
 # Settings at the start of skills, commands and agents. They are not part of the prompt.
 _FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?\n---[ \t]*\n\s*", re.DOTALL)
+
+
+def fitting_scorer(cases: list[Any]) -> str:
+    """The scorer for these expected outputs, if nobody chose one.
+
+    Fields are compared one by one. Free text is graded by the LLM, since comparing its words says
+    little. Everything else is short, and there the words do.
+    """
+    expected = [TestRunner._to_case(case, "").expected_output for case in cases]
+    if expected and all(isinstance(value, dict) for value in expected):
+        return "json"
+    texts = [value for value in expected if isinstance(value, str)]
+    free = sum(len(tokenize(text)) >= FREE_TEXT_WORDS for text in texts)
+    return "llm" if free * 2 >= max(len(expected), 1) else "similarity"
 
 
 @dataclass
@@ -74,6 +91,8 @@ class PromptFile:
     ) -> str:
         """Make the file a testable function and return its id.
 
+        Without a ``scorer``, the expected outputs decide, see :func:`fitting_scorer`.
+
         ``provider`` answers the cases, and ``writer`` writes better prompts and grades: both as
         ``provider`` or ``provider:model``. Claude Code and Codex get a ``CLAUDE.md`` or
         ``AGENTS.md`` as such a file, everything else as the system prompt.
@@ -94,5 +113,9 @@ class PromptFile:
         answer.__module__ = "prompt_files"
         answer.__qualname__ = re.sub(r"\W+", "_", place.as_posix()).strip("_")
         answer.__doc__ = f"The prompt in {place.as_posix()}"
-        settings = {"test_cases": cases, "client": writer or provider, "scorer": scorer}
+        settings = {
+            "test_cases": cases,
+            "client": writer or provider,
+            "scorer": scorer or fitting_scorer(cases),
+        }
         return test(**settings)(answer)._autopromptix_id

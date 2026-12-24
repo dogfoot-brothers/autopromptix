@@ -51,6 +51,7 @@ def summary(report: TestRunReport) -> dict[str, Any]:
         "score": report.initial_score,
         "target_score": report.target_score,
         "case_count": report.case_count,
+        "scored_by": sorted({r.metadata.get("scoring") for r in report.results} - {None}),
         "best_score": report.best_score,
         "better_prompt": better,
         "difference": prompt_diff(report.initial_prompt or "", better) if better else None,
@@ -129,7 +130,8 @@ def measure_prompt(
         prompts: Complete other versions of the prompt to compare with the file.
         provider: Who answers: claude-code, codex, openai, anthropic or gemini, also with a model
             like claude-code:haiku. Default: the configured one.
-        scorer: "llm" to grade the meaning. Default: similarity of the words.
+        scorer: similarity (of the words), exact, contains, json (its fields) or llm (grades the
+            meaning, one more request for each answer). Default: what fits the expected outputs.
         target_score: Average score to reach, 0 to 1. Default 0.85.
         concurrency: Cases at the same time. Default 1.
         repeat: How often to run each case. Default 1.
@@ -163,7 +165,8 @@ def improve_prompt(
         provider: Who answers the cases: claude-code, codex, openai, anthropic or gemini, also with
             a model like claude-code:haiku. Default: the configured one.
         writer: Who writes the prompts and grades. Default: the provider.
-        scorer: "llm" to grade the meaning. Default: similarity of the words.
+        scorer: similarity (of the words), exact, contains, json (its fields) or llm (grades the
+            meaning, one more request for each answer). Default: what fits the expected outputs.
         target_score: Average score to reach, 0 to 1. Default 0.85.
         max_iterations: Most versions, including the one in the file.
         concurrency: Cases at the same time. Default 1.

@@ -64,8 +64,8 @@ everything, for example if every case is a rule of its own. Two or three held-ou
 does harm, but prove little: a small difference on them can be luck. Prompts that you give yourself and the
 built-in rules do not depend on the cases, so nothing is held out for them.
 
-In a simulation with 12 cases, a prompt that helped with the shown cases and harmed the others was adopted
-in 13% of the runs instead of 74%. A prompt that really helped was adopted in 78% instead of 85%.
+[A simulation](../benchmarks/README.md#good-decisions) shows what this and the second measurement prevent, and
+what they cost.
 
 ### Check with cases of your own
 

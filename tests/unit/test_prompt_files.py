@@ -10,7 +10,7 @@ import pytest
 
 from autopromptix.cli import main
 from autopromptix.core import coding_agents, get_test_registry, test_runner
-from autopromptix.core.prompt_files import PromptFile
+from autopromptix.core.prompt_files import PromptFile, fitting_scorer
 
 # For a new Python, also where the package is not installed.
 ENVIRONMENT = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[2])}
@@ -100,6 +100,27 @@ def test_only_coding_agents_get_instructions_as_a_file(files, monkeypatch, name,
     assert asked == [{"as_file": True} if as_file else {}]
 
 
+@pytest.mark.parametrize("expected, scorer", [
+    (["good", "bad"], "similarity"),
+    (["Say sorry, and offer a refund within the next five days.", "good"], "llm"),
+    ([{"name": "Ann"}, {"name": "Bo"}], "json"),
+    ([None, None], "similarity"),
+])  # fmt: skip
+def test_the_expected_outputs_choose_the_scorer(expected, scorer):
+    assert fitting_scorer([(f"text {i}", value) for i, value in enumerate(expected)]) == scorer
+
+
+def test_improve_grades_free_text_by_its_meaning(files, fake_llm, capsys):
+    fake_llm(lambda system, user: '{"score": 90}' if "You grade" in system else "It was superb.")
+    case = {"input": "a", "expected_output": "The guest was very happy with the room."}
+    (files / "free.json").write_text(json.dumps([case]))
+    command = ["improve", "SKILL.md", "--cases", "free.json", "--check"]
+    assert main(command) == 0
+    assert "an LLM grades" in capsys.readouterr().err
+    assert main([*command, "--scorer", "similarity"]) == 1
+    assert "an LLM grades" not in capsys.readouterr().err
+
+
 # The command -----------------------------------------------------------------
 
 
@@ -155,6 +176,7 @@ def test_an_agent_can_improve_a_file(files, llm):
     assert found["better_prompt"] == "Say the mood.\nOne word."
     assert "+One word." in found["difference"] and "did not see" in found["held_out"]
     assert found["failed_count"] == 10 and len(found["failed_cases"]) == 8
+    assert found["scored_by"] == ["similarity"]
     assert (files / "SKILL.md").read_bytes() == SKILL.encode()
 
 

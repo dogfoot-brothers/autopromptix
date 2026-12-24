@@ -33,6 +33,10 @@ incompatible changes.
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
+- Scorers by name: `exact`, `contains` and `json`. `autopromptix improve` chooses one that fits the expected
+  outputs
+- [Benchmarks](benchmarks/README.md): how often the search adopts a prompt that is no better, and what a better
+  prompt gains on new cases
 - Claude Code and Codex as providers, with their login instead of an API key
 - `autopromptix improve`: measure and improve prompts in text files, such as `CLAUDE.md`, `AGENTS.md` and skills
 - An MCP server and a skill, so that coding agents can use AutoPromptix ([docs/CODING_AGENTS.md](docs/CODING_AGENTS.md))

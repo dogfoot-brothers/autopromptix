@@ -4,10 +4,11 @@ Every output gets a score from 0 to 1. Which scorer is right depends on what you
 
 | Your function returns | Use |
 |---|---|
-| A label, a number, a fixed text | The default, or a scorer of your own that demands equality |
-| JSON or other structured data | [A scorer of your own](#a-scorer-of-your-own) that compares the fields |
+| A label, a number, a fixed text | [`scorer="exact"`](#scorers-by-name), or the default |
+| JSON | [`scorer="json"`](#scorers-by-name) |
+| Text that must contain something | [`scorer="contains"`](#scorers-by-name) |
 | Free text: a summary, an answer, a mail | [`scorer="llm"`](#an-llm-as-the-judge) |
-| Text that must or must not contain something | A scorer of your own |
+| Something with rules of its own | [A scorer of your own](#a-scorer-of-your-own) |
 | Anything, and you only care that it does not crash | No expected output |
 
 ## The default compares words
@@ -35,23 +36,42 @@ wrapped in extra words, and a prompt that asks for the bare answer solves that.
 Chinese, Japanese and Korean texts are compared by pairs of characters, since their words are not
 reliably separated by spaces.
 
-If a wrong label should never get a part of the points, demand equality:
+## Scorers by name
 
 ```python
 from autopromptix import autopromptix, use_prompt
 
 
-def exact(output, expected):
-    return float(output.strip().lower() == expected)
-
-
-@autopromptix.test(test_cases=[("I love it", "positive")], scorer=exact)
+@autopromptix.test(test_cases=[("I love it", "positive")], scorer="exact")
 def classify(review):
     return my_model(use_prompt("Positive or negative?"), review)
 ```
 
-But a scorer that knows only 0 and 1 gives the search for better prompts less to go by: "almost
-right" looks the same as "completely wrong".
+| Name | Score |
+|---|---|
+| `similarity` | The default, by words |
+| `exact` | 1 if both are equal apart from case and spaces, else 0 |
+| `contains` | 1 if the expected text occurs in the output. For a list of texts, the share that occurs |
+| `json` | Share of the expected fields that have the same value. Other fields do not matter |
+| `llm` | [The grade of an LLM](#an-llm-as-the-judge) |
+
+```python
+from autopromptix import contains_score, exact_score, json_score
+
+exact_score("Positive.", "positive")                                  # 0.00, a full stop too many
+contains_score("We refund you within 5 days.", ["refund", "sorry"])   # 0.50
+contains_score("Not positive at all.", "positive")                    # 1.00, it does not understand "not"
+json_score('{"name": "Ann", "age": 31}', {"name": "Ann", "age": 30})  # 0.50
+json_score('Here it is: {"name": "Ann"}', {"name": "Ann"})            # 0.00, a program cannot read that
+```
+
+They all need an expected output. A scorer that knows only 0 and 1, such as `exact`, gives the search for
+better prompts less to go by: "almost right" looks the same as "completely wrong".
+
+[`autopromptix improve`](CLI.md#autopromptix-improve) chooses by itself if you name none: `json` if you expect
+fields, `llm` if at least half of the expected outputs are free text, otherwise `similarity`. Decorated functions
+do not, because a grade by an LLM costs a request that you did not ask for. The report tells you when free text
+was compared by its words.
 
 ## A scorer of your own
 

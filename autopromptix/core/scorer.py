@@ -1,13 +1,15 @@
 """Scoring functions. Every score is between 0 and 1.
 
 The text metrics compare words, not meaning: a correct paraphrase scores low.
-Use an LLM judge (``scorer="llm"``) when meaning matters.
+Use an LLM judge (``scorer="llm"``) when meaning matters. ``SCORERS`` are the others that a test
+can choose by name.
 """
 
+import json
 import math
 import re
 from collections import Counter
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from rapidfuzz.distance import LCSseq
 
@@ -99,6 +101,56 @@ def similarity_score(output: Any, expected: Any) -> float:
     return (
         cosine_similarity(output_text, expected_text) + rouge_l_score(output_text, expected_text)
     ) / 2
+
+
+def exact_score(output: Any, expected: Any) -> float:
+    """1 if the output is the expected one apart from case and spaces, else 0."""
+    if output == expected:
+        return 1.0
+    texts = [" ".join((to_text(value) or "").lower().split()) for value in (output, expected)]
+    return float(texts[0] == texts[1])
+
+
+def contains_score(output: Any, expected: Any) -> float:
+    """Whether the expected text occurs in the output, as whole words and in any case.
+
+    For a list of texts, the share of them that occur.
+    """
+    wanted = expected if isinstance(expected, (list, tuple, set)) else [expected]
+    words = [to_text(word) or "" for word in wanted]
+    if not any(word.strip() for word in words):
+        raise ValueError("There is no expected text to look for")
+    return keyword_coverage(to_text(output) or "", words)
+
+
+def json_score(output: Any, expected: Any) -> float:
+    """Share of the expected fields that the JSON in the output has with the same value.
+
+    Other fields do not matter. An output that is not JSON gets 0, also if it is JSON with text
+    around it, since a program could not read that either.
+    """
+    if isinstance(expected, str):
+        expected = json.loads(expected)
+    if isinstance(output, str):
+        try:
+            output = json.loads(output)
+        except json.JSONDecodeError:
+            return 0.0
+    if not isinstance(expected, dict) or not expected:
+        return float(output == expected)
+    if not isinstance(output, dict):
+        return 0.0
+    missing = object()
+    return sum(output.get(k, missing) == v for k, v in expected.items()) / len(expected)
+
+
+# By the name that a test gives as its ``scorer``. "llm" needs more than these two arguments.
+SCORERS: dict[str, Callable[[Any, Any], float]] = {
+    "similarity": similarity_score,
+    "exact": exact_score,
+    "contains": contains_score,
+    "json": json_score,
+}
 
 
 def _metrics(output: str, expected_output: str, keywords: Optional[list[str]]) -> dict[str, float]:
