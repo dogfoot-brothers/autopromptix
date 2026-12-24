@@ -115,6 +115,7 @@ beforeEach(() => {
   mocks.getExamples.mockResolvedValue([])
   mocks.getPrompts.mockResolvedValue([])
   mocks.getComments.mockResolvedValue([])
+  mocks.getPoolTemplates.mockResolvedValue([])
   mocks.getInsights.mockResolvedValue([])
   mocks.getFunctions.mockResolvedValue([])
   mocks.getRun.mockResolvedValue(report)
@@ -390,27 +391,6 @@ describe('Test pools', () => {
     })
   })
 
-  it('shows structured cases and adds one', async () => {
-    mocks.getTestPools.mockResolvedValue([pool])
-    mocks.getPoolDetails.mockResolvedValue({
-      ...pool,
-      test_cases: [{ id: '1', input: { name: 'Ann' }, expected_output: null, description: 'Ann' }],
-    })
-    open('/test-pools')
-    await userEvent.click(await screen.findByRole('button', { name: 'View Details' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText(/"name": "Ann"/)).toBeTruthy()
-
-    await userEvent.type(dialog.getByLabelText('Input'), 'Bob')
-    await userEvent.click(dialog.getByRole('button', { name: 'Add' }))
-    expect(mocks.addPoolCase).toHaveBeenCalledWith('greet', {
-      input: 'Bob',
-      expected_output: '',
-      description: '',
-    })
-    await waitFor(() => expect(mocks.getPoolDetails).toHaveBeenCalledTimes(2))
-  })
-
   it('finds pools by their text and category', async () => {
     const other = { ...pool, name: 'refunds', description: 'Money back', category: 'support' }
     mocks.getTestPools.mockResolvedValue([pool, other])
@@ -442,11 +422,16 @@ describe('Optimize', () => {
     reasoning: 'Clear',
   }
   const fire = (name: string, data?: unknown) => act(() => socket.handlers[name](data))
+  // Typing draws this large form again for every key, which took most of the time limit.
+  const fill = async (field: HTMLElement, text: string) => {
+    await userEvent.click(field)
+    await userEvent.paste(text)
+  }
   const start = async () => {
     open('/optimize')
-    await userEvent.type(await screen.findByLabelText(/Request/), 'Write a plan')
+    await fill(await screen.findByLabelText(/Request/), 'Write a plan')
     await userEvent.click(screen.getByRole('button', { name: /More details/ }))
-    await userEvent.type(screen.getByLabelText('Words to avoid'), 'maybe{enter}perhaps')
+    await fill(screen.getByLabelText('Words to avoid'), 'maybe\nperhaps')
     await userEvent.click(screen.getByRole('button', { name: 'Optimize' }))
     fire('connect')
   }

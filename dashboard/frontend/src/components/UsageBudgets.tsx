@@ -94,8 +94,8 @@ export const Budgets: React.FC = () => {
   return (
     <Section title="Budgets">
       <Typography variant="body2" color="text.secondary" gutterBottom>
-        Tests, scoring and prompt improvements stop before the next LLM call when a budget is used
-        up. Days and months are in UTC. Ordinary calls of your functions are not counted.
+        Tests, scoring, prompt improvements and generated test cases stop before the next LLM call
+        when a budget is used up. Days and months are in UTC. Ordinary calls of your functions are not counted.
       </Typography>
       <ErrorAlert message={error ?? loadError} />
       {data?.budgets.length === 0 && <Typography>There are no budgets yet.</Typography>}

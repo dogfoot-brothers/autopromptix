@@ -182,6 +182,8 @@ and when somebody saves one.
 }
 ```
 
+[TEST_DATA.md](TEST_DATA.md#api) lists the requests to edit, import, check, generate and compare.
+
 Only `name`, and `input` in each case, are required. `type` is `test_cases`, `edge_cases` or
 `negative_cases`. Names may contain letters, digits, spaces, `-` and `_`.
 

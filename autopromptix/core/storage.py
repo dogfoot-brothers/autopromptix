@@ -103,6 +103,10 @@ class StorageManager:
         """Save a finished run and its individual results together."""
         now = timestamp()
         run = {name: report[name] for name in _RUN_COLUMNS}
+        pool = report.get("test_pool")
+        if pool:
+            run["pool_name"] = pool["name"]
+            run["pool_version"] = None if pool["modified"] else pool["version"]
         run["incomplete"] = report.get("incomplete", False)
         results = [
             {
@@ -127,7 +131,7 @@ class StorageManager:
 
     def get_runs(self, function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
         """Newest runs first, without the full report."""
-        columns = (*_RUN_COLUMNS, "incomplete", "timestamp")
+        columns = (*_RUN_COLUMNS, "incomplete", "timestamp", "pool_name", "pool_version")
         return self.backend.find("test_runs", _given(function_id=function_id), columns, limit)
 
     def get_run(self, run_id: str) -> Optional[dict[str, Any]]:

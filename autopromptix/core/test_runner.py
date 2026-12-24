@@ -23,7 +23,7 @@ from .runtime import (
 )
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
-from .test_data_pool import TestCase, TestDataPoolManager, load_cases
+from .test_data_pool import PRIORITIES, TestCase, TestDataPool, TestDataPoolManager, load_cases
 from .tokens import CACHED, Ledger
 from .usage import Scope, Usage, current_scope, working
 from .values import is_number, to_plain
@@ -96,6 +96,9 @@ class TestRunReport:
     best_score: float = 0.0  # the best version tried
     best_parameters: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    # Where cases came from: name, version, digest of the content, and modified: the file was
+    # edited by hand since that version.
+    test_pool: Optional[dict[str, Any]] = None
     # Why a budget ended the run early.
     stopped: Optional[str] = None
     # It ended before the unchanged function was measured on every case. The scores are then
@@ -170,6 +173,10 @@ def resolve_expected_output(reference: Any) -> Any:
     return reference
 
 
+class NoMatchingCasesError(ValueError):
+    """A function has test cases, but none with the wanted priority."""
+
+
 class TestRunner:
     """Runs tests and records what they show."""
 
@@ -208,14 +215,17 @@ class TestRunner:
         test_cases: Optional[list] = None,
         concurrency: Optional[int] = None,
         prompts: Optional[list[str]] = None,
+        priority: Optional[str] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
         The unchanged function is measured first (version ``v0``). Every other
         version is compared with it on the same cases. Arguments left at None
         come from the decorator. ``prompts`` are measured in any case, also
-        without ``auto_improve``. When a budget is used up, the run ends before the
-        next LLM call and the report has what was measured until then.
+        without ``auto_improve``. With ``priority`` only cases that are at least
+        this important run. The most important ones always come first. When a budget
+        is used up, the run ends before the next LLM call and the report has what was
+        measured until then.
         """
         prompts = [] if prompts is None else prompts
         if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
@@ -238,9 +248,18 @@ class TestRunner:
             "target_score": target,
         })  # fmt: skip
 
-        cases = self._collect_cases(function_id, entry, test_cases)
+        cases, pool = self._collect_cases(function_id, entry, test_cases)
+        available = len(cases)
+        cases = self._by_priority(function_id, cases, priority)
         report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
         run = _Run(report, entry["function"], metadata, cases, workers)
+        if pool:
+            report.test_pool = pool.identity()
+        if len(cases) < available:
+            run.note(
+                f"Only the {len(cases)} of {available} cases with the priority {priority} or "
+                "higher ran. The score says nothing about the others."
+            )
         if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
             run.note(
                 "Some cases have no expected output and no scorer. They count as 1 when the "
@@ -360,12 +379,13 @@ class TestRunner:
 
     def _collect_cases(
         self, function_id: str, entry: dict[str, Any], extra: Optional[list]
-    ) -> list[TestCase]:
+    ) -> tuple[list[TestCase], Optional[TestDataPool]]:
         """Cases from the call, or else from the decorator and the data pool."""
         metadata = entry["metadata"]
         default_expected = resolve_expected_output(metadata.get("expected_output"))
 
         cases: list[TestCase] = []
+        pool = None
         raw = extra if extra is not None else load_cases(metadata.get("test_cases") or [])
         for number, item in enumerate(raw, 1):
             cases.append(self._to_case(item, f"case_{number}"))
@@ -396,15 +416,37 @@ class TestRunner:
         for case in cases:
             if not is_number(case.weight) or case.weight < 0:
                 raise ValueError(f"The weight of {case.id} must be a number of at least 0")
-        if not any(case.weight for case in cases):
-            raise ValueError("At least one test case needs a weight greater than 0")
 
-        return [
+        cases = [
             case
             if case.expected_output is not None
             else replace(case, expected_output=default_expected)
             for case in cases
         ]
+        return cases, pool
+
+    @staticmethod
+    def _by_priority(
+        function_id: str, cases: list[TestCase], lowest: Optional[str]
+    ) -> list[TestCase]:
+        """The most important cases first, without those below ``lowest``."""
+        for case in cases:
+            if case.priority not in PRIORITIES:
+                raise ValueError(
+                    f"The priority of {case.id} must be one of {', '.join(PRIORITIES)}"
+                )
+        if lowest is not None:
+            if lowest not in PRIORITIES:
+                raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
+            wanted = PRIORITIES[: PRIORITIES.index(lowest) + 1]
+            cases = [case for case in cases if case.priority in wanted]
+            if not cases:
+                raise NoMatchingCasesError(
+                    f"{function_id} has no test cases with the priority {lowest} or higher"
+                )
+        if not any(case.weight for case in cases):
+            raise ValueError("At least one test case needs a weight greater than 0")
+        return sorted(cases, key=lambda case: PRIORITIES.index(case.priority))
 
     @staticmethod
     def _to_case(item: Any, name: str) -> TestCase:
@@ -418,6 +460,8 @@ class TestRunner:
                 weight=item.get("weight", 1.0),
                 tags=item.get("tags", []),
                 description=item.get("description", ""),
+                priority=item.get("priority") or "normal",
+                category=item.get("category") or "",
             )
         # JSON and YAML have no tuples, so a pair may also be a list.
         if isinstance(item, (tuple, list)):

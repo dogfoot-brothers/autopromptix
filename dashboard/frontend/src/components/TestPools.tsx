@@ -4,11 +4,13 @@ import StorageIcon from '@mui/icons-material/Storage'
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
 import SearchOffIcon from '@mui/icons-material/SearchOff'
-import { deletePool, getPoolDetails, getTestPools, PoolDetails, TestPool } from '../services/api'
+import { useNavigate } from 'react-router-dom'
+import { deletePool, getTestPools, TestPool } from '../services/api'
+import { poolPagePath } from '../format'
 import { useAttempt, useLoad, useUrlState } from '../hooks'
 import { useSession } from '../session'
 import ListToolbar from './ListToolbar'
-import { CreatePoolDialog, PoolDetailsDialog } from './PoolDialogs'
+import { CreatePoolDialog } from './PoolDialogs'
 import { CardDescription, EmptyState, ErrorAlert, HoverCard, Loading, PageHeader } from './ui'
 
 const ORDERS: Record<string, { label: string; compare: (a: TestPool, b: TestPool) => number }> = {
@@ -65,13 +67,11 @@ const TestPools: React.FC = () => {
   const { data: pools, error: loadError, reload } = useLoad(getTestPools)
   const { error, attempt } = useAttempt()
   const [creating, setCreating] = useState(false)
-  const [selected, setSelected] = useState<PoolDetails | null>(null)
+  const navigate = useNavigate()
   const { can } = useSession()
   const [search, setSearch] = useUrlState('q')
   const [category, setCategory] = useUrlState('category', 'all')
   const [order, setOrder] = useUrlState('sort', 'name')
-
-  const open = (name: string) => attempt(async () => setSelected(await getPoolDetails(name)))
 
   const remove = (name: string) => {
     if (!window.confirm(`Are you sure you want to delete pool "${name}"?`)) return
@@ -157,7 +157,7 @@ const TestPools: React.FC = () => {
           <Grid item xs={12} sm={6} lg={4} key={pool.name}>
             <PoolCard
               pool={pool}
-              onOpen={() => open(pool.name)}
+              onOpen={() => navigate(poolPagePath(pool.name))}
               onDelete={can('member') ? () => remove(pool.name) : undefined}
             />
           </Grid>
@@ -165,16 +165,6 @@ const TestPools: React.FC = () => {
       </Grid>
 
       <CreatePoolDialog open={creating} onClose={() => setCreating(false)} onSaved={reload} />
-      {selected && (
-        <PoolDetailsDialog
-          pool={selected}
-          onClose={() => setSelected(null)}
-          onChanged={(pool) => {
-            setSelected(pool)
-            reload()
-          }}
-        />
-      )}
     </Box>
   )
 }

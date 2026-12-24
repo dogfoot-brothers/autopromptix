@@ -9,8 +9,10 @@ import pytest
 from autopromptix.core import (
     BudgetExceeded,
     PromptOptimizer,
+    TestDataPool,
     ask_llm,
     insights,
+    pool_assistant,
     report_usage,
     storage,
     test as register,
@@ -368,3 +370,18 @@ def test_work_outside_a_run_is_checked_against_periods(metered):
         asyncio.run(ask_llm("s", "u"))
         with pytest.raises(BudgetExceeded):
             asyncio.run(ask_llm("s", "u"))
+
+
+def test_generated_test_cases_count_and_stop(metered):
+    provider = metered(reply='{"cases": [{"input": "a", "expected_output": "b"}]}')
+    pool = TestDataPool("greetings", "Says hello")
+    usage.budgets.add(1, period="run")  # It belongs to no run.
+    usage.budgets.add(20, period="day")
+    assert len(pool_assistant.generate(pool, 1)["cases"]) == 1
+    (part,) = usage.statistics(1)["by_purpose"]
+    assert (part["purpose"], part["calls"]) == ("test_data", 1)
+    # Other wishes, since the reply to the same request comes from the cache.
+    pool_assistant.generate(pool, 1, instructions="short")
+    with pytest.raises(BudgetExceeded):
+        pool_assistant.generate(pool, 1, instructions="long")
+    assert provider.asked == 2

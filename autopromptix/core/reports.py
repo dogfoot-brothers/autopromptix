@@ -60,6 +60,15 @@ def _text(value: Any) -> str:
     return "" if text is None else text
 
 
+def pool_label(report: Report) -> str:
+    """The pool that cases came from and its version. Empty if there was none."""
+    pool = report.get("test_pool")
+    if not pool:
+        return ""
+    edited = ", edited by hand since" if pool["modified"] else ""
+    return f"pool {pool['name']}, version {pool['version']}{edited}"
+
+
 def _status(report: Report) -> str:
     if report.get("incomplete"):
         return "STOPPED"
@@ -124,6 +133,8 @@ def _markdown(reports: list[Report]) -> str:
         if "error" in r:
             lines.append(f"Could not run: {_cell(r['error'])}")
             continue
+        if pool_label(r):
+            lines += [f"Test data: {_cell(pool_label(r))}", ""]
         failed = [result for result in _baseline(r) if not result["passed"]]
         if failed:
             lines.append("| Failed case | Score | Input | Expected | Actual |")
@@ -191,9 +202,10 @@ def _html(reports: list[Report]) -> str:
             parts.append(f"<p>Could not run: {html.escape(r['error'])}</p></section>")
             continue
         when = f" &middot; {html.escape(r['timestamp'])} UTC" if r.get("timestamp") else ""
+        pool = f" &middot; {html.escape(pool_label(r))}" if pool_label(r) else ""
         parts.append(
             f"<p>Score {r['initial_score']:.2f} &middot; target {r['target_score']:.2f} &middot; "
-            f"best version {r['best_score']:.2f} &middot; {r['case_count']} cases{when}</p>"
+            f"best version {r['best_score']:.2f} &middot; {r['case_count']} cases{pool}{when}</p>"
         )
         parts.append("<h3>Cases</h3>")
         parts.append(

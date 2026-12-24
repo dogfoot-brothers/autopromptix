@@ -7,7 +7,7 @@ Python package (`autopromptix/api/server.py`).
 |---|---|
 | Dashboard | What needs attention and the next step, totals, recent test runs. On a new server: how to get the first result |
 | Functions | Search, filter and sort them. A function's page runs tests, compares a better prompt with the one in the code, and shows the score over time and every past run |
-| Test Pools | Find, create, extend and delete test data pools |
+| Test Pools | Find, create and delete test data pools. A pool's page edits, generates and sorts its cases, checks their quality and keeps versions |
 | Optimize | Turn a request into a better prompt, with live progress |
 | Insights | What stands out, scores per day, download a report |
 | Usage | Tokens and cost of LLM calls per day, model, function and purpose; budgets and prices |

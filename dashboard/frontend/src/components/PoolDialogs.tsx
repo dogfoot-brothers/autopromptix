@@ -18,11 +18,10 @@ import {
 import AddIcon from '@mui/icons-material/Add'
 import DeleteIcon from '@mui/icons-material/Delete'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
-import { addPoolCase, createPool, getPoolDetails, NewTestCase, PoolDetails } from '../services/api'
-import { formatValue } from '../format'
+import { createPool, NewTestCase } from '../services/api'
 import { useAttempt } from '../hooks'
-import { useSession } from '../session'
-import { ErrorAlert, PromptText } from './ui'
+import PoolTemplateField from './PoolTemplateField'
+import { ErrorAlert } from './ui'
 
 const EMPTY_CASE: NewTestCase = { input: '', expected_output: '', description: '' }
 const EMPTY_POOL = {
@@ -67,6 +66,7 @@ interface CreatePoolProps {
 
 export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onSaved }) => {
   const [pool, setPool] = useState(EMPTY_POOL)
+  const [template, setTemplate] = useState('')
   const { error, attempt } = useAttempt()
   const phone = usePhone()
 
@@ -84,8 +84,9 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
 
   const create = () =>
     attempt(async () => {
-      await createPool(pool)
+      await createPool(template ? { ...pool, template } : pool)
       setPool(EMPTY_POOL)
+      setTemplate('')
       onClose()
       onSaved()
     })
@@ -102,6 +103,7 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
         />
         <TextField label="Description" multiline rows={2} {...field('description')} />
         <TextField label="Category" {...field('category')} />
+        <PoolTemplateField value={template} onChange={setTemplate} />
 
         <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
           <Typography variant="h6" component="h3">
@@ -150,84 +152,6 @@ export const CreatePoolDialog: React.FC<CreatePoolProps> = ({ open, onClose, onS
         <Button onClick={create} variant="contained" disabled={!pool.name.trim()}>
           Create Pool
         </Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
-
-interface PoolDetailsProps {
-  pool: PoolDetails
-  onClose: () => void
-  /** Called with the new state of the pool after a case was added. */
-  onChanged: (pool: PoolDetails) => void
-}
-
-export const PoolDetailsDialog: React.FC<PoolDetailsProps> = ({ pool, onClose, onChanged }) => {
-  const [newCase, setNewCase] = useState(EMPTY_CASE)
-  const { error, attempt } = useAttempt()
-  const { can } = useSession()
-  const phone = usePhone()
-
-  const addCase = () =>
-    attempt(async () => {
-      await addPoolCase(pool.name, newCase)
-      setNewCase(EMPTY_CASE)
-      onChanged(await getPoolDetails(pool.name))
-    })
-
-  return (
-    <Dialog open onClose={onClose} maxWidth="md" fullWidth fullScreen={phone}>
-      <DialogTitle>{pool.name} - Test Cases</DialogTitle>
-      <DialogContent>
-        <Typography color="text.secondary" paragraph>
-          {pool.description}
-        </Typography>
-
-        {pool.test_cases.length === 0 && (
-          <Typography color="text.secondary">This pool has no cases yet.</Typography>
-        )}
-        {pool.test_cases.map((testCase) => (
-          <Accordion key={testCase.id}>
-            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-              <Typography sx={{ overflowWrap: 'anywhere' }}>
-                {testCase.description || `Test Case ${testCase.id}`}
-              </Typography>
-            </AccordionSummary>
-            <AccordionDetails>
-              <Typography variant="subtitle2" gutterBottom>
-                Input
-              </Typography>
-              <PromptText>{formatValue(testCase.input)}</PromptText>
-              <Typography variant="subtitle2" gutterBottom sx={{ mt: 2 }}>
-                Expected Output
-              </Typography>
-              <PromptText>{formatValue(testCase.expected_output)}</PromptText>
-            </AccordionDetails>
-          </Accordion>
-        ))}
-
-        {can('member') && (
-          <>
-            <Typography variant="h6" component="h3" sx={{ mt: 3, mb: 2 }}>
-              Add a test case
-            </Typography>
-            <CaseFields value={newCase} onChange={setNewCase} />
-            <Box sx={{ my: 2 }}>
-              <Button
-                variant="outlined"
-                startIcon={<AddIcon />}
-                onClick={addCase}
-                disabled={!newCase.input.trim()}
-              >
-                Add
-              </Button>
-            </Box>
-          </>
-        )}
-        <ErrorAlert message={error} />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
       </DialogActions>
     </Dialog>
   )

@@ -42,6 +42,9 @@ export interface RunSummary {
   best_score: number
   target_score: number
   case_count: number
+  /** Where cases came from. Without a version, its file was edited by hand. */
+  pool_name?: string | null
+  pool_version?: number | null
   /** A budget ended it before every case was measured. The scores are those of the others. */
   incomplete?: boolean | number | null
 }
@@ -124,6 +127,7 @@ export interface RunReport {
   notes: string[]
   passed: boolean
   improved: boolean
+  test_pool?: { name: string; version: number; modified: boolean } | null
   /** Runs of older versions lack these. */
   stopped?: string | null
   incomplete?: RunSummary['incomplete']
@@ -202,15 +206,95 @@ export interface TestPool {
   stats: { total_cases: number }
 }
 
-export interface TestCase {
-  id: string
+export type CaseType = 'test_cases' | 'edge_cases' | 'negative_cases'
+export type Priority = 'high' | 'normal' | 'low'
+
+/** What a person can change in a test case. */
+export interface CaseFields {
   input: unknown
   expected_output: unknown
   description: string
+  weight: number
+  tags: string[]
+  priority: Priority
+  category: string
+  type: CaseType
+}
+
+export interface TestCase extends CaseFields {
+  id: string
 }
 
 export interface PoolDetails extends TestPool {
+  version: number
+  /** The file was edited by hand since that version. */
+  modified: boolean
   test_cases: TestCase[]
+}
+
+export interface PoolTemplate {
+  name: string
+  title: string
+  description: string
+  advice: string
+  total_cases: number
+}
+
+/** Several changes that become one version of the pool. */
+export interface PoolChanges {
+  add?: Partial<CaseFields>[]
+  update?: ({ id: string } & Partial<CaseFields>)[]
+  remove?: string[]
+  note?: string
+  /** The version on the screen. If somebody changed the same case since then, the server refuses. */
+  base_version?: number
+}
+
+export interface PoolIssue {
+  kind: string
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  case_ids: string[]
+}
+
+export interface GeneratedCases {
+  cases: Partial<CaseFields>[]
+  message: string
+  is_mock: boolean
+  function_id: string | null
+}
+
+export interface Classification {
+  changes: {
+    id: string
+    input: unknown
+    before: { category: string; tags: string[] }
+    category: string
+    tags: string[]
+  }[]
+  message: string
+  method: 'llm' | 'rules' | 'none'
+}
+
+export interface PoolVersion {
+  version: number
+  created: string | null
+  author: string | null
+  note: string | null
+  total_cases: number
+}
+
+export interface PoolVersions {
+  current: number | null
+  modified: boolean
+  versions: PoolVersion[]
+}
+
+export interface PoolDifference {
+  details: Record<string, { before: string; after: string }>
+  added: TestCase[]
+  removed: TestCase[]
+  changed: { id: string; fields: (keyof CaseFields)[]; before: TestCase; after: TestCase }[]
 }
 
 export interface NewTestCase {
@@ -348,12 +432,55 @@ export const createPool = async (pool: {
   description: string
   category: string
   test_cases: NewTestCase[]
+  template?: string
 }) => {
   await api.post('/test-pools', pool)
 }
 
-export const addPoolCase = async (name: string, testCase: NewTestCase) => {
-  await api.post(`${poolPath(name)}/cases`, testCase)
+export const getPoolTemplates = async () =>
+  (await api.get<{ templates: PoolTemplate[] }>('/pool-templates')).data.templates
+
+export const changePool = async (
+  name: string,
+  change: { description: string; category: string; base_version: number },
+) => {
+  await api.patch(poolPath(name), change)
+}
+
+export const changePoolCases = async (name: string, changes: PoolChanges) => {
+  await api.post(`${poolPath(name)}/changes`, changes)
+}
+
+export const importPool = async (
+  name: string,
+  file: { content: string; format: string; replace: boolean },
+) =>
+  (
+    await api.post<{ added: number; updated: number; unchanged: number }>(
+      `${poolPath(name)}/import`,
+      file,
+    )
+  ).data
+
+export const getPoolQuality = async (name: string) =>
+  (await api.get<{ issues: PoolIssue[] }>(`${poolPath(name)}/quality`)).data.issues
+
+export const generateCases = async (name: string, count: number, instructions: string) =>
+  (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
+
+export const classifyCases = async (name: string, method: 'auto' | 'rules', overwrite: boolean) =>
+  (await api.post<Classification>(`${poolPath(name)}/classify`, { method, overwrite })).data
+
+export const getPoolVersions = async (name: string) =>
+  (await api.get<PoolVersions>(`${poolPath(name)}/versions`)).data
+
+export const comparePoolVersions = async (name: string, from: number, to: number) =>
+  (
+    await api.get<PoolDifference>(`${poolPath(name)}/versions/compare`, { params: { from, to } })
+  ).data
+
+export const restorePoolVersion = async (name: string, version: number, base_version?: number) => {
+  await api.post(`${poolPath(name)}/versions/${version}/restore`, { base_version })
 }
 
 export const deletePool = async (name: string) => {
@@ -483,6 +610,8 @@ export const deleteBudget = async (id: number) => {
 
 /** Files to download. The browser sends the session along. */
 export const reportUrl = () => '/api/v1/reports?format=html'
+export const poolExportUrl = (name: string, format: string) =>
+  `/api/v1${poolPath(name)}/export?format=${format}`
 export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`
 
 export const usageReportUrl = (days: number) => `/api/v1/usage/report?format=html&days=${days}`

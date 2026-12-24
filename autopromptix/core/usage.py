@@ -19,8 +19,8 @@ from .tokens import CACHED, FAILED, Ledger, check_price, group, summarize
 logger = logging.getLogger(__name__)
 
 # What calls are for: an ordinary call, the function under test, the judge or another scorer,
-# writing better prompts for a function, and optimizing a single prompt.
-PURPOSES = (ORDINARY, "function", "judge", "improver", "optimizer")
+# writing better prompts for a function, optimizing a single prompt, and writing or sorting cases.
+PURPOSES = (ORDINARY, "function", "judge", "improver", "optimizer", "test_data")
 
 _TOKENS = ("input_tokens", "output_tokens", "cached_tokens", "cache_write_tokens")
 

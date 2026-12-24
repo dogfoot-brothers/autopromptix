@@ -6,6 +6,7 @@ import ErrorIcon from '@mui/icons-material/WarningAmber'
 import { RunReport, TestResult } from '../services/api'
 import { formatScore, formatValue } from '../format'
 import { formatTokens } from '../usageFormat'
+import PoolOfRun from './PoolOfRun'
 import PromptComparison from './PromptComparison'
 import { RunUsage } from './RunUsage'
 import { useShowMore } from './ShowMore'
@@ -132,6 +133,7 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
         {!report.improved &&
           tried > 0 &&
           ` ${tried} other ${tried === 1 ? 'version was' : 'versions were'} tried, none was better.`}
+        <PoolOfRun report={report} />
       </Alert>
       {report.notes.map((note) => (
         <Alert key={note} severity="info">

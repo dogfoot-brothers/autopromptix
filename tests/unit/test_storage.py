@@ -129,6 +129,17 @@ def test_a_failed_save_leaves_nothing_behind(storage):
     assert storage.get_runs() == []
 
 
+def test_runs_remember_the_version_of_the_pool(storage):
+    pool = {"name": "greet", "version": 3, "modified": False, "digest": "d"}
+    storage.save_run({**report("r1"), "test_pool": pool})
+    storage.save_run({**report("r2"), "test_pool": {**pool, "modified": True}})
+    storage.save_run(report("r3"))
+    assert [(run["pool_name"], run["pool_version"]) for run in storage.get_runs()] == [
+        (None, None), ("greet", None), ("greet", 3),
+    ]  # fmt: skip
+    assert storage.get_run("r2")["test_pool"]["version"] == 3
+
+
 def test_improvements(storage):
     storage.save_prompt_improvement("f", "a", "b", "why", 0.7)
     storage.save_prompt_improvement("f", "b", "c", "why", 0.9, 0.7)
