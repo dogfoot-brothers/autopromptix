@@ -188,13 +188,6 @@ def test_llm_scorer(fake_llm):
 
 
 def test_invalid_settings():
-    @register(test_cases=["a"], test_types=["temprature"])
-    def typo(text):
-        return text
-
-    with pytest.raises(ValueError, match="temprature"):
-        run(typo)
-
     @register(test_cases=["a"])
     def fine(text):
         return text

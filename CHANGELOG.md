@@ -41,6 +41,11 @@ incompatible changes.
 - CI referred to missing tests, scripts and files
 - Methods of the same name in two classes were mixed up
 - The command line stopped with an error when a run improved only a parameter
+- Decorators: `@autopromptix.test` without parentheses, methods, class and static methods,
+  `functools.partial` and callable objects failed; streaming functions ignored the decorator's
+  settings and were logged before they had run; `@autopromptix` ignored misspelled settings and
+  `config_file`, and its defaults replaced values of another decorator; a decorator between two of
+  ours was left out of tests
 
 ### Security
 - The server listens on `127.0.0.1` by default, and foreign websites can no longer call it, not even
