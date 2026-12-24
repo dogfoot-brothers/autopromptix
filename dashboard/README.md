@@ -10,6 +10,7 @@ Python package (`autopromptix/api/server.py`).
 | Test Pools | Find, create and delete test data pools. A pool's page edits, generates and sorts its cases, checks their quality and keeps versions |
 | Optimize | Turn a request into a better prompt, with live progress |
 | Insights | What stands out, scores per day, download a report |
+| Monitoring | Ordinary calls as they happen, open problems, failures and time per function |
 | Usage | Tokens and cost of LLM calls per day, model, function and purpose; budgets and prices |
 | Team | Users and roles, and who did what |
 | Settings | Password, API tokens, webhooks |

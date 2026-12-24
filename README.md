@@ -189,6 +189,13 @@ rewrite. It stops at the target score, after `max_iterations`, or after two rewr
 did not score better. Without an LLM it tries a few fixed additions (a role, an output format, and
 so on). Additions that helped in earlier runs are tried first.
 
+The highest of several scores is often luck. A version that scores higher is therefore measured a
+second time, together with the version it has to beat, and is adopted only if its lead is larger than
+what two measurements of the same version differ by. The report shows the second score. This takes
+two more rounds of calls per winner. Luck still wins now and then: in a simulation with 12 cases and
+equally good prompts, about 1 run in 10 reported an improvement instead of 5 in 10. With more cases
+or `repeat`, smaller real improvements are found.
+
 The search uses the same cases that measure the result, so a prompt can fit those cases too
 closely. Use enough varied cases, and check the new prompt on others before you rely on it.
 
@@ -338,6 +345,7 @@ not decorate functions that handle secrets.
 
 - [Test data pools](docs/TEST_DATA.md): edit, generate, check and compare test cases
 - [API reference](docs/API.md)
+- [Analysis and monitoring](docs/MONITORING.md): trust in scores, failures, comparing prompts, alerts
 - [Token usage, cost and budgets](docs/USAGE_AND_BUDGETS.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md)
 - [Jenkins](integrations/jenkins/README.md)

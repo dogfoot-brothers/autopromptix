@@ -33,6 +33,9 @@ incompatible changes.
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
+- Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
+  failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
+  and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 

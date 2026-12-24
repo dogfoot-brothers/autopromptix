@@ -23,6 +23,7 @@ took, the function, the test run and what it was for:
 | `improver` | to write a better prompt for a function |
 | `optimizer` | of the prompt optimizer |
 | `test_data` | that write or sort test cases for a pool |
+| `analysis` | that explain failed cases |
 | `call` | everything else, such as your application calling a decorated function |
 
 The tokens are those that the provider reports. OpenAI, Anthropic, Gemini and LangChain models
@@ -122,10 +123,11 @@ autopromptix budget remove 1
 
 In the dashboard, admins manage them on the page **Usage**.
 
-**What counts:** tests, scoring, improving, optimizing, and writing or sorting test cases. Ordinary
-calls (`call`) are neither counted nor stopped, so that a budget for testing cannot break your
-application. For budgets per run, one optimization is a run. Writing test cases belongs to no run,
-so only budgets per day and month limit it.
+**What counts:** tests, scoring, improving, optimizing, writing or sorting test cases, and explaining
+failures. Ordinary calls (`call`) are neither counted nor stopped, so that a budget for testing cannot
+break your application. For budgets per run, one optimization, one comparison and one refactoring
+are a run each. Writing test cases and explaining failures belong to no run, so only budgets per day
+and month limit them.
 
 **When a budget is used up**, the next LLM call is not made and the run ends:
 

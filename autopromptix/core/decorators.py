@@ -24,6 +24,7 @@ _RUNTIME_SETTINGS = ("role", "temperature", "max_tokens", "top_k")
 
 TEST_TYPES = ("basic", "system_prompt", "temperature", "top_k")
 MAX_CONCURRENCY = 64
+MAX_REPEAT = 20
 
 
 def _get_storage():
@@ -227,9 +228,10 @@ def check_settings(settings: dict[str, Any]):
     check_known(test_types, TEST_TYPES, "test types")
     if settings.get("max_iterations", 1) < 1:
         raise ValueError("max_iterations must be at least 1")
-    concurrency = settings.get("concurrency", 1)
-    if not isinstance(concurrency, int) or not 1 <= concurrency <= MAX_CONCURRENCY:
-        raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
+    for name, most in (("concurrency", MAX_CONCURRENCY), ("repeat", MAX_REPEAT)):
+        value = settings.get(name, 1)
+        if not isinstance(value, int) or not 1 <= value <= most:
+            raise ValueError(f"{name} must be between 1 and {most}")
     if not 0 <= settings.get("target_score", 0) <= 1:
         raise ValueError("target_score must be between 0 and 1")
 
@@ -301,6 +303,7 @@ def test(
     test_data_pool: Optional[str] = None,
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
+    repeat: Optional[int] = None,
 ) -> Callable:
     """Register a function for automated testing.
 
@@ -325,6 +328,7 @@ def test(
             provider grade each output, or the name of a plugin's scorer.
         concurrency: Cases to run at the same time (default 1). The function must
             then be safe to call from several threads.
+        repeat: How often to run each case (default 1). Its score is the average.
     """
     if callable(expected_output):  # @autopromptix.test without parentheses
         return test()(expected_output)
@@ -340,6 +344,7 @@ def test(
         "test_data_pool": test_data_pool,
         "scorer": scorer,
         "concurrency": concurrency,
+        "repeat": repeat,
     }
     settings.update(_from_file(config_file))
     return lambda func: _register(func, settings)

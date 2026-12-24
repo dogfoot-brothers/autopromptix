@@ -55,6 +55,12 @@ TABLES: dict[str, dict[str, str]] = {
     "comments": {"run_id": "TEXT", "username": "TEXT", "text": "TEXT"},
     "activity": {"username": "TEXT", "action": "TEXT", "target": "TEXT", "detail": "TEXT"},
     "webhooks": {"url": "TEXT", "events": "TEXT", "secret": "TEXT", "last_status": "TEXT"},
+    "alerts": {
+        "function_id": "TEXT", "kind": "TEXT", "problem": "TEXT", "status": "TEXT",
+        "message": "TEXT", "data": "TEXT", "closed": "TEXT", "last_call": "INTEGER",
+        "username": "TEXT",
+    },
+    "comparisons": {"comparison_id": "TEXT", "function_id": "TEXT", "report": "TEXT"},
     # Calls of an LLM, see tokens.py. "day" is there to group by.
     "llm_usage": {
         "day": "TEXT", "run_id": "TEXT", "function_id": "TEXT", "prompt_version": "TEXT",
@@ -80,6 +86,7 @@ UNIQUE = {
     "users": ("username",),
     "tokens": ("token_hash",),
     "prompt_versions": ("function_id", "version"),
+    "alerts": ("problem",),
     "model_prices": ("model",),
 }
 INDEXES = {
@@ -87,6 +94,7 @@ INDEXES = {
     "test_runs": "function_id",
     "test_results": "function_id",
     "comments": "run_id",
+    "comparisons": "function_id",
     "llm_usage": "timestamp",
 }
 

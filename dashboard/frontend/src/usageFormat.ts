@@ -28,6 +28,7 @@ export const PURPOSES: Record<string, string> = {
   improver: 'Improving prompts',
   optimizer: 'Optimizing prompts',
   test_data: 'Writing and sorting test cases',
+  analysis: 'Explaining failures',
 }
 
 const DAY = 24 * 60 * 60 * 1000

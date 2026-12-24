@@ -29,6 +29,8 @@ EVENTS = (
     "prompt.improved",
     "optimization.completed",
     "comment.added",
+    "alert.opened",
+    "alert.resolved",
     "budget.warning",
     "budget.exceeded",
 )

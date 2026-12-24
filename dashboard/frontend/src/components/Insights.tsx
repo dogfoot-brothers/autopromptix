@@ -4,6 +4,7 @@ import DownloadIcon from '@mui/icons-material/Download'
 import { getInsights, getTimeline, reportUrl } from '../services/api'
 import { formatPercent, formatScore } from '../format'
 import { useLoad } from '../hooks'
+import FailurePatterns from './FailurePatterns'
 import InsightList from './InsightList'
 import { LineChart } from './ScoreChart'
 import { useShowMore } from './ShowMore'
@@ -51,6 +52,8 @@ const Insights: React.FC = () => {
         <InsightList insights={shown} withFunction />
         {button}
       </Section>
+
+      <FailurePatterns />
 
       <Section
         title="Average score per day"

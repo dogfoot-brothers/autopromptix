@@ -14,7 +14,7 @@ const BOTTOM = 26
 
 interface Point {
   key: string
-  /** 0 to 1. */
+  /** 0 to 1, or to `max`. */
   score: number
   /** Text below the chart, for example the time. */
   name: string
@@ -28,6 +28,12 @@ interface LineChartProps {
   /** Oldest first. */
   points: Point[]
   target?: number
+  /** Upper end of the scale. */
+  max?: number
+  /** How values are written. */
+  format?: (value: number) => string
+  /** The same for the scale, where little space is left. */
+  formatTick?: (value: number) => string
 }
 
 /** The width of the element with `ref`. */
@@ -44,7 +50,14 @@ export const useWidth = () => {
 }
 
 /** A score over time. The page also has to show the numbers in a table. */
-export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) => {
+export const LineChart: React.FC<LineChartProps> = ({
+  label,
+  points,
+  target,
+  max = 1,
+  format = formatScore,
+  formatTick = String,
+}) => {
   const [active, setActive] = useState<number | null>(null)
   const { ref, width } = useWidth()
   const { palette } = useTheme()
@@ -54,7 +67,7 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
     points.length === 1
       ? (LEFT + width - RIGHT) / 2
       : LEFT + (index / (points.length - 1)) * (width - LEFT - RIGHT)
-  const y = (score: number) => TOP + (1 - score) * (HEIGHT - TOP - BOTTOM)
+  const y = (score: number) => TOP + (1 - score / max) * (HEIGHT - TOP - BOTTOM)
 
   const last = points[points.length - 1]
   const nameOf = (point: Point) => (width < 480 && point.shortName) || point.name
@@ -90,11 +103,11 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
         onBlur={() => setActive(null)}
         style={{ display: 'block' }}
       >
-        {[0, 0.5, 1].map((tick) => (
+        {[0, max / 2, max].map((tick) => (
           <g key={tick}>
             <line x1={LEFT} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} stroke={grid} />
             <text x={LEFT - 8} y={y(tick) + 4} textAnchor="end" fontSize={12} fill={muted}>
-              {tick}
+              {formatTick(tick)}
             </text>
           </g>
         ))}
@@ -145,7 +158,7 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
           fontWeight={600}
           fill={palette.text.primary}
         >
-          {formatScore(last.score)}
+          {format(last.score)}
         </text>
         <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={muted}>
           {nameOf(points[0])}
@@ -178,7 +191,7 @@ export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) =
           }}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {formatScore(shown.score)}
+            {format(shown.score)}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
             {shown.details}

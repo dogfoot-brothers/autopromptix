@@ -9,7 +9,7 @@ import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from .. import config
 from .backends import Backend, DuplicateError, SQLiteBackend, open_backend
@@ -96,6 +96,73 @@ class StorageManager:
 
     def get_execution_history(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
         return self.backend.find("test_executions", {"function_id": function_id}, limit=limit)
+
+    def get_calls(
+        self,
+        function_id: Optional[str] = None,
+        limit: int = 100,
+        columns: Optional[Iterable[str]] = None,
+    ) -> list[dict[str, Any]]:
+        """The newest calls first, of one function or of all."""
+        where = _given(function_id=function_id)
+        return self.backend.find("test_executions", where, columns, limit)
+
+    # Alerts of the monitoring -----------------------------------------------
+
+    def open_alert(self, function_id: str, kind: str, message: str, data: dict[str, Any]) -> bool:
+        """Record a problem. False if it is already open, also if another server was faster."""
+        try:
+            self._insert(
+                "alerts",
+                function_id=function_id,
+                kind=kind,
+                # Unique, so there is only one open alert for each problem.
+                problem=f"open:{kind}:{function_id}",
+                status="open",
+                message=message,
+                data=to_json(data),
+            )
+        except DuplicateError:
+            return False
+        return True
+
+    def close_alert(
+        self,
+        alert: dict[str, Any],
+        status: str,
+        last_call: Optional[int] = None,
+        username: Optional[str] = None,
+    ) -> bool:
+        """Set ``resolved`` or ``accepted``. False if somebody else closed it first."""
+        values = {
+            "status": status,
+            "problem": f"closed:{alert['id']}",
+            "closed": timestamp(),
+            "last_call": last_call,
+            "username": username,
+        }
+        return self.backend.update("alerts", {"id": alert["id"], "status": "open"}, values) > 0
+
+    def get_alerts(self, limit: Optional[int] = None, **where: Any) -> list[dict[str, Any]]:
+        rows = self.backend.find("alerts", _given(**where), limit=limit)
+        return [
+            {**{k: v for k, v in row.items() if k != "problem"}, "data": json.loads(row["data"])}
+            for row in rows
+        ]
+
+    # Comparisons -----------------------------------------------------------
+
+    def save_comparison(self, comparison: dict[str, Any]):
+        self._insert(
+            "comparisons",
+            comparison_id=comparison["comparison_id"],
+            function_id=comparison["function_id"],
+            report=to_json(comparison),
+        )
+
+    def get_comparisons(self, limit: int = 20, **where: Any) -> list[dict[str, Any]]:
+        rows = self.backend.find("comparisons", where, limit=limit)
+        return [{**json.loads(row["report"]), "timestamp": row["timestamp"]} for row in rows]
 
     # Test runs -------------------------------------------------------------
 
@@ -423,11 +490,11 @@ class StorageManager:
         }
 
     def cleanup_old_data(self, days_old: int = 30):
-        """Delete calls, results, runs and usage older than ``days_old`` days.
+        """Delete calls, results, runs, comparisons and usage older than ``days_old`` days.
 
         Usage stays for at least 31 days, since budgets for the month need it.
         """
         limit = timestamp(timedelta(days=int(days_old)))
-        for table in ("test_executions", "test_results", "test_runs"):
+        for table in ("test_executions", "test_results", "test_runs", "comparisons"):
             self.backend.delete_before(table, limit)
         self.backend.delete_before("llm_usage", min(limit, timestamp(timedelta(days=31))))

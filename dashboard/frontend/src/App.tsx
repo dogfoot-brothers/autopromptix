@@ -14,6 +14,7 @@ const pages = {
   TestPools: () => import('./components/TestPools'),
   PoolPage: () => import('./components/PoolPage'),
   Insights: () => import('./components/Insights'),
+  Monitoring: () => import('./components/Monitoring'),
   Usage: () => import('./components/Usage'),
   Team: () => import('./components/Team'),
   Settings: () => import('./components/Settings'),
@@ -25,6 +26,7 @@ const Optimize = lazy(pages.Optimize)
 const TestPools = lazy(pages.TestPools)
 const PoolPage = lazy(pages.PoolPage)
 const Insights = lazy(pages.Insights)
+const Monitoring = lazy(pages.Monitoring)
 const Usage = lazy(pages.Usage)
 const Team = lazy(pages.Team)
 const Settings = lazy(pages.Settings)
@@ -56,6 +58,7 @@ function App() {
             <Route path="/test-pools" element={<TestPools />} />
             <Route path="/test-pools/:name" element={<PoolPage />} />
             <Route path="/insights" element={<Insights />} />
+            <Route path="/monitoring" element={<Monitoring />} />
             <Route path="/usage" element={<Usage />} />
             <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<Settings />} />

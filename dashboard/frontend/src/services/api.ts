@@ -118,6 +118,8 @@ export interface RunReport {
     input_tokens?: number | null
     output_tokens?: number | null
     incomplete?: boolean
+    /** false: it scored higher, but not clearly so when it was measured again. */
+    confirmed?: boolean | null
   }[]
   initial_prompt: string | null
   best_prompt: string | null
@@ -402,6 +404,155 @@ export interface Webhook {
   last_status: string | null
 }
 
+export interface Diagnosis {
+  test_name: string
+  kind: string
+  label: string
+  explanation: string
+  suggestion: string
+  method: 'rules' | 'llm'
+}
+
+export interface Quality {
+  /** 0 to 1. */
+  trust: number
+  level: 'high' | 'medium' | 'low' | 'none'
+  /** Where the share of passed cases probably lies. */
+  pass_interval: [number, number]
+  attempts: number
+  spread: number | null
+  reasons: { kind: string; severity: 'warning' | 'info'; message: string }[]
+}
+
+export interface FailurePatterns {
+  runs: number
+  cases: number
+  failed_cases: number
+  diagnoses: { kind: string; label: string; cases: number; examples: string[] }[]
+  groups: {
+    dimension: string
+    value: string
+    cases: number
+    failed: number
+    other_cases: number
+    other_failed: number
+    concentrated: boolean
+  }[]
+  concentrations: string[]
+}
+
+export interface Comparison {
+  comparison_id: string
+  timestamp: string
+  group_by: 'tag' | 'type'
+  case_count: number
+  repeat: number
+  is_mock: boolean
+  variants: {
+    label: string
+    score: number
+    passed_cases: number
+    errors: number
+    average_seconds: number
+  }[]
+  scenarios: {
+    name: string
+    cases: number
+    scores: { score: number | null; passed_cases: number; complete: boolean }[]
+    /** Position of the leading variant. null: no one leads. */
+    best: number | null
+    /** Whether the lead is too large to be chance. */
+    clear: boolean
+  }[]
+  /** Only in a single comparison, not in the list. */
+  cases?: {
+    test_name: string
+    input: unknown
+    expected_output: unknown
+    answers: {
+      actual_output: unknown
+      score: number
+      passed: boolean
+      error: string | null
+      diagnosis: string | null
+    }[]
+  }[]
+  notes: string[]
+}
+
+export interface ComparisonRequest {
+  versions: number[]
+  models: string[]
+  group_by: 'tag' | 'type'
+  repeat: number
+}
+
+export interface PromptSuggestion {
+  kind: string
+  message: string
+  details: string[]
+  /** The new prompt, if a rule can write it. */
+  prompt: string | null
+}
+
+export interface RefactoringResult {
+  prompt: string
+  changed: boolean
+  saved_version: number | null
+  original_score: number
+  score: number
+  words_before: number
+  words_after: number
+  steps: { kind: string; message: string; score: number; score_before: number; adopted: boolean }[]
+  notes: string[]
+}
+
+export interface Figures {
+  calls: number
+  failures: number
+  /** null: no call succeeded. */
+  median_seconds: number | null
+  slow_seconds: number | null
+}
+
+export interface MonitoredCall {
+  id: number
+  function_id: string
+  timestamp: string
+  seconds: number
+  success: boolean
+  error: string | null
+  unusual: string | null
+}
+
+export interface MonitoringAlert {
+  id: number
+  function_id: string
+  kind: string
+  status: 'open' | 'resolved' | 'accepted'
+  message: string
+  timestamp: string
+  closed: string | null
+  username: string | null
+}
+
+export interface MonitoringOverview {
+  minutes: number
+  total: Figures
+  truncated: boolean
+  functions: (Figures & {
+    function_id: string
+    unusual: number
+    last_call: string | null
+    calls_missing: number
+    alerts: number
+  })[]
+  timeline: (Figures & { start: string })[]
+  recent_calls: MonitoredCall[]
+  alerts: MonitoringAlert[]
+  limits: { recent: number; past: number; failures_in_a_row: number }
+}
+
 const functionPath = (id: string) => `/functions/${encodeURIComponent(id)}`
 const poolPath = (name: string) => `/test-pools/${encodeURIComponent(name)}`
 
@@ -577,6 +728,51 @@ export const testWebhook = async (id: number) => {
 
 export const deleteWebhook = async (id: number) => {
   await api.delete(`/webhooks/${id}`)
+}
+
+export const getRunAnalysis = async (runId: string) =>
+  (await api.get<{ quality: Quality; diagnoses: Diagnosis[] }>(`/runs/${runId}/analysis`)).data
+
+export const explainRun = async (runId: string) =>
+  (await api.post<{ diagnoses: Diagnosis[]; note: string | null }>(`/runs/${runId}/explain`, {}))
+    .data
+
+export const getFailurePatterns = async (functionId?: string) =>
+  (await api.get<FailurePatterns>('/analytics/failures', { params: { function_id: functionId } }))
+    .data
+
+export const getComparisons = async (id: string) =>
+  (await api.get<{ comparisons: Comparison[] }>(`${functionPath(id)}/comparisons`)).data.comparisons
+
+export const getComparison = async (comparisonId: string) =>
+  (await api.get<Comparison>(`/comparisons/${comparisonId}`)).data
+
+export const compareVersions = async (id: string, request: ComparisonRequest) =>
+  (await api.post<Comparison>(`${functionPath(id)}/comparisons`, request)).data
+
+export const getRefactoring = async (id: string) =>
+  (
+    await api.get<{ prompt: string | null; suggestions: PromptSuggestion[] }>(
+      `${functionPath(id)}/refactoring`,
+    )
+  ).data
+
+export const testRefactoring = async (id: string) =>
+  (await api.post<RefactoringResult>(`${functionPath(id)}/refactoring`, {})).data
+
+export const getMonitoring = async (minutes: number, functionId?: string) =>
+  (await api.get<MonitoringOverview>('/monitoring', { params: { minutes, function_id: functionId } }))
+    .data
+
+export const getAlerts = async (functionId?: string) =>
+  (
+    await api.get<{ alerts: MonitoringAlert[] }>('/monitoring/alerts', {
+      params: { function_id: functionId },
+    })
+  ).data.alerts
+
+export const acceptAlert = async (id: number) => {
+  await api.post(`/monitoring/alerts/${id}/accept`, {})
 }
 
 export const getUsage = async (days: number) =>

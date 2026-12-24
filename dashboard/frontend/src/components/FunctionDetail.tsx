@@ -29,9 +29,13 @@ import { formatScore, formatTime } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
 import { functionStatus } from '../status'
+import CompareVersions from './CompareVersions'
 import CopyButton from './CopyButton'
+import FailurePatterns from './FailurePatterns'
 import InsightList from './InsightList'
 import PromptHistory from './PromptHistory'
+import PromptRefactoring from './PromptRefactoring'
+import RunAnalysis from './RunAnalysis'
 import RunComments from './RunComments'
 import RunReportView from './RunReportView'
 import RunsTable from './RunsTable'
@@ -134,6 +138,9 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
     await Promise.all([reload(), reloadInsights()])
     setJumps((count) => count + 1)
   }
+  // Count new prompt versions, so that the other sections load them.
+  const [adopted, setAdopted] = useState(0)
+  const [saved, setSaved] = useState(0)
 
   const run = async (improve: boolean) => {
     setRunning(improve ? 'improve' : 'test')
@@ -245,6 +252,7 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
           {shown ? (
             <>
               <RunReportView report={shown} currentPrompt={details.current_prompt} />
+              <RunAnalysis key={`analysis ${shown.run_id}`} report={shown} />
               <RunComments key={shown.run_id} runId={shown.run_id} />
             </>
           ) : (
@@ -310,13 +318,21 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
 
       <Box id="prompts" sx={{ scrollMarginTop: 72 }}>
         <PromptHistory
-          key={latest}
+          key={`${latest} ${adopted}`}
           functionId={id}
           currentPrompt={details.current_prompt}
           runnable={details.registered}
           onTested={show}
+          onSaved={() => setSaved((count) => count + 1)}
         />
       </Box>
+      {details.registered && (
+        <>
+          <PromptRefactoring functionId={id} onAdopted={() => setAdopted((count) => count + 1)} />
+          <CompareVersions key={`compare ${latest} ${adopted} ${saved}`} functionId={id} />
+        </>
+      )}
+      <FailurePatterns key={`failures ${latest}`} functionId={id} />
 
       {details.improvements.length > 0 && (
         <Accordion>
