@@ -69,11 +69,20 @@ def batch():
         path = operation.get("path") if isinstance(operation, dict) else None
         if not isinstance(path, str) or not path.startswith("/"):
             abort(400, f"Operation {number} needs a path such as /functions")
-        if path.startswith(("/batch", "/auth/")):
+        if _real_path(path).startswith(("/batch", "/auth/")):
             abort(400, f"Operation {number}: {path} cannot be part of a batch")
         if operation.get("method", "GET") not in ("GET", "POST", "PATCH", "DELETE"):
             abort(400, f"Operation {number}: method must be GET, POST, PATCH or DELETE")
     return jsonify({"results": [_perform(operation) for operation in operations]})
+
+
+def _real_path(path: str) -> str:
+    """The path as the routes see it, so that /%62atch is recognized as /batch."""
+    builder = EnvironBuilder(f"/api/v{API_VERSION}{path}")
+    try:
+        return builder.get_environ()["PATH_INFO"].removeprefix(f"/api/v{API_VERSION}")
+    finally:
+        builder.close()
 
 
 def _perform(operation: dict) -> dict:
