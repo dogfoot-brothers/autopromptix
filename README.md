@@ -39,9 +39,18 @@ How often a new prompt is adopted, in a simulation in which it is known what the
 The first two lines should be low and the last one high. "Highest score wins" is what you do when you try a
 few prompts by hand and keep the best. Repeat it with `python benchmarks/adoption.py`.
 
-This shows that the decisions are sound. It does not show how much a real LLM improves your prompt, which
-depends on the prompt, the task and the model. [benchmarks/](benchmarks/README.md) measures that with your
-model, on questions that the search never saw. There are no published results yet.
+**With a real LLM**, Claude Haiku 4.5, a one-line prompt had to sort the messages of customers by team. The
+search saw 20 of them. These are the right answers on 40 others:
+
+| Run | Old prompt | New prompt |
+|---|---|---|
+| 1 | 31 | 39 |
+| 2 | 32 | 38 |
+| 3 | 34 | 35 |
+
+So the gain differs: it is clear in two runs and could be luck in the third. For a second task, in which the prompt
+was already good, the search changed nothing. These are two small tasks that we wrote ourselves and one model.
+[benchmarks/](benchmarks/README.md) has the prompts and repeats this with your model.
 
 ## Is it the right tool?
 

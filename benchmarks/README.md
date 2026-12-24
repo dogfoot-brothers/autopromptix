@@ -36,7 +36,8 @@ difference or other cases the numbers change. With 400 runs, each number can be 
 python benchmarks/improvement.py --provider claude-code:haiku --output result.json
 ```
 
-This needs a real LLM and about 300 requests for each task. The prompt is improved on the cases in `search.csv`.
+This needs a real LLM. Tickets took about 160 to 200 requests and reviews about 30, more if the search tries more
+prompts. The prompt is improved on the cases in `search.csv`.
 Then the old and the new one answer those in `check.csv`, which neither the search nor the LLM that writes prompts
 ever sees. Only that counts.
 
@@ -48,5 +49,25 @@ ever sees. Only that counts.
 The output has the right answers before and after with the range in which the true share lies (95%), and the
 chance to see such a lead if both prompts were equally good. Below 0.05 it is hardly luck.
 
-**There are no published results yet.** If you publish some, name the model and the date, include the tasks without a
-gain, and keep in mind that the cases were written for this benchmark.
+### Results
+
+Claude Haiku 4.5 (`claude-haiku-4-5-20251001`) through Claude Code answered and wrote the prompts, on 2026-12-24. These
+are all complete runs that were made:
+
+| Task | Score in the search | Old prompt, new cases | New prompt, new cases | Chance |
+|---|---|---|---|---|
+| tickets | 0.70 → 1.00 | 31/40 (62% to 88%) | 39/40 (87% to 100%) | 0.004 |
+| tickets | 0.70 → 0.95 | 32/40 (65% to 90%) | 38/40 (83% to 99%) | 0.016 |
+| tickets | 0.70 → 0.95 | 34/40 (71% to 93%) | 35/40 (74% to 95%) | 0.500 |
+| reviews | 1.00 → 1.00 | 19/20 (76% to 99%) | no better prompt found | |
+
+[results/claude-haiku-4-5.json](results/claude-haiku-4-5.json) has every prompt. What to make of it:
+
+- The score in the search promises more than new cases keep: 0.95 there was 35 of 40 in the third run.
+- The gain differs from run to run, because the LLM writes another prompt each time. All runs use the same 40 cases,
+  so three runs are not three times the evidence.
+- The new prompts are much longer than the old one, and every request pays for that.
+- The cases were written for this benchmark, and the old prompt leaves out the rules on purpose. A prompt that
+  already explains its rules has less to gain.
+
+If you add results, name the model and the date, and include the runs without a gain.

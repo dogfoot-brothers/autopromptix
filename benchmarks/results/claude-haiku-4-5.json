@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-24",
+  "model": "claude-haiku-4-5-20251001",
+  "provider": "claude-code:haiku",
+  "runs": [
+    [
+      {
+        "task": "tickets",
+        "search_cases": 20,
+        "search_before": 0.7,
+        "search_after": 1.0,
+        "prompts_tried": 1,
+        "old_prompt": "Decide which team gets the message of a customer: billing, technical, account, sales or escalation.\nAnswer with only that word, without punctuation.",
+        "new_prompt": "You are a customer support router. Decide which team should receive a customer's message. Choose exactly one of: billing, technical, account, sales, escalation.\n\nDecide by the underlying problem or what the customer needs the team to do. Money-related words such as price, invoice, payment, or cost do not by themselves make a message billing.\n\nTeam definitions:\n- technical: a product, feature, button, download, page, or service is broken, not loading, failing, or behaving incorrectly, even if the broken item is a document or a payment screen.\n- account: login, password, access, profile details, account ownership, or closing or changing the account itself.\n- sales: a question about buying, choosing, or comparing a plan before purchase, including whether a larger or cheaper option or a bulk, team, or multi-year deal exists or what it would cost.\n- billing: an existing charge, invoice amount, receipt, payment method, or refund for a charge the customer already has is wrong or needs action.\n- escalation: a threat of legal action, chargeback, or regulator complaint, a demand for compensation, a complaint about losses the company caused, a request for a manager, or an urgent ultimatum.\n\nIf several teams apply, choose the first that matches in this order: escalation, technical, account, sales, billing.\n\nReply with only the team name in lowercase, with no punctuation and no other text.",
+        "check_before": {
+          "right": 31,
+          "of": 40,
+          "from": 0.62,
+          "to": 0.88
+        },
+        "check_after": {
+          "right": 39,
+          "of": 40,
+          "from": 0.87,
+          "to": 1.0
+        },
+        "chance": 0.004
+      },
+      {
+        "task": "reviews",
+        "search_cases": 12,
+        "search_before": 1.0,
+        "search_after": 1.0,
+        "prompts_tried": 0,
+        "old_prompt": "Is the review positive or negative? Answer with only that word, without punctuation.",
+        "new_prompt": null,
+        "check_before": {
+          "right": 19,
+          "of": 20,
+          "from": 0.76,
+          "to": 0.99
+        }
+      }
+    ],
+    [
+      {
+        "task": "tickets",
+        "search_cases": 20,
+        "search_before": 0.7,
+        "search_after": 0.95,
+        "prompts_tried": 1,
+        "old_prompt": "Decide which team gets the message of a customer: billing, technical, account, sales or escalation.\nAnswer with only that word, without punctuation.",
+        "new_prompt": "You are a customer support router for a SaaS company. Your job is to read a customer message and decide which single internal team should handle it. The teams are:\n\n- billing: payments, charges, invoices, receipts, refunds, subscription price, payment methods, plan changes that affect charges\n- technical: bugs, errors, features not working, buttons or pages that fail, downloads, exports, integrations, outages affecting product use, performance\n- account: login, password, access, user management, profile data, ownership, deleting or changing account settings\n- sales: pricing questions before purchase, plan comparisons, discounts, upgrades or new purchases, contract terms for prospects, demos, which plan is cheaper\n- escalation: threats to cancel or leave, legal action or court, demands for compensation, angry customers citing losses or damages, requests for a manager, or any message where the customer demands immediate action under pressure\n\nRouting rules:\n- Classify by the underlying need the customer is asking the company to meet, not by the words that happen to appear in the message.\n- If the message contains a threat, legal reference, compensation demand, or ultimatum, route to escalation, even if it also mentions a billing or technical problem.\n- When a message is about a product that is broken or not working, route to technical even if it involves an invoice or document the customer cannot access.\n- Choose sales only when the customer is evaluating or considering buying, not when they are an existing customer asking about charges they already pay.\n\nOutput only one of these words: billing, technical, account, sales, escalation. No punctuation, no explanation, no other text.",
+        "check_before": {
+          "right": 32,
+          "of": 40,
+          "from": 0.65,
+          "to": 0.9
+        },
+        "check_after": {
+          "right": 38,
+          "of": 40,
+          "from": 0.83,
+          "to": 0.99
+        },
+        "chance": 0.016
+      }
+    ],
+    [
+      {
+        "task": "tickets",
+        "search_cases": 20,
+        "search_before": 0.7,
+        "search_after": 0.95,
+        "prompts_tried": 2,
+        "old_prompt": "Decide which team gets the message of a customer: billing, technical, account, sales or escalation.\nAnswer with only that word, without punctuation.",
+        "new_prompt": "Decide which team gets the message of a customer: billing, technical, account, sales or escalation.\n\nApply these rules in order:\n1. If the customer threatens to cancel, leave, sue, file a chargeback, go public, sets an ultimatum or deadline for a fix or refund, or demands compensation or damages for losses they attribute to our failure or outage, choose escalation, even when the message is also about billing or a technical problem.\n2. billing: charges, payments, refunds without a threat, invoice amounts, payment methods, renewals and subscription fees already owed.\n3. technical: the product or a feature does not work or behaves incorrectly, including buttons, downloads, exports, errors, crashes, slowness or broken integrations.\n4. account: login, sign-in, password, profile details, ownership or access to the account, unauthorized use of the account, and changes to account security or settings.\n5. sales: questions before purchase or about plan options, pricing comparisons, discounts, upgrades, quotes, or which plan suits a need.\n\nIf more than one category could apply and rule 1 does not apply, choose the category that matches the main action the customer needs.\n\nAnswer with only that word, without punctuation.",
+        "check_before": {
+          "right": 34,
+          "of": 40,
+          "from": 0.71,
+          "to": 0.93
+        },
+        "check_after": {
+          "right": 35,
+          "of": 40,
+          "from": 0.74,
+          "to": 0.95
+        },
+        "chance": 0.5
+      }
+    ]
+  ]
+}
