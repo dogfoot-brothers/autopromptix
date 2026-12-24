@@ -156,32 +156,35 @@ def import_cases(
     def content(case: dict[str, Any]) -> str:
         return to_json([case[name] for name in ("input", "expected_output", "type")])
 
-    contents = {content(case): case_id for case_id, case in before.items()}
-    result = {"added": 0, "updated": 0, "unchanged": 0}
-    seen = set()
+    # Read all ids of the file first: a new case without one must not get any of them.
+    parsed: list[tuple[Optional[str], dict[str, Any]]] = []
+    given: dict[str, dict[str, Any]] = {}
     for number, data in enumerate(cases, 1):
         scratch = TestDataPool(pool.name)
         has_id = data.get("id") not in (None, "")
         try:
             case_id = add_case(scratch, data).id
-            if has_id and case_id in seen:
+            if has_id and case_id in given:
                 raise ValueError(f"the id {case_id} is there twice")
         except ValueError as error:
             raise ValueError(f"Case {number}: {error}") from error
         fields = {name: scratch.cases_by_id()[case_id][name] for name in CASE_FIELDS}
-        if not has_id:
-            case_id = contents.get(content(fields))
-            if case_id in present and content(present[case_id]) != content(fields):
-                case_id = None  # The file changed that case.
-            case_id = case_id or pool.free_id({**before, **present})
-            if case_id in present:
+        parsed.append((case_id if has_id else None, fields))
+        if has_id:
+            given[case_id] = fields
+
+    contents = {content(case): case_id for case_id, case in {**before, **given}.items()}
+    result = {"added": 0, "updated": 0, "unchanged": 0}
+    for case_id, fields in parsed:
+        if case_id is None:
+            case_id = contents.get(content(fields)) or pool.free_id({**before, **given, **present})
+            if case_id in present or case_id in given:
                 result["unchanged"] += 1
                 continue
         if case_id in present:
             pool.update_test_case(case_id, fields)
         else:
             add_case(pool, {"id": case_id, **fields})
-        seen.add(case_id)
         old, new = before.get(case_id), {"id": case_id, **fields}
         result["added" if old is None else "unchanged" if old == new else "updated"] += 1
         present[case_id] = new

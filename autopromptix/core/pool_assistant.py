@@ -37,7 +37,7 @@ def functions_using(pool_name: str) -> list[str]:
     return [
         function_id
         for function_id, entry in get_test_registry().items()
-        if pool_name == (entry["metadata"].get("test_data_pool") or entry["function"].__name__)
+        if pool_name == (entry["metadata"].get("test_data_pool") or function_id.rpartition(".")[2])
     ]
 
 
