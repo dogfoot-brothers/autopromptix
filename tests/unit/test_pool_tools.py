@@ -1,5 +1,6 @@
 """Files, templates, quality and proposals for test data pools."""
 
+import functools
 import json
 
 import pytest
@@ -8,7 +9,7 @@ from autopromptix.core import MockProvider, check_pool, pool_assistant, set_prov
 from autopromptix.core import TestDataPool as Pool
 from autopromptix.core import test as register
 from autopromptix.core import test_data_manager as manager
-from autopromptix.core.pool_assistant import classify_by_rules
+from autopromptix.core.pool_assistant import classify_by_rules, functions_using
 from autopromptix.core.pool_files import (
     add_case,
     export_pool,
@@ -89,6 +90,44 @@ def test_importing_cases_without_ids():
     cases, _ = read_cases('{"input": "a"}\n{"input": "b"}\n{"input": "a"}\n{"input": "c"}', "jsonl")
     assert import_cases(pool, cases) == {"added": 3, "updated": 0, "unchanged": 1}
     assert list(pool.cases_by_id()) == ["p_001", "p_002", "p_003"]
+
+
+def test_ids_given_later_in_the_file_are_left_free():
+    pool = Pool("p")
+    cases = [{"input": "a"}, {"id": "p_001", "input": "b"}, {"id": "p_002", "input": "c"}]
+    assert import_cases(pool, cases) == {"added": 3, "updated": 0, "unchanged": 0}
+    inputs = {case_id: case["input"] for case_id, case in pool.cases_by_id().items()}
+    assert len(inputs) == 3 and inputs["p_001"] == "b" and inputs["p_002"] == "c"
+    assert import_cases(pool, cases) == {"added": 0, "updated": 0, "unchanged": 3}
+
+
+def test_a_case_whose_id_the_file_gives_to_another_one_is_kept():
+    pool = Pool("p")
+    import_cases(pool, [{"input": "a"}])
+    result = import_cases(pool, [{"input": "a"}, {"id": "p_001", "input": "b"}])
+    assert result == {"added": 1, "updated": 1, "unchanged": 0}
+    assert sorted(case["input"] for case in pool.cases_by_id().values()) == ["a", "b"]
+
+
+def test_an_id_that_is_there_twice():
+    cases = [{"id": "x", "input": "a"}, {"input": "b"}, {"id": "x", "input": "c"}]
+    with pytest.raises(ValueError, match="Case 3: the id x is there twice"):
+        import_cases(Pool("p"), cases)
+
+
+def test_functions_without_a_name_use_pools_too():
+    class Shop:
+        def __call__(self, text):
+            return text
+
+    def answer(text, tone):
+        return text
+
+    partial = register(functools.partial(answer, tone="calm"))
+    called = register(Shop())
+    assert functions_using("answer") == [partial._autopromptix_id]
+    assert functions_using("Shop") == [called._autopromptix_id]
+    assert functions_using("other") == []
 
 
 @pytest.mark.parametrize(
