@@ -75,6 +75,18 @@ def pool_label(report: Report) -> str:
     return f"pool {pool['name']}, version {pool['version']}{edited}"
 
 
+def describe_held_out(report: Report) -> str:
+    """How a better version did on the cases that the LLM did not see. Empty if there is none."""
+    held_out = report.get("held_out")  # Runs of older versions have none.
+    if not held_out or not report["improved"]:
+        return ""
+    count = len(held_out["cases"])
+    return (
+        f"{count} {'case' if count == 1 else 'cases'} that the LLM did not see: "
+        f"{held_out['initial_score']:.2f} before, {held_out['best_score']:.2f} now"
+    )
+
+
 def _status(report: Report) -> str:
     if report.get("incomplete"):
         return "STOPPED"
@@ -157,6 +169,8 @@ def _markdown(reports: list[Report]) -> str:
         if better_prompt(r):
             lines += ["", f"A better prompt was found ({r['best_score']:.2f}):", ""]
             lines.append(_fence(r["best_prompt"]))
+        if describe_held_out(r):
+            lines += ["", _cell(describe_held_out(r))]
         for name, value in r["best_parameters"].items():
             lines += ["", f"Best {_cell(name)}: {_cell(value)}"]
         if describe_usage(r):
@@ -183,8 +197,11 @@ pre { background: #8881; padding: .8rem; border-radius: 6px; white-space: pre-wr
 
 
 def _version_name(version: dict[str, Any]) -> str:
-    unclear = version.get("confirmed") is False
-    return version["version"] + (" (no clear lead)" if unclear else "")
+    if version.get("confirmed") is False:
+        return f"{version['version']} (no clear lead)"
+    if version.get("overfitted"):
+        return f"{version['version']} (worse on unseen cases)"
+    return version["version"]
 
 
 def _version_tokens(version: dict[str, Any]) -> str:
@@ -218,6 +235,8 @@ def _html(reports: list[Report]) -> str:
             f"<p>Score {r['initial_score']:.2f} &middot; target {r['target_score']:.2f} &middot; "
             f"best version {r['best_score']:.2f} &middot; {r['case_count']} cases{pool}{when}</p>"
         )
+        if describe_held_out(r):
+            parts.append(f"<p>{html.escape(describe_held_out(r))}</p>")
         parts.append("<h3>Cases</h3>")
         parts.append(
             _table(

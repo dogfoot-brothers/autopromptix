@@ -33,6 +33,12 @@ incompatible changes.
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
+- Claude Code and Codex as providers, with their login instead of an API key
+- `autopromptix improve`: measure and improve prompts in text files, such as `CLAUDE.md`, `AGENTS.md` and skills
+- An MCP server and a skill, so that coding agents can use AutoPromptix ([docs/CODING_AGENTS.md](docs/CODING_AGENTS.md))
+- A model can be chosen wherever a provider is named: `openai:gpt-4o`
+- Held-out cases: the LLM that writes prompts does not see a quarter of the cases, and a prompt that does
+  worse on them is not adopted. `holdout` and `--holdout` change the share
 - Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
   failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
   and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))

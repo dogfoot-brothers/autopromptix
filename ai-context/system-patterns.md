@@ -95,7 +95,7 @@ Ordinary call of a decorated function → Call log
 
 ### Improvement Cycle
 ```
-Weakest results → Prompt Improver (LLM, or rules) → Measured on the same cases → Kept if better → User copies it into the code
+Weakest results → Prompt Improver (LLM, or rules) → Measured on the same cases, some of which the LLM does not see → Kept if better → User copies it into the code
 ```
 
 ### Dashboard Interaction

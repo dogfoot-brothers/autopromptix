@@ -237,6 +237,26 @@ describe('Run report', () => {
     expect(screen.getByText(/v0 \(unchanged\)/).textContent).toContain('Best')
   })
 
+  it('shows how the versions did on cases that the LLM did not see', () => {
+    const version = { passed_cases: 1, prompt: null, parameters: {}, confirmed: true }
+    const versions = [
+      { ...version, version: 'v0', score: 0.5 },
+      { ...version, version: 'v1', score: 0.9, overfitted: true },
+      { ...version, version: 'v2', score: 0.8, overfitted: false },
+    ]
+    const held_out = { cases: ['a', 'b'], initial_score: 0.4, best_score: 0.7 }
+    const { rerender } = render(
+      <RunReportView report={{ ...report, versions, held_out, improved: true }} />,
+    )
+    expect(screen.getByText(/v1 \(worse on unseen cases\)/).textContent).not.toContain('Best')
+    expect(screen.getByText(/^v2/).textContent).toContain('Best')
+    expect(screen.getByText(/did not see/).textContent).toBe(
+      'On the 2 cases that the LLM did not see: score 0.40 before, 0.70 now.',
+    )
+    rerender(<RunReportView report={{ ...report, versions, held_out }} />)
+    expect(screen.queryByText(/did not see/)).toBeNull()
+  })
+
   it('also shows runs of older versions', () => {
     render(<RunReportView report={report} />)
     expect(screen.getByText(/Below target/)).toBeTruthy()

@@ -8,7 +8,7 @@ import logging
 import signal
 import sys
 import traceback
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from time import sleep as _wait
 from typing import Optional
@@ -33,9 +33,11 @@ from .core.accounts import ROLES
 from .core.budgets import BudgetExceeded
 from .core.comparison import GROUPINGS
 from .core.diagnosis import diagnose_run, explain_failures
+from .core.prompt_files import PromptFile
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from .core.quality import assess
 from .core.reports import (
+    describe_held_out,
     describe_usage,
     pool_label,
     prompt_diff,
@@ -164,6 +166,7 @@ def test(args) -> int:
                 concurrency=args.concurrency,
                 repeat=args.repeat,
                 priority=args.priority,
+                holdout=args.holdout,
             )
             reports.append(report)
         except NoMatchingCasesError as error:
@@ -175,7 +178,51 @@ def test(args) -> int:
         print(f"SKIP  {text}", file=sys.stderr)
     if skipped and not reports and not errors:
         raise ValueError("Nothing was tested")
+    return _show_tests(args, reports, errors)
 
+
+def improve(args) -> int:
+    """Exit code 0: the prompt, or the better one that was found, reaches the target."""
+    file = PromptFile.read(args.file)
+    if get_provider(args.provider).is_mock:
+        raise ValueError(
+            "This needs an LLM. Set an API key, or use the login of Claude Code or Codex with "
+            "--provider claude-code or --provider codex"
+        )
+    function_id = file.register(load_cases(args.cases), args.provider, args.writer, args.scorer)
+    report = test_runner.run(
+        function_id,
+        max_iterations=args.max_iterations,
+        target_score=args.target,
+        auto_improve=not args.check,
+        concurrency=args.concurrency,
+        repeat=args.repeat,
+        holdout=args.holdout,
+    )
+    exit_code = _show_tests(args, [report], {}, as_diff=True)
+    better = better_prompt(report.to_dict())
+    if not better:
+        return exit_code
+    if args.write:
+        file.write(better)
+        print(f"Wrote the better prompt to {args.file}", file=sys.stderr)
+    else:
+        print(f"{args.file} was not changed. --write does that.", file=sys.stderr)
+    return 0 if exit_code == 1 and report.best_score >= report.target_score else exit_code
+
+
+def serve_mcp(args) -> int:
+    from .mcp_server import create_server
+
+    server = create_server()
+    with redirect_stdout(sys.stderr):  # The output belongs to the protocol.
+        _load_all(args.targets)
+    server.run()
+    return 0
+
+
+def _show_tests(args, reports: list, errors: dict[str, str], as_diff: bool = False) -> int:
+    """Print and write what the runs found. Returns the exit code of ``autopromptix test``."""
     failed = sum(not report.passed for report in reports)
     stopped = any(report.stopped for report in reports)
     exit_code = 2 if errors else cli_usage.OVER_BUDGET if stopped else 1 if failed else 0
@@ -207,9 +254,13 @@ def test(args) -> int:
         _print_quality(assess(stored))
         if report.improved:
             print(f"      Best version found: {report.best_score:.2f}")
+            if describe_held_out(report.to_dict()):
+                print(f"      {describe_held_out(report.to_dict())}")
             prompt = better_prompt(report.to_dict())
             if prompt:
-                print("      Prompt:\n        " + prompt.replace("\n", "\n        "))
+                title = "Changes" if as_diff else "Prompt"
+                text = prompt_diff(report.initial_prompt, prompt) if as_diff else prompt
+                print(f"      {title}:\n        " + text.replace("\n", "\n        "))
             for name, value in report.best_parameters.items():
                 print(f"      {name}: {value}")
         used = describe_usage(report.to_dict())
@@ -219,8 +270,9 @@ def test(args) -> int:
             print(f"      Note: {note}")
     for function_id, error in errors.items():
         print(f"ERROR {function_id}  {error}")
-    summary = f"\n{len(reports) - failed} passed, {failed} failed"
-    print(summary + (f", {len(errors)} could not run" if errors else ""))
+    if not as_diff:
+        summary = f"\n{len(reports) - failed} passed, {failed} failed"
+        print(summary + (f", {len(errors)} could not run" if errors else ""))
     return exit_code
 
 
@@ -525,29 +577,72 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(run=serve)
 
+    def add_run_options(p):
+        p.add_argument(
+            "--max-iterations", type=int, help="most prompt versions to try (default: 10)"
+        )
+        p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
+        p.add_argument("--repeat", type=int, help="how often to run each case (default: 1)")
+        p.add_argument(
+            "--holdout",
+            type=float,
+            metavar="SHARE",
+            help="share of the cases, 0 to 0.5, that the LLM does not see when it writes a prompt "
+            "(default: 0.25 from 8 cases on)",
+        )
+        p.add_argument("--json", action="store_true", help="print full reports as JSON")
+        p.add_argument(
+            "--report",
+            action="append",
+            default=[],
+            metavar="FILE",
+            help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
+        )
+        cli_usage.add_limits(p)
+
     p = commands.add_parser("test", help="test decorated functions; exit code 1 on failure")
     p.add_argument("targets", nargs="+", metavar="FILE_OR_MODULE")
     p.add_argument("--function", help="only this function (name or full id)")
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
-    p.add_argument("--max-iterations", type=int, help="most prompt versions to try (default: 10)")
-    p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
-    p.add_argument("--repeat", type=int, help="how often to run each case (default: 1)")
     p.add_argument(
         "--priority",
         choices=PRIORITIES,
         help="only cases that are at least this important; functions without any are skipped",
     )
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
-    p.add_argument("--json", action="store_true", help="print full reports as JSON")
-    p.add_argument(
-        "--report",
-        action="append",
-        default=[],
-        metavar="FILE",
-        help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
-    )
-    cli_usage.add_limits(p)
+    add_run_options(p)
     p.set_defaults(run=test)
+
+    p = commands.add_parser(
+        "improve", help="improve the prompt in a text file, such as CLAUDE.md or a skill"
+    )
+    p.add_argument("file", help="the file with the prompt")
+    p.add_argument(
+        "--cases", required=True, metavar="FILE",
+        help="inputs and expected outputs as .csv, .json, .jsonl or .yaml",
+    )  # fmt: skip
+    p.add_argument(
+        "--provider", metavar="NAME[:MODEL]",
+        help="who answers the cases: claude-code, codex, openai, anthropic, gemini or a plugin's",
+    )  # fmt: skip
+    p.add_argument(
+        "--writer", metavar="NAME[:MODEL]",
+        help="who writes better prompts and grades (default: the provider)",
+    )  # fmt: skip
+    p.add_argument("--scorer", help="llm, or the name of a plugin's (default: similarity)")
+    p.add_argument("--target", type=float, metavar="SCORE", help="0 to 1 (default: 0.85)")
+    p.add_argument("--check", action="store_true", help="only measure the prompt")
+    p.add_argument("--write", action="store_true", help="put a better prompt into the file")
+    add_run_options(p)
+    p.set_defaults(run=improve)
+
+    p = commands.add_parser(
+        "mcp", help="serve Claude Code, Codex and other MCP clients over standard input and output"
+    )
+    p.add_argument(
+        "targets", nargs="*", metavar="FILE_OR_MODULE", help="with decorated functions to offer"
+    )
+    p.set_defaults(run=serve_mcp)
 
     p = commands.add_parser("report", help="write a report about recorded test runs")
     p.add_argument("--function", help="only this function (full id)")

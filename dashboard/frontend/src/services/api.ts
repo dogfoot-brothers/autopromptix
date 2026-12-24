@@ -120,6 +120,8 @@ export interface RunReport {
     incomplete?: boolean
     /** false: it scored higher, but not clearly so when it was measured again. */
     confirmed?: boolean | null
+    /** It scored higher, but lower on the cases that the LLM did not see. */
+    overfitted?: boolean
   }[]
   initial_prompt: string | null
   best_prompt: string | null
@@ -130,6 +132,8 @@ export interface RunReport {
   passed: boolean
   improved: boolean
   test_pool?: { name: string; version: number; modified: boolean } | null
+  /** The cases that the LLM did not see when it wrote prompts, and the scores on them. */
+  held_out?: { cases: string[]; initial_score: number; best_score: number } | null
   /** Runs of older versions lack these. */
   stopped?: string | null
   incomplete?: RunSummary['incomplete']

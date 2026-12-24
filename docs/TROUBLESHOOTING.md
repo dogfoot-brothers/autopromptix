@@ -155,6 +155,15 @@ The provider was chosen by `AUTOPROMPTIX_PROVIDER` or `client`, but it has no ke
 The package of the provider is missing. Install it, or the extra with the name of the provider:
 `pip install "autopromptix[openai]"`, with the source you installed from.
 
+### `... is not installed: no command `...` found`
+
+The provider `claude-code` or `codex` needs the command of [Claude Code or Codex](CODING_AGENTS.md) on your `PATH`.
+
+### `... failed: ...`
+
+Claude Code or Codex could not answer, and the rest of the message is its own. If it names a login, sign in again with
+`claude auth login` or `codex login`. A login in the desktop app does not count for the command.
+
 ### `Unknown provider '...'. Choose one of: ...`
 
 A typing error in `AUTOPROMPTIX_PROVIDER` or `client`, or a plugin that was not loaded.

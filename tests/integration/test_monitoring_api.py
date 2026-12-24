@@ -46,6 +46,9 @@ def test_analysis_of_a_run(client, function_id):
     assert client.post("/api/runs/x/explain", json={}).status_code == 404
     for bad in ("2", True, 0):
         assert client.post(url, json={"repeat": bad}).status_code == 400
+    for bad in (-0.1, 0.6, "0.2", True):
+        assert client.post(url, json={"holdout": bad}).status_code == 400
+    assert client.post(url, json={"auto_improve": False, "holdout": 0.2}).status_code == 200
 
 
 def test_comparisons(client, function_id):

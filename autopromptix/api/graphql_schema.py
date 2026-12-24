@@ -68,6 +68,8 @@ SCHEMA = build_schema(
       case_count: Int!
       "The pool that cases came from: name, version, modified, digest."
       test_pool: JSON
+      "The cases that the LLM did not see: cases, initial_score, best_score."
+      held_out: JSON
       passed: Boolean!
       improved: Boolean!
       initial_prompt: String

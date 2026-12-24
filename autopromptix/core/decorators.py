@@ -232,6 +232,8 @@ def check_settings(settings: dict[str, Any]):
         value = settings.get(name, 1)
         if not isinstance(value, int) or not 1 <= value <= most:
             raise ValueError(f"{name} must be between 1 and {most}")
+    if not 0 <= (settings.get("holdout") or 0) <= 0.5:
+        raise ValueError("holdout must be between 0 and 0.5")
     if not 0 <= settings.get("target_score", 0) <= 1:
         raise ValueError("target_score must be between 0 and 1")
 
@@ -304,6 +306,7 @@ def test(
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
     repeat: Optional[int] = None,
+    holdout: Optional[float] = None,
 ) -> Callable:
     """Register a function for automated testing.
 
@@ -312,7 +315,8 @@ def test(
             of a file (``./output.txt/@L31``). Used for cases without their own.
         test_types: Extra sweeps: ``system_prompt``, ``temperature``, ``top_k``.
         client: Provider that writes improved prompts (``openai``, ``anthropic``,
-            ``gemini``, ``mock`` or a plugin's). Default: chosen from the available API keys.
+            ``gemini``, ``claude-code``, ``codex``, ``mock`` or a plugin's), also with a
+            model like ``openai:gpt-4o``. Default: chosen from the available API keys.
         max_iterations: Most prompt versions to try (default 10).
         target_score: Stop improving at this average score (default 0.85).
         auto_improve: Whether a run may try improved prompts (default True).
@@ -329,6 +333,9 @@ def test(
         concurrency: Cases to run at the same time (default 1). The function must
             then be safe to call from several threads.
         repeat: How often to run each case (default 1). Its score is the average.
+        holdout: Share of the cases, up to 0.5, that an LLM does not see when it writes
+            a better prompt. They show whether the prompt also helps with other cases.
+            Default: 0.25 from 8 cases on, else 0.
     """
     if callable(expected_output):  # @autopromptix.test without parentheses
         return test()(expected_output)
@@ -345,6 +352,7 @@ def test(
         "scorer": scorer,
         "concurrency": concurrency,
         "repeat": repeat,
+        "holdout": holdout,
     }
     settings.update(_from_file(config_file))
     return lambda func: _register(func, settings)

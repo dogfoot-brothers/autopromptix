@@ -175,9 +175,10 @@ compare them.
 | `auto_improve` | `True` | Whether a run looks for better prompts. `autopromptix test` does so only with `--improve` |
 | `concurrency` | `1` | Cases to run at the same time, up to 64. The function must allow that |
 | `repeat` | `1` | How often to run each case, up to 20. Its score is the average, see [Can I trust this score?](MONITORING.md#can-i-trust-this-score) |
+| `holdout` | `0.25` from 8 cases on, else `0` | Share of the cases, up to `0.5`, that the LLM does not see when it writes prompts, see [Improving prompts](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see) |
 | `test_types` | none | Also try `system_prompt` variations, `temperature` or `top_k` values |
 | `prompt_variations` | three built-in additions | Complete prompts to try with `test_types=["system_prompt"]` |
-| `client` | by API key | Provider that writes improved prompts and grades with `scorer="llm"`: `openai`, `anthropic`, `gemini`, `mock`, or one from a plugin |
+| `client` | by API key | Provider that writes improved prompts and grades with `scorer="llm"`: `openai`, `anthropic`, `gemini`, `claude-code`, `codex`, `mock`, or one from a plugin |
 | `config_file` | none | JSON or YAML file with any of these settings. Its values win |
 
 `@autopromptix(role=..., temperature=..., max_tokens=..., top_k=...)` accepts the same settings and

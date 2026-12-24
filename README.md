@@ -32,6 +32,8 @@ FAIL  my_app.route_ticket  score 0.27 (target 0.90, 3 cases)
 - A command line for CI, a web dashboard, and a REST, GraphQL and Socket.IO API
 - Local storage in SQLite without an account or a server. For teams: login, roles, PostgreSQL, webhooks
 - OpenAI, Anthropic, Gemini, LangChain chat models, and plugins for everything else
+- [Claude Code and Codex](docs/CODING_AGENTS.md): use their login instead of an API key, improve `CLAUDE.md`,
+  `AGENTS.md` and skills without Python, or let them use AutoPromptix over MCP
 
 ## Installation
 
@@ -49,7 +51,8 @@ them with commas.
 | `openai`, `anthropic`, `gemini` | The SDK of that provider |
 | `langchain` | Use of LangChain chat models |
 | `postgres`, `mongodb`, `redis`, `graphql` | That database, the shared cache, the GraphQL endpoint |
-| `ai`, `server`, `all` | The three providers, everything in the row above, everything |
+| `mcp` | The MCP server for Claude Code, Codex and others |
+| `ai`, `server`, `all` | The three providers, the databases, cache and GraphQL, everything |
 
 The dashboard's web page has to be built once in a checkout, with Node.js 22.12 or newer:
 
@@ -107,6 +110,7 @@ autopromptix serve --load my_app.py     # dashboard on http://127.0.0.1:8001, AP
 - [Reading a run report](docs/RUN_REPORTS.md)
 - [Analysis and monitoring](docs/MONITORING.md)
 - [Improving prompts](docs/IMPROVING_PROMPTS.md)
+- [Claude Code and Codex](docs/CODING_AGENTS.md)
 - [Token usage, cost and budgets](docs/USAGE_AND_BUDGETS.md)
 - [Tests in CI](docs/CI.md), [Jenkins](integrations/jenkins/README.md)
 - [Working as a team](docs/TEAMS.md)

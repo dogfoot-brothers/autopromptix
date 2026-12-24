@@ -52,6 +52,7 @@ test(
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
     concurrency: Optional[int] = None,
     repeat: Optional[int] = None,
+    holdout: Optional[float] = None,
 ) -> Callable
 ```
 
@@ -59,7 +60,7 @@ Register a function for automated testing.
 
 - `expected_output`: Expected text, a path to a file holding it, or one line of a file (`./output.txt/@L31`). Used for cases without their own.
 - `test_types`: Extra sweeps: `system_prompt`, `temperature`, `top_k`.
-- `client`: Provider that writes improved prompts (`openai`, `anthropic`, `gemini`, `mock` or a plugin's). Default: chosen from the available API keys.
+- `client`: Provider that writes improved prompts (`openai`, `anthropic`, `gemini`, `claude-code`, `codex`, `mock` or a plugin's), also with a model like `openai:gpt-4o`. Default: chosen from the available API keys.
 - `max_iterations`: Most prompt versions to try (default 10).
 - `target_score`: Stop improving at this average score (default 0.85).
 - `auto_improve`: Whether a run may try improved prompts (default True).
@@ -70,6 +71,7 @@ Register a function for automated testing.
 - `scorer`: `scorer(output, expected) -> 0..1`, `"llm"` to have the provider grade each output, or the name of a plugin's scorer.
 - `concurrency`: Cases to run at the same time (default 1). The function must then be safe to call from several threads.
 - `repeat`: How often to run each case (default 1). Its score is the average.
+- `holdout`: Share of the cases, up to 0.5, that an LLM does not see when it writes a better prompt. They show whether the prompt also helps with other cases. Default: 0.25 from 8 cases on, else 0.
 
 ### `test_config`
 
@@ -497,9 +499,9 @@ Runs tests and records what they show.
 
 - `add_test_callback(callback: Callable[[TestResult], None])`: Call `callback` with every result as soon as it is known.
 - `add_run_callback(callback: Callable[[TestRunReport], None])`: Call `callback` with the report of every run when it is finished.
-- `run(function_id: str, max_iterations: Optional[int] = None, target_score: Optional[float] = None, auto_improve: Optional[bool] = None, test_cases: Optional[list] = None, concurrency: Optional[int] = None, prompts: Optional[list[str]] = None, repeat: Optional[int] = None, priority: Optional[str] = None) -> TestRunReport`: Test a function and, unless told otherwise, look for a better prompt.
+- `run(function_id: str, max_iterations: Optional[int] = None, target_score: Optional[float] = None, auto_improve: Optional[bool] = None, test_cases: Optional[list] = None, concurrency: Optional[int] = None, prompts: Optional[list[str]] = None, repeat: Optional[int] = None, priority: Optional[str] = None, holdout: Optional[float] = None) -> TestRunReport`: Test a function and, unless told otherwise, look for a better prompt.
 
-    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`. A version that scores higher is measured again, together with the best one so far, and only adopted if it still leads. With `priority` only cases that are at least this important run. The most important ones always come first. With `repeat` every case runs several times: its score is the average, and the spread shows how stable the function is. When a budget is used up, the run ends before the next LLM call and the report has what was measured until then.
+    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`. A version that scores higher is measured again, together with the best one so far, and only adopted if it still leads. With `priority` only cases that are at least this important run. The most important ones always come first. With `repeat` every case runs several times: its score is the average, and the spread shows how stable the function is. `holdout` is the share of the cases that an LLM does not see when it writes a prompt. A prompt that does worse on them only fits the others, so it is not adopted. When a budget is used up, the run ends before the next LLM call and the report has what was measured until then.
 
 - `measurement(function_id: str, test_cases: Optional[list] = None, concurrency: Optional[int] = None, repeat: Optional[int] = None) -> 'Measurement'`: Compare prompts and models of your choice. Unlike `run()` it records nothing.
 - `run_automated_tests(function_id: str, max_iterations: Optional[int] = None) -> list[TestResult]`: Like `run()`, returning only the individual results.
@@ -552,6 +554,7 @@ Everything one test run found out.
 - `repeat: int`: how often each case ran
 - `is_mock: bool`: the mock provider answered, at least in part
 - `test_pool: Optional[dict[str, Any]]`
+- `held_out: Optional[dict[str, Any]]`
 - `stopped: Optional[str]`
 - `incomplete: bool`
 - `usage: dict[str, Any]`
@@ -940,7 +943,7 @@ get_provider(provider_type: Optional[str] = None) -> LLMProvider
 
 Return the provider for `provider_type`, or the default one.
 
-The default is the one given to set_provider(), then AUTOPROMPTIX_PROVIDER, then whichever API key is set, then the mock.
+The default is the one given to set_provider(), then AUTOPROMPTIX_PROVIDER, then whichever API key is set, then the mock. `openai:gpt-4o` chooses a model.
 
 ### `set_provider`
 

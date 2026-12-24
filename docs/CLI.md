@@ -31,6 +31,7 @@ autopromptix test my_app.py --function classify_review --improve --max-iteration
 | `--max-iterations N` | Most prompt versions to try. Default: the decorator's, or 10 |
 | `--concurrency N` | Cases to run at the same time. Default: the decorator's, or 1 |
 | `--repeat N` | How often to run each case. Its score is the average. Default: the decorator's, or 1 |
+| `--holdout SHARE` | With `--improve`: share of the cases, 0 to 0.5, that the LLM [does not see](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see). Default: the decorator's, or 0.25 from 8 cases on |
 | `--priority LEVEL` | Only cases that are at least `high`, `normal` or `low`. Functions without any are skipped |
 | `--max-tokens N`, `--max-cost USD` | Stop when this command has used that much |
 | `--fail-under SCORE` | Target from 0 to 1 for all functions, in place of the decorator's |
@@ -39,6 +40,35 @@ autopromptix test my_app.py --function classify_review --improve --max-iteration
 
 Exit codes: 0 all functions reached the target, 1 at least one did not, 2 something could not be loaded
 or tested, 3 a budget ended a run early. [Reading a run report](RUN_REPORTS.md) explains the output.
+
+## autopromptix improve
+
+Measures the prompt in a text file and looks for a better one. No Python code is needed. See
+[Claude Code and Codex](CODING_AGENTS.md#improve-claudemd-agentsmd-and-skills).
+
+```bash
+autopromptix improve triage.md --cases cases.yaml --provider claude-code
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--cases FILE` | required | Inputs and expected outputs as `.csv`, `.json`, `.jsonl` or `.yaml`, see [Test cases](WRITING_TESTS.md#test-cases) |
+| `--provider NAME[:MODEL]` | the configured one | Who answers the cases: `claude-code`, `codex`, `openai`, `anthropic`, `gemini` or a plugin's |
+| `--writer NAME[:MODEL]` | the provider | Who writes better prompts, and grades with `--scorer llm` |
+| `--scorer NAME` | similarity | `llm`, or the name of a plugin's |
+| `--target SCORE` | `0.85` | Score to reach, 0 to 1 |
+| `--check` | off | Only measure the prompt |
+| `--write` | off | Put a better prompt into the file. Without it, the difference is only printed |
+
+`--max-iterations`, `--concurrency`, `--repeat`, `--holdout`, `--json`, `--report`, `--max-tokens` and `--max-cost`
+work as for `autopromptix test`. Exit code 0: the prompt or the better one reaches the target. The others are
+those of `autopromptix test`.
+
+## autopromptix mcp
+
+Serves Claude Code, Codex and other MCP clients over standard input and output. They start it themselves, see
+[MCP server](CODING_AGENTS.md#mcp-server). Files or modules after the command offer their decorated functions:
+`autopromptix mcp my_app.py`.
 
 ## autopromptix serve
 

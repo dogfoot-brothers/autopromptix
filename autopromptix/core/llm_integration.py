@@ -1,4 +1,7 @@
-"""LLM providers: OpenAI (and compatible servers), Anthropic, Gemini, LangChain, offline mock."""
+"""LLM providers: OpenAI (and compatible servers), Anthropic, Gemini, LangChain, offline mock.
+
+Claude Code and Codex are in coding_agents.py.
+"""
 
 import importlib
 import json
@@ -255,10 +258,21 @@ class MockProvider(LLMProvider):
         )
 
 
+def _coding_agent(name: str) -> Callable[..., LLMProvider]:
+    def create(**settings) -> LLMProvider:
+        from .coding_agents import CODING_AGENTS  # It needs this module.
+
+        return CODING_AGENTS[name](**settings)
+
+    return create
+
+
 _PROVIDERS = {
     "openai": OpenAIProvider,
     "anthropic": AnthropicProvider,
     "gemini": GeminiProvider,
+    "claude-code": _coding_agent("claude-code"),
+    "codex": _coding_agent("codex"),
     "mock": MockProvider,
 }
 
@@ -295,12 +309,7 @@ def provider_for(name: str) -> LLMProvider:
     """The provider for ``openai`` or, with a model of its own, ``openai:gpt-4o``."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("A model is written as provider or provider:model")
-    kind, _, model = name.strip().partition(":")
-    if not model:
-        return get_provider(kind)
-    if kind not in ("openai", "anthropic", "gemini"):
-        raise ValueError(f"No model can be chosen for the provider '{kind}'. Give only its name.")
-    return _PROVIDERS[kind](model=model)
+    return get_provider(name.strip().removesuffix(":"))
 
 
 _custom: Optional[LLMProvider] = None
@@ -310,7 +319,8 @@ _instances: dict[str, LLMProvider] = {}
 def _detect_provider() -> str:
     chosen = os.getenv("AUTOPROMPTIX_PROVIDER")
     if chosen:
-        return chosen.lower()
+        kind, colon, model = chosen.partition(":")
+        return kind.lower() + colon + model
     if os.getenv("OPENAI_API_KEY"):
         return "openai"
     if os.getenv("ANTHROPIC_API_KEY"):
@@ -324,7 +334,7 @@ def get_provider(provider_type: Optional[str] = None) -> LLMProvider:
     """Return the provider for ``provider_type``, or the default one.
 
     The default is the one given to set_provider(), then AUTOPROMPTIX_PROVIDER,
-    then whichever API key is set, then the mock.
+    then whichever API key is set, then the mock. ``openai:gpt-4o`` chooses a model.
     """
     if provider_type is None:
         use = _use.get()
@@ -334,11 +344,16 @@ def get_provider(provider_type: Optional[str] = None) -> LLMProvider:
             return _custom
         provider_type = _detect_provider()
     if provider_type not in _instances:
-        factory = _PROVIDERS.get(provider_type) or plugins.get("provider", provider_type)
+        kind, _, model = provider_type.partition(":")
+        if model and (kind == "mock" or kind not in _PROVIDERS):
+            raise ValueError(
+                f"No model can be chosen for the provider '{kind}'. Give only its name."
+            )
+        factory = _PROVIDERS.get(kind) or plugins.get("provider", kind)
         if factory is None:
             known = ", ".join([*_PROVIDERS, *plugins.names("provider")])
             raise ValueError(f"Unknown provider '{provider_type}'. Choose one of: {known}")
-        _instances[provider_type] = factory()
+        _instances[provider_type] = factory(model=model) if model else factory()
     return _instances[provider_type]
 
 

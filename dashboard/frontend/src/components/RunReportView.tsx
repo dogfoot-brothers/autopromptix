@@ -118,7 +118,9 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
   const parameters = report.improved ? Object.entries(report.best_parameters) : []
   const tried = report.versions.length - 1
   const best = report.versions
-    .filter((version) => !version.incomplete && version.confirmed !== false)
+    .filter(
+      (version) => !version.incomplete && version.confirmed !== false && !version.overfitted,
+    )
     .reduce<RunReport['versions'][number] | null>(
       (top, version) => (!top || version.score > top.score ? version : top),
       null,
@@ -156,6 +158,14 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
           outdated={!!currentPrompt && currentPrompt !== report.initial_prompt}
         />
       )}
+      {report.improved && report.held_out && (
+        <Typography variant="body2">
+          On the {report.held_out.cases.length}{' '}
+          {report.held_out.cases.length === 1 ? 'case' : 'cases'} that the LLM did not see: score{' '}
+          {formatScore(report.held_out.initial_score)} before,{' '}
+          {formatScore(report.held_out.best_score)} now.
+        </Typography>
+      )}
       {parameters.length > 0 && (
         <Typography variant="body2">
           Better settings: {parameters.map(([name, value]) => `${name} = ${value}`).join(', ')}
@@ -184,7 +194,8 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
                   <>
                     {version.version === BASELINE ? `${BASELINE} (unchanged)` : version.version}
                     {version.incomplete && ' (stopped early)'}
-                    {version.confirmed === false && ' (no clear lead)'}{' '}
+                    {version.confirmed === false && ' (no clear lead)'}
+                    {version.overfitted && ' (worse on unseen cases)'}{' '}
                     {version === best && <Chip size="small" label="Best" color="success" />}
                   </>
                 ),
