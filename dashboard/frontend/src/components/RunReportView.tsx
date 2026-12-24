@@ -118,7 +118,7 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
   const parameters = report.improved ? Object.entries(report.best_parameters) : []
   const tried = report.versions.length - 1
   const best = report.versions
-    .filter((version) => !version.incomplete)
+    .filter((version) => !version.incomplete && version.confirmed !== false)
     .reduce<RunReport['versions'][number] | null>(
       (top, version) => (!top || version.score > top.score ? version : top),
       null,
@@ -183,7 +183,8 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
                 value: (version) => (
                   <>
                     {version.version === BASELINE ? `${BASELINE} (unchanged)` : version.version}
-                    {version.incomplete && ' (stopped early)'}{' '}
+                    {version.incomplete && ' (stopped early)'}
+                    {version.confirmed === false && ' (no clear lead)'}{' '}
                     {version === best && <Chip size="small" label="Best" color="success" />}
                   </>
                 ),

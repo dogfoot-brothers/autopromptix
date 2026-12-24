@@ -15,7 +15,7 @@ folder where you start the command, or in one above it.
 [Scoring](SCORING.md#the-default-compares-words).
 
 **The score differs from run to run.** That is the model. See
-[Do not trust small gains](IMPROVING_PROMPTS.md#do-not-trust-small-gains).
+[Do not trust small gains](IMPROVING_PROMPTS.md#why-a-winner-is-measured-twice).
 
 **The function still fails although a better prompt was found.** The result is about your code, which still
 has the old prompt. [Take the new one over](IMPROVING_PROMPTS.md#take-a-prompt-over).

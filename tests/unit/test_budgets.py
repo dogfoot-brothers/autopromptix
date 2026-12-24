@@ -163,7 +163,8 @@ def test_what_was_found_before_the_stop_is_kept(metered):
     def improvable(text):
         return answer(text)
 
-    usage.budgets.add(75)  # Two versions with two cases, and half of a third.
+    # Two versions with two cases, both once more because the second leads, and half of a third.
+    usage.budgets.add(135)
     report = run(improvable, prompts=["Good.", "Other."], auto_improve=False)
     assert report.stopped and not report.incomplete
     assert (report.initial_score, report.best_score, report.best_prompt) == (0, 1, "Good.")
@@ -385,3 +386,16 @@ def test_generated_test_cases_count_and_stop(metered):
     with pytest.raises(BudgetExceeded):
         pool_assistant.generate(pool, 1, instructions="long")
     assert provider.asked == 2
+
+
+def test_a_lead_that_cannot_be_measured_again_is_not_adopted(metered):
+    metered(reply=lambda system, user: "yes" if "Good" in system else "no")
+
+    @register(test_cases=CASES[:2], target_score=1.0)
+    def improvable(text):
+        return answer(text)
+
+    usage.budgets.add(75)
+    report = run(improvable, prompts=["Good."], auto_improve=False)
+    assert report.stopped and not report.improved and report.best_prompt == "Answer."
+    assert any("no budget left to measure it again" in note for note in report.notes)

@@ -72,7 +72,9 @@ takes the average, so that you see how much the scores vary.
 | `temperature=0.3`, `top_k=10` | The best prompt with this parameter |
 
 `passed_cases` counts the cases that reached the target. `scoring_errors` counts those that could not be
-scored; a version with any is never the best one.
+scored; a version with any is never the best one. `confirmed` tells whether a higher score
+[lasted when it was measured again](IMPROVING_PROMPTS.md#why-a-winner-is-measured-twice): `true`,
+`false`, or `null` if it was not higher. `score` is then the one of the second measurement.
 
 ## The results
 

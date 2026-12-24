@@ -226,6 +226,17 @@ describe('Run report', () => {
     )
   })
 
+  it('does not call a version the best if its lead did not last', () => {
+    const version = { passed_cases: 1, prompt: null, parameters: {} }
+    const versions = [
+      { ...version, version: 'v0', score: 0.5 },
+      { ...version, version: 'v1', score: 0.6, confirmed: false },
+    ]
+    render(<RunReportView report={{ ...report, versions }} />)
+    expect(screen.getByText(/v1 \(no clear lead\)/).textContent).not.toContain('Best')
+    expect(screen.getByText(/v0 \(unchanged\)/).textContent).toContain('Best')
+  })
+
   it('also shows runs of older versions', () => {
     render(<RunReportView report={report} />)
     expect(screen.getByText(/Below target/)).toBeTruthy()

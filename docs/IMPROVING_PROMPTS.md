@@ -10,7 +10,9 @@ How the search for a better prompt works, and how to avoid prompts that only fit
 2. **With an LLM**, AutoPromptix sends it the current prompt and the five weakest results, and asks for
    a rewrite. **Without one**, it tries a few fixed additions: a role, an output format, a rule against
    guessing. Additions that helped in earlier runs come first.
-3. The new prompt runs on the same cases. It replaces the best one only if its score is higher.
+3. The new prompt runs on the same cases. If its score is higher, it and the best one so far are
+   [measured a second time](#why-a-winner-is-measured-twice), and it takes the place of the best one
+   only if it still leads clearly.
 4. This repeats until the target is reached, after `max_iterations` prompts, or after two rewrites in
    a row that did not score better.
 
@@ -84,13 +86,20 @@ Be suspicious if the new prompt
 - lists special rules that each fit one case,
 - became much longer for a small gain. Every call pays for its length.
 
-### Do not trust small gains
+### Why a winner is measured twice
 
-A model answers differently each time. Measure the old and the new prompt again before you decide. A
-gain that is not there the second time was luck. A temperature of 0 makes many models steadier, if they
-accept one.
+A model answers differently each time, and the highest of several scores is often luck. So a version
+that scores higher is measured again, together with the one it has to beat, and without the cache. It is
+adopted only if the second lead is larger than what two measurements of the same version differ by.
+The report shows the second score and calls a version without a lasting lead *no clear lead*. This takes
+two more rounds of calls for each version that scores higher at first.
 
-`--repeat 3` does that in one run. To see for which kind of case a prompt or a model is better, use
+Luck still wins now and then. In a simulation with 12 cases and equally good prompts, about 1 run in 10
+reported an improvement; without the second measurement it was 5 in 10. So do not trust small gains. A
+temperature of 0 makes many models steadier, if they accept one. More cases or `--repeat 3` find
+smaller real improvements.
+
+To see for which kind of case a prompt or a model is better, use
 [`autopromptix compare`](MONITORING.md#comparing-prompts-and-models).
 
 ## Take a prompt over

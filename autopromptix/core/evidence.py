@@ -36,6 +36,30 @@ def chance_of_share(hits: int, size: int, other_hits: int, other_size: int) -> f
     ) / possible  # fmt: skip
 
 
+def lead_is_real(
+    better: tuple[Sequence[float], Sequence[float]],
+    other: tuple[Sequence[float], Sequence[float]],
+    weights: Sequence[float],
+) -> bool:
+    """Whether a lead lasts when both sides are measured again on the same cases.
+
+    Each side has the scores of its first and its second measurement. Whoever leads at first was
+    often only lucky, so the lead of the second one counts. It has to be larger than what the two
+    measurements of the same side differ by (one standard error). Without any difference between
+    them, every lead is real.
+    """
+    total = sum(weights)
+    if total <= 0:
+        return False
+    lead = sum(w * (b - o) for w, b, o in zip(weights, better[1], other[1])) / total
+    noise = sum(
+        w * w * (first - again) ** 2 / 2
+        for side in (better, other)
+        for w, first, again in zip(weights, *side)
+    )
+    return lead > max(1e-9, math.sqrt(noise) / total)
+
+
 def chance_of_lead(differences: Sequence[float]) -> float:
     """Chance of such a lead, or a larger one, if every case could as well favour the other side.
 
