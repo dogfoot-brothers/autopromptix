@@ -422,11 +422,16 @@ describe('Optimize', () => {
     reasoning: 'Clear',
   }
   const fire = (name: string, data?: unknown) => act(() => socket.handlers[name](data))
+  // Typing draws this large form again for every key, which took most of the time limit.
+  const fill = async (field: HTMLElement, text: string) => {
+    await userEvent.click(field)
+    await userEvent.paste(text)
+  }
   const start = async () => {
     open('/optimize')
-    await userEvent.type(await screen.findByLabelText(/Request/), 'Write a plan')
+    await fill(await screen.findByLabelText(/Request/), 'Write a plan')
     await userEvent.click(screen.getByRole('button', { name: /More details/ }))
-    await userEvent.type(screen.getByLabelText('Words to avoid'), 'maybe{enter}perhaps')
+    await fill(screen.getByLabelText('Words to avoid'), 'maybe\nperhaps')
     await userEvent.click(screen.getByRole('button', { name: 'Optimize' }))
     fire('connect')
   }
