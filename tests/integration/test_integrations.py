@@ -196,6 +196,22 @@ def test_invalid_batches(client, operations):
     assert client.post("/api/batch", json={"operations": operations}).status_code == 400
 
 
+@pytest.mark.parametrize(
+    "path", ["/%62atch", "/b%61tch?x=1", "/ba\ttch", "/%61uth/me", "/auth%2Fme", "/auth/%6cogin"]
+)
+def test_a_batch_cannot_hide_a_path_that_is_not_allowed(client, path):
+    operations = [{"method": "POST", "path": path, "body": {"operations": [{"path": "/stats"}]}}]
+    answer = client.post("/api/batch", json={"operations": operations})
+    assert answer.status_code == 400 and "cannot be part of a batch" in answer.json["error"]
+
+
+def test_encoded_names_still_work_in_a_batch(client):
+    client.post("/api/test-pools", json={"name": "p"})
+    operations = [{"path": "/test-pools/%70"}]
+    results = client.post("/api/batch", json={"operations": operations}).json["results"]
+    assert results[0]["status"] == 200
+
+
 def test_a_batch_has_only_the_rights_of_its_caller():
     accounts.add_user("ann", "correct horse", "admin")
     accounts.add_user("vic", "correct horse", "viewer")
