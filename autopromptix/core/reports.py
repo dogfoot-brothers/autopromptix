@@ -176,6 +176,11 @@ pre { background: #8881; padding: .8rem; border-radius: 6px; white-space: pre-wr
 """
 
 
+def _version_name(version: dict[str, Any]) -> str:
+    unclear = version.get("confirmed") is False
+    return version["version"] + (" (no clear lead)" if unclear else "")
+
+
 def _version_tokens(version: dict[str, Any]) -> str:
     tokens = [version.get("input_tokens"), version.get("output_tokens")]
     return "unknown" if None in tokens else f"{sum(tokens):,}"
@@ -227,7 +232,8 @@ def _html(reports: list[Report]) -> str:
                     ["Version", "Score", "Passed cases", "Tokens", "Parameters", "Prompt"],
                     [
                         [
-                            v["version"], f"{v['score']:.2f}", v["passed_cases"],
+                            _version_name(v),
+                            f"{v['score']:.2f}", v["passed_cases"],
                             _version_tokens(v),
                             v["parameters"] or "", v["prompt"] or r["initial_prompt"],
                         ]

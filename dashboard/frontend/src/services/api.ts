@@ -118,6 +118,8 @@ export interface RunReport {
     input_tokens?: number | null
     output_tokens?: number | null
     incomplete?: boolean
+    /** false: it scored higher, but not clearly so when it was measured again. */
+    confirmed?: boolean | null
   }[]
   initial_prompt: string | null
   best_prompt: string | null
