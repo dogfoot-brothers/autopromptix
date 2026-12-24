@@ -16,6 +16,17 @@ incompatible changes.
 - Endpoints to run tests and improvements, for results, runs and analytics, and for adding cases
 - Dashboard: run tests, score history, past runs, live prompt optimization, readable errors
 - Refinement of the best prompt by the LLM in the prompt optimizer
+- Prompt history for every function: compare versions, save your own and test them
+- Reports as HTML, Markdown, CSV, JSON and JUnit; score timeline and insights into regressions,
+  unstable cases and what tends to help
+- Login with roles, API tokens, comments on runs and an activity log. Off until the first user exists
+- PostgreSQL and MongoDB as databases, an optional cache of LLM replies in memory or Redis
+- Gemini and LangChain chat models as providers
+- Plugins for scorers, providers, databases and report formats
+- Test cases from files and functions, `concurrency`, optimization of several prompts at once
+- Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
+- GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
+- The dashboard can be installed as an app, works on phones and shows notifications
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 
@@ -29,6 +40,7 @@ incompatible changes.
 - The Docker image lacked the package and the dashboard, and the API port was not published
 - CI referred to missing tests, scripts and files
 - Methods of the same name in two classes were mixed up
+- The command line stopped with an error when a run improved only a parameter
 
 ### Security
 - The server listens on `127.0.0.1` by default, and foreign websites can no longer call it, not even

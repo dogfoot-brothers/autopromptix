@@ -1,0 +1,46 @@
+# Tests every function at night. The results are in the dashboard, a missed target makes the
+# job fail, and webhooks are sent as for any other run.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: autopromptix-nightly-test
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: test
+              image: autopromptix
+              imagePullPolicy: IfNotPresent
+              args: [test, /functions/functions.py]
+              env:
+                - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: autopromptix-postgres, key: password}
+                - name: AUTOPROMPTIX_DATABASE_URL
+                  value: postgresql://autopromptix:$(POSTGRES_PASSWORD)@autopromptix-postgres/autopromptix
+              envFrom:
+                - secretRef: {name: autopromptix, optional: true}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: functions, mountPath: /functions, readOnly: true}
+                - {name: data, mountPath: /data}
+          volumes:
+            - name: functions
+              configMap: {name: autopromptix-functions}
+            - name: data
+              emptyDir: {}

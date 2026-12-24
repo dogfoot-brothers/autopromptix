@@ -5,7 +5,8 @@
 ```
 docker/
 ├── Dockerfile            # 대시보드 빌드 + Python 패키지 설치
-└── docker-compose.yml    # 포트, 환경 변수, 볼륨 설정
+├── docker-compose.yml    # 포트, 환경 변수, 볼륨 설정
+└── docker-compose.team.yml  # 팀용 추가 설정: PostgreSQL, Redis, 로그인 필수
 ```
 
 빌드에서 제외할 파일은 저장소 최상위의 `.dockerignore`가 정합니다.
@@ -22,8 +23,8 @@ docker compose -f docker/docker-compose.yml up --build --detach
 - 대시보드: http://127.0.0.1:8001
 - API: http://127.0.0.1:8000
 
-로그인 기능이 없어서 이 컴퓨터에서만 접속되도록 포트를 열어 둡니다. 다른 사람과 함께 쓰거나
-내 함수를 불러오는 방법은 [배포 가이드](../docs/DEPLOYMENT.md)를 참고하세요.
+사용자를 추가하기 전에는 로그인이 꺼져 있으므로 이 컴퓨터에서만 접속되도록 포트를 열어 둡니다.
+다른 사람과 함께 쓰거나 내 함수를 불러오는 방법은 [배포 가이드](../docs/DEPLOYMENT.md)를 참고하세요.
 
 ## 자주 쓰는 명령
 

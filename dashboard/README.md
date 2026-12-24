@@ -9,6 +9,16 @@ Python package (`autopromptix/api/server.py`).
 | Functions | Run a test, look for a better prompt, see the score over time and every past run |
 | Test Pools | Create, extend and delete test data pools |
 | Optimize | Turn a request into a better prompt, with live progress |
+| Insights | What stands out, scores per day, download a report |
+| Team | Users and roles, and who did what |
+| Settings | Password, API tokens, webhooks |
+
+A function's page also has its prompt history, and comments on each run. If the server has users, the
+login comes first, and buttons that your role may not use are hidden.
+
+The page can be installed as an app from the browser's menu, on phones too. Browsers offer that only
+over HTTPS or on `localhost`. The bell turns on notifications about test runs. They arrive while the
+app is open, also in the background; the server does not push to closed apps.
 
 ## Use it
 

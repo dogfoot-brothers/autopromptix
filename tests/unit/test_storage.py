@@ -1,13 +1,76 @@
+"""Every backend has to pass the same tests.
+
+SQLite always runs, MongoDB through mongomock. PostgreSQL and a real MongoDB run
+when TEST_POSTGRES_URL and TEST_MONGO_URL are set, as in CI.
+"""
+
+import os
 import sqlite3
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 
-from autopromptix.core import StorageManager
+from autopromptix.core import StorageManager, plugins, storage as shared_storage
+from autopromptix.core.backends import (
+    Backend,
+    DuplicateError,
+    MongoBackend,
+    PostgresBackend,
+    open_backend,
+)
+from autopromptix.core.storage import timestamp
 
 
 @pytest.fixture
-def storage(tmp_path):
+def sqlite_storage(tmp_path):
     return StorageManager(str(tmp_path / "store"))
+
+
+def postgres_backend():
+    url = os.getenv("TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("TEST_POSTGRES_URL is not set")
+    psycopg = pytest.importorskip("psycopg")
+    schema = f"test_{uuid4().hex}"
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(f"CREATE SCHEMA {schema}")
+    separator = "&" if "?" in url else "?"
+    backend = PostgresBackend(f"{url}{separator}options=-csearch_path%3D{schema}")
+    yield backend
+    backend.close()
+    with psycopg.connect(url, autocommit=True) as connection:
+        connection.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+def mongo_backend():
+    url = os.getenv("TEST_MONGO_URL")
+    if not url:
+        pytest.skip("TEST_MONGO_URL is not set")
+    name = f"test_{uuid4().hex}"
+    backend = MongoBackend(f"{url.rstrip('/')}/{name}")
+    yield backend
+    backend._client.drop_database(name)
+    backend.close()
+
+
+def mocked_mongo_backend():
+    mongomock = pytest.importorskip("mongomock")
+    yield MongoBackend("mongodb://localhost/test", mongomock.MongoClient())
+
+
+@pytest.fixture(params=["sqlite", "postgres", "mongo", "mongomock"])
+def storage(request, tmp_path):
+    if request.param == "sqlite":
+        yield StorageManager(str(tmp_path / "store"))
+        return
+    create = {
+        "postgres": postgres_backend, "mongo": mongo_backend, "mongomock": mocked_mongo_backend,
+    }[request.param]  # fmt: skip
+    for backend in create():
+        yield StorageManager(str(tmp_path / "store"), backend)
 
 
 def report(run_id="r1", function_id="m.f", passed=True):
@@ -22,13 +85,15 @@ def report(run_id="r1", function_id="m.f", passed=True):
     }  # fmt: skip
 
 
-def test_nothing_is_created_before_first_use(storage):
+def test_nothing_is_created_before_first_use(sqlite_storage):
+    storage = sqlite_storage
     assert not storage.storage_dir.exists()
     storage.get_summary()
     assert storage.db_path.exists()
 
 
-def test_the_database_is_recreated_when_it_was_deleted(storage):
+def test_the_database_is_recreated_when_it_was_deleted(sqlite_storage):
+    storage = sqlite_storage
     storage.save_run(report())
     storage.db_path.unlink()
     assert storage.get_runs() == []
@@ -87,14 +152,13 @@ def test_knowledge_and_chat(storage):
 def test_cleanup_removes_only_old_data(storage):
     storage.save_run(report("old"))
     storage.save_run(report("new"))
-    with sqlite3.connect(storage.db_path) as connection:
-        connection.execute("UPDATE test_runs SET timestamp = '2000-01-01' WHERE run_id = 'old'")
-    connection.close()
+    storage.backend.update("test_runs", {"run_id": "old"}, {"timestamp": "2000-01-01 00:00:00"})
     storage.cleanup_old_data(30)
     assert [run["run_id"] for run in storage.get_runs()] == ["new"]
 
 
-def test_a_database_of_version_1_0_is_upgraded(storage):
+def test_a_database_of_version_1_0_is_upgraded(sqlite_storage):
+    storage = sqlite_storage
     storage.storage_dir.mkdir()
     connection = sqlite3.connect(storage.db_path)
     connection.executescript(
@@ -116,3 +180,121 @@ def test_a_database_of_version_1_0_is_upgraded(storage):
     assert (old["test_name"], old["score"], old["run_id"]) == ("old", 0.4, None)
     assert new["run_id"] == "r1"
     storage.save_prompt_improvement("m.f", "a", "b", "why", 0.9, 0.1)
+
+
+def test_run_ids_are_unique_and_nothing_is_saved_twice(storage):
+    storage.save_run(report())
+    with pytest.raises(DuplicateError):
+        storage.save_run(report())
+    assert storage.count_test_results() == 1
+
+
+def test_calls(storage):
+    storage.log_execution("m.f", (1,), {"a": object}, "ok\x00", 0.2)
+    storage.log_execution("m.f", (), {}, "error", 0.4, success=False)
+    stats = storage.get_function_stats("m.f")
+    assert (stats["execution_count"], stats["failure_count"]) == (2, 1)
+    assert stats["avg_execution_time"] == pytest.approx(0.3)
+    assert storage.get_function_stats("none")["avg_execution_time"] is None
+    assert [c["success"] for c in storage.get_execution_history("m.f")] == [0, 1]
+    assert storage.get_summary()["failed_calls"] == 1
+
+
+def test_prompt_versions(storage):
+    first = storage.save_prompt_version("f", "A", "code", score=0.5, run_id="r1")
+    second = storage.save_prompt_version("f", "B", "user", "shorter", "ann")
+    assert (first["version"], second["version"]) == (1, 2)
+    assert (second["note"], second["username"], second["score"]) == ("shorter", "ann", None)
+    # The same prompt again is the same version, with the newer score.
+    again = storage.save_prompt_version("f", "A", "code", score=0.7, run_id="r2")
+    assert (again["version"], again["score"], again["run_id"]) == (1, 0.7, "r2")
+    assert storage.save_prompt_version("g", "A", "code")["version"] == 1
+    assert [v["prompt"] for v in storage.get_prompt_versions("f")] == ["B", "A"]
+    assert storage.get_prompt_version("f", 1)["score"] == 0.7
+    assert storage.get_prompt_version("f", 9) is None
+
+
+def test_prompt_versions_saved_at_the_same_time_get_different_numbers(storage):
+    with ThreadPoolExecutor(4) as pool:
+        saved = list(pool.map(lambda n: storage.save_prompt_version("f", str(n), "user"), range(8)))
+    assert sorted(version["version"] for version in saved) == list(range(1, 9))
+
+
+def test_users_and_tokens(storage):
+    storage.add_user("ann", "hash", "admin")
+    with pytest.raises(DuplicateError):
+        storage.add_user("ann", "other", "viewer")
+    storage.update_user("ann", role="member")
+    assert storage.get_user("ann")["role"] == "member"
+    assert storage.get_user("bob") is None
+    storage.add_token("t1", "ann", "api", "ci")
+    assert storage.get_tokens(token_hash="t1")[0]["username"] == "ann"
+    assert storage.delete_user("ann") == 1
+    assert storage.get_users() == [] and storage.get_tokens() == []
+
+
+def test_teamwork(storage):
+    storage.add_comment("r1", "ann", "first")
+    storage.add_comment("r1", None, "second")
+    assert [c["text"] for c in storage.get_comments("r1")] == ["first", "second"]
+    storage.log_activity("ann", "run", "m.f")
+    storage.log_activity("bob", "comment", "r1", "text")
+    assert [a["username"] for a in storage.get_activity()] == ["bob", "ann"]
+    assert len(storage.get_activity(limit=1)) == 1
+
+
+def test_webhooks(storage):
+    hook = storage.add_webhook("https://a.example", ["run.completed", "run.failed"], "secret")
+    storage.set_webhook_status(hook["id"], "200")
+    saved = storage.get_webhooks()[0]
+    assert (saved["events"], saved["last_status"]) == (["run.completed", "run.failed"], "200")
+    assert storage.delete_webhook(hook["id"]) == 1
+    assert storage.delete_webhook(hook["id"]) == 0
+
+
+def test_the_configured_database_is_used(monkeypatch):
+    class Custom(Backend):
+        closed = False
+
+        def __init__(self, url):
+            self.url = url
+
+        def close(self):
+            Custom.closed = True
+
+    plugins.load()
+    plugins.add_storage("custom", Custom)
+    monkeypatch.setenv("AUTOPROMPTIX_DATABASE_URL", "custom://somewhere")
+    assert shared_storage.backend.url == "custom://somewhere"
+    assert shared_storage.backend is shared_storage.backend
+    shared_storage.close()
+    assert Custom.closed
+
+    monkeypatch.setenv("AUTOPROMPTIX_DATABASE_URL", "oracle://user:secret@host")
+    with pytest.raises(ValueError, match="'oracle'.*custom") as error:
+        shared_storage.get_summary()
+    assert "secret" not in str(error.value)
+
+
+@pytest.mark.parametrize("url, module", [("postgres://h", "psycopg"), ("mongodb://h", "pymongo")])
+def test_a_missing_driver_is_explained(monkeypatch, url, module):
+    monkeypatch.setitem(sys.modules, module, None)
+    with pytest.raises(ImportError, match="pip install"):
+        open_backend(url)
+
+
+def test_timestamps_sort_as_text():
+    assert timestamp(timedelta(days=1)) < timestamp()
+
+
+def test_the_backend_interface_is_abstract():
+    backend = Backend()
+    for call in (
+        lambda: backend.insert({}), lambda: backend.find("t"), lambda: backend.count("t"),
+        lambda: backend.average("t", "c"), lambda: backend.distinct("t", "c"),
+        lambda: backend.update("t", {}, {}), lambda: backend.delete("t", {}),
+        lambda: backend.delete_before("t", ""),
+    ):  # fmt: skip
+        with pytest.raises(NotImplementedError):
+            call()
+    backend.close()

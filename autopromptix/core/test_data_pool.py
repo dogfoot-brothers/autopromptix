@@ -1,5 +1,6 @@
 """Test data pools: named sets of inputs and expected outputs, stored as JSON."""
 
+import csv
 import json
 import os
 import random
@@ -8,6 +9,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
+
+import yaml
 
 from .. import config
 from .values import to_json
@@ -100,6 +103,57 @@ class TestDataPool:
         if not cases:
             raise ValueError("No test cases available")
         return random.choices(cases, weights=[case.weight for case in cases])[0]
+
+
+def load_cases(source: Any) -> list[Any]:
+    """The test cases of a decorator: a list, a function that returns one, or a file.
+
+    Files are CSV with a column ``input``, JSON, JSON Lines or YAML.
+    """
+    if callable(source):
+        source = source()
+        if not isinstance(source, str):
+            return list(source)
+    if isinstance(source, str):
+        return _read_cases(Path(source))
+    if not isinstance(source, (list, tuple)):
+        raise ValueError("test_cases must be a list, a function or the path of a file")
+    return list(source)
+
+
+def _read_cases(path: Path) -> list[Any]:
+    kind = path.suffix.lower()
+    if kind not in (".csv", ".json", ".jsonl", ".yaml", ".yml"):
+        raise ValueError(f"{path}: test cases are read from .csv, .json, .jsonl and .yaml files")
+    text = path.read_text(encoding="utf-8-sig")
+    if kind == ".csv":
+        return _cases_from_csv(path, text)
+    if kind == ".jsonl":
+        return [json.loads(line) for line in text.splitlines() if line.strip()]
+    try:
+        cases = json.loads(text) if kind == ".json" else yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(f"{path}: {error}") from error
+    if not isinstance(cases, list):
+        raise ValueError(f"{path} must contain a list of test cases")
+    return cases
+
+
+def _cases_from_csv(path: Path, text: str) -> list[dict[str, Any]]:
+    rows = list(csv.DictReader(text.splitlines(keepends=True)))
+    if rows and "input" not in rows[0]:
+        raise ValueError(f"{path} needs a column named input")
+    cases = []
+    for row in rows:
+        # An empty field means that there is no value.
+        case = {name: value for name, value in row.items() if name and value}
+        case["input"] = row["input"]
+        if "weight" in case:
+            case["weight"] = float(case["weight"])
+        if "tags" in case:
+            case["tags"] = [tag.strip() for tag in case["tags"].split(";")]
+        cases.append(case)
+    return cases
 
 
 class TestDataPoolManager:

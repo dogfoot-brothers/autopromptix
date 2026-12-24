@@ -17,8 +17,13 @@ from .decorators import (
     test_config,
     test_context,
 )
+from .accounts import Accounts
+from .cache import reset_cache
+from .insights import Insights
 from .llm_integration import (
     AnthropicProvider,
+    GeminiProvider,
+    LangChainProvider,
     LLMProvider,
     MockProvider,
     OpenAIProvider,
@@ -27,8 +32,15 @@ from .llm_integration import (
     reset_provider,
     set_provider,
 )
+from .plugins import plugins
 from .prompt_improver import PromptAnalysis, PromptImprovement, PromptImprover
-from .prompt_optimizer import PromptOptimizer, optimize_prompt_simple, optimize_prompt_streaming
+from .prompt_optimizer import (
+    PromptOptimizer,
+    optimize_many,
+    optimize_prompt_simple,
+    optimize_prompt_streaming,
+)
+from .reports import render_reports, write_report
 from .runtime import use_param, use_prompt
 from .scorer import (
     composite_score,
@@ -43,12 +55,17 @@ from .scorer import (
 from .storage import StorageManager
 from .test_data_pool import TestCase, TestDataPool, TestDataPoolManager
 from .test_runner import TestResult, TestRunner, TestRunReport
+from .webhooks import Webhooks
 
 # Shared instances. They touch the disk on first use, not on import.
 storage = StorageManager()
+accounts = Accounts(storage)
 prompt_improver = PromptImprover(storage)
 test_data_manager = TestDataPoolManager()
 test_runner = TestRunner(storage, prompt_improver, test_data_manager)
+insights = Insights(storage, prompt_improver)
+webhooks = Webhooks(storage)
+test_runner.add_run_callback(webhooks.run_finished)
 
 __all__ = [
     # Decorators
@@ -73,15 +90,21 @@ __all__ = [
     "clear_test_registry",
     # Shared instances
     "storage",
+    "accounts",
     "prompt_improver",
     "test_runner",
     "test_data_manager",
+    "insights",
+    "webhooks",
     # Classes
     "StorageManager",
+    "Accounts",
     "PromptImprover",
     "PromptImprovement",
     "PromptAnalysis",
     "TestRunner",
+    "Insights",
+    "Webhooks",
     "TestRunReport",
     "TestResult",
     "TestDataPoolManager",
@@ -89,8 +112,12 @@ __all__ = [
     "TestCase",
     # Optimization
     "PromptOptimizer",
+    "optimize_many",
     "optimize_prompt_simple",
     "optimize_prompt_streaming",
+    # Reports
+    "render_reports",
+    "write_report",
     # Scoring
     "similarity_score",
     "cosine_similarity",
@@ -104,9 +131,14 @@ __all__ = [
     "LLMProvider",
     "OpenAIProvider",
     "AnthropicProvider",
+    "GeminiProvider",
+    "LangChainProvider",
     "MockProvider",
     "get_provider",
     "set_provider",
     "reset_provider",
     "ask_llm",
+    "reset_cache",
+    # Plugins
+    "plugins",
 ]

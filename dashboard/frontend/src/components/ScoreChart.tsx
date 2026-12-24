@@ -14,13 +14,25 @@ const LINE = '#257de0'
 const TEXT = '#666666'
 const GRID = '#e6e6e6'
 
-/**
- * Score of the unchanged function in every run, oldest first.
- * The run table on the same page holds the same numbers.
- */
-const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
+interface Point {
+  key: string
+  /** 0 to 1. */
+  score: number
+  /** Text below the chart, for example the time. */
+  name: string
+  details: string
+}
+
+interface LineChartProps {
+  label: string
+  /** Oldest first. */
+  points: Point[]
+  target?: number
+}
+
+/** A score over time. The page also has to show the numbers in a table. */
+export const LineChart: React.FC<LineChartProps> = ({ label, points, target }) => {
   const [active, setActive] = useState<number | null>(null)
-  const points = [...runs].reverse()
   const x = (index: number) =>
     points.length === 1
       ? (LEFT + WIDTH - RIGHT) / 2
@@ -28,7 +40,6 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
   const y = (score: number) => TOP + (1 - score) * (HEIGHT - TOP - BOTTOM)
 
   const last = points[points.length - 1]
-  const target = last.target_score
   const shown = active === null ? null : points[active]
 
   const pick = (event: React.MouseEvent<SVGSVGElement>) => {
@@ -54,7 +65,7 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
         width="100%"
         role="img"
         tabIndex={0}
-        aria-label={`Score over ${points.length} test runs, latest ${formatScore(last.initial_score)}, target ${formatScore(target)}`}
+        aria-label={label}
         onMouseMove={pick}
         onMouseLeave={() => setActive(null)}
         onKeyDown={move}
@@ -69,35 +80,39 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
             </text>
           </g>
         ))}
-        <line
-          x1={LEFT}
-          x2={WIDTH - RIGHT}
-          y1={y(target)}
-          y2={y(target)}
-          stroke={TEXT}
-          strokeWidth={1.5}
-          strokeDasharray="6 4"
-        />
-        <text x={LEFT + 4} y={y(target) - 6} fontSize={12} fill={TEXT}>
-          Target {formatScore(target)}
-        </text>
+        {target !== undefined && (
+          <>
+            <line
+              x1={LEFT}
+              x2={WIDTH - RIGHT}
+              y1={y(target)}
+              y2={y(target)}
+              stroke={TEXT}
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+            />
+            <text x={LEFT + 4} y={y(target) - 6} fontSize={12} fill={TEXT}>
+              Target {formatScore(target)}
+            </text>
+          </>
+        )}
         {active !== null && (
           <line x1={x(active)} x2={x(active)} y1={TOP} y2={HEIGHT - BOTTOM} stroke={TEXT} />
         )}
         <polyline
-          points={points.map((run, index) => `${x(index)},${y(run.initial_score)}`).join(' ')}
+          points={points.map((point, index) => `${x(index)},${y(point.score)}`).join(' ')}
           fill="none"
           stroke={LINE}
           strokeWidth={2}
           strokeLinejoin="round"
           strokeLinecap="round"
         />
-        {points.map((run, index) =>
-          points.length <= 25 || index === active || run === last ? (
+        {points.map((point, index) =>
+          points.length <= 25 || index === active || point === last ? (
             <circle
-              key={run.run_id}
+              key={point.key}
               cx={x(index)}
-              cy={y(run.initial_score)}
+              cy={y(point.score)}
               r={4}
               fill={LINE}
               stroke="#ffffff"
@@ -107,19 +122,19 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
         )}
         <text
           x={x(points.length - 1) + 10}
-          y={y(last.initial_score) + 4}
+          y={y(last.score) + 4}
           fontSize={13}
           fontWeight={600}
           fill="#191919"
         >
-          {formatScore(last.initial_score)}
+          {formatScore(last.score)}
         </text>
         <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={TEXT}>
-          {formatTime(points[0].timestamp)}
+          {points[0].name}
         </text>
         {points.length > 1 && (
           <text x={WIDTH - RIGHT} y={HEIGHT - 6} textAnchor="end" fontSize={12} fill={TEXT}>
-            {formatTime(last.timestamp)}
+            {last.name}
           </text>
         )}
       </svg>
@@ -142,17 +157,34 @@ const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
           }}
         >
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            {formatScore(shown.initial_score)}
+            {formatScore(shown.score)}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
-            Target {formatScore(shown.target_score)}, {shown.case_count} cases
+            {shown.details}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
-            {formatTime(shown.timestamp)}
+            {shown.name}
           </Typography>
         </Box>
       )}
     </Box>
+  )
+}
+
+/** Score of the unchanged function in every run. `runs` come newest first. */
+const ScoreChart: React.FC<{ runs: RunSummary[] }> = ({ runs }) => {
+  const [latest] = runs
+  return (
+    <LineChart
+      label={`Score over ${runs.length} test runs, latest ${formatScore(latest.initial_score)}, target ${formatScore(latest.target_score)}`}
+      target={latest.target_score}
+      points={[...runs].reverse().map((run) => ({
+        key: run.run_id,
+        score: run.initial_score,
+        name: formatTime(run.timestamp),
+        details: `Target ${formatScore(run.target_score)}, ${run.case_count} cases`,
+      }))}
+    />
   )
 }
 

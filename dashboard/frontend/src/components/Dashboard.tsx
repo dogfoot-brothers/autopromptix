@@ -35,7 +35,7 @@ const Dashboard: React.FC = () => {
       {stats.is_mock && (
         <Alert severity="info" sx={{ mb: 3 }}>
           No LLM API key is set. A mock model stands in, and prompts are improved with built-in
-          rules only. Set OPENAI_API_KEY or ANTHROPIC_API_KEY and restart the server.
+          rules only. Set OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY and restart the server.
         </Alert>
       )}
 

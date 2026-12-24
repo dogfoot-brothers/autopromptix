@@ -357,6 +357,27 @@ def test_callbacks(caplog):
     assert "A test callback failed" in caplog.text
 
 
+def test_run_callbacks(caplog):
+    seen = []
+
+    def fail(report):
+        raise RuntimeError("callback problem")
+
+    @register(test_cases=["a"])
+    def echo(text):
+        return text
+
+    before = list(test_runner._run_callbacks)
+    try:
+        test_runner.add_run_callback(fail)
+        test_runner.add_run_callback(seen.append)
+        report = run(echo)
+    finally:
+        test_runner._run_callbacks[:] = before
+    assert seen == [report]
+    assert "callback problem" in caplog.text
+
+
 def test_history():
     @register(test_cases=[("a", "a")])
     def echo(text):

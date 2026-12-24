@@ -3,11 +3,41 @@
 `autopromptix serve` starts the API on `http://127.0.0.1:8000`. The dashboard server on port 8001
 offers the same API next to the web page.
 
-- `POST` requests need `Content-Type: application/json`.
+- The addresses below start with `/api`, which is always the current version. `/api/v1` is the same
+  with a fixed version; use it in programs. Every answer names its version in `API-Version`.
+- An outdated endpoint keeps working and answers with a `Deprecation` header and a `Link` to its
+  successor.
+- `GET /api/openapi.json` describes all endpoints for machines (OpenAPI 3.1).
+- `POST` and `PATCH` requests need `Content-Type: application/json`.
 - Errors have a matching status code and the body `{"error": "explanation"}`: 400 invalid input,
-  404 not found, 409 already exists, 415 not JSON, 500 server error, 502 the LLM failed.
+  401 not logged in, 403 not allowed, 404 not found, 409 already exists, 415 not JSON, 429 too many
+  login attempts, 500 server error, 501 an optional package is missing, 502 the LLM failed.
 - Scores are numbers from 0 to 1. Timestamps from the database are UTC, `YYYY-MM-DD HH:MM:SS`.
-- There is no authentication.
+
+## Login
+
+Without users, everybody who can reach the server may do everything. With users, a program sends an
+API token with each request, and a browser its session cookie:
+
+```bash
+curl -H "Authorization: Bearer apx_..." http://127.0.0.1:8000/api/v1/functions
+```
+
+Reading needs the role `viewer`, everything else `member`, unless noted.
+
+| Request | Result |
+|---|---|
+| `GET /api/auth/me` | `login_required`, and `user` with `username` and `role`, or `null`. For everybody |
+| `POST /api/auth/login` | `{"username", "password"}`. Sets the session cookie. For everybody |
+| `POST /api/auth/logout` | Ends the session |
+| `POST /api/auth/password` | `{"current_password", "new_password"}`. Ends all sessions of the user |
+| `GET /api/auth/tokens` | Your API tokens, without their values |
+| `POST /api/auth/tokens` | `{"name"}`. The answer has the `token`, only this once |
+| `DELETE /api/auth/tokens/{id}` | Deletes one |
+| `GET`, `POST /api/users` | Users; add one with `{"username", "password", "role"}`. Admins only |
+| `PATCH`, `DELETE /api/users/{name}` | Change `role` or `password`; remove. Admins only |
+
+Send `{}` as the body of a `POST` that needs no fields.
 
 ## System
 
@@ -62,6 +92,7 @@ are optional and default to the decorator's settings:
   "auto_improve": true,
   "max_iterations": 5,
   "target_score": 0.9,
+  "concurrency": 4,
   "test_cases": [{"input": "Great!", "expected_output": "positive", "weight": 1}]
 }
 ```
@@ -79,7 +110,7 @@ are optional and default to the decorator's settings:
 | `results` | Every case of every version with `input`, `expected_output`, `actual_output`, `score`, `passed`, `error`, `duration` |
 | `notes` | Anything that limits what the scores mean |
 
-### `POST /api/improve/{id}`
+### `POST /api/functions/{id}/improve`
 
 Proposes a better prompt without running the function. Optional fields: `prompt` (default: the
 function's) and `improvement_type`: `auto`, `clarity`, `specificity`, `completeness` or
@@ -100,6 +131,20 @@ function's) and `improvement_type`: `auto`, `clarity`, `specificity`, `completen
 
 `method` is `llm`, `rules` or `none`. `confidence` is a fixed estimate, not a measurement.
 
+`POST /api/improve/{id}` is the outdated address of the same.
+
+### Prompt history
+
+A version is recorded when a test run meets a new prompt in the code, when a run finds a better one,
+and when somebody saves one.
+
+| Request | Result |
+|---|---|
+| `GET /api/functions/{id}/prompts` | `prompts`, newest first, with `version`, `prompt`, `source`, `note`, `username`, `score`, `timestamp` |
+| `POST /api/functions/{id}/prompts` | Saves `{"prompt", "note"}` (201). Your code is not changed |
+| `GET /api/functions/{id}/prompts/diff?from=1&to=2` | Both versions and their `diff` |
+| `POST /api/functions/{id}/prompts/{version}/test` | Tests it against the prompt in the code. The result is a run report |
+
 ## Results
 
 | Request | Result |
@@ -107,6 +152,13 @@ function's) and `improvement_type`: `auto`, `clarity`, `specificity`, `completen
 | `GET /api/results?function_id=&page=1&limit=20` | Single results, newest first, with `pagination`. `limit` is at most 200 |
 | `GET /api/runs/{run_id}` | A stored run report |
 | `GET /api/analytics/summary` | Totals, `functions` with average score and success rate, and the 20 `recent_runs` |
+| `GET /api/analytics/timeline?function_id=&days=30` | Per day: `runs`, `average_score`, `average_best_score`, `success_rate` |
+| `GET /api/analytics/insights?function_id=` | What stands out, with `kind`, `severity` (`warning` or `info`), `function_id`, `message` |
+| `GET /api/runs/{run_id}/report?format=html` | The run as a file: `html`, `md`, `csv`, `json`, `xml` (JUnit), or a format from a plugin |
+| `GET /api/reports?format=html&function_id=&limit=20` | The same for the newest runs |
+| `GET /api/runs/{run_id}/comments` | `comments` |
+| `POST /api/runs/{run_id}/comments` | Adds `{"text"}` (201) |
+| `GET /api/activity?limit=50` | Who did what, newest first |
 
 ## Test data pools
 
@@ -162,12 +214,14 @@ are left out of the score. The result:
 
 | Request | Result |
 |---|---|
+| `POST /api/prompt-optimization/batch` | `{"requests": [...]}`, up to 20 objects as above. `results` in the same order; a failed one has only `error` |
 | `GET /api/prompt-optimization/examples` | Example requests |
 | `GET /api/prompt-optimization/status` | Active provider and model |
 
 ### Live progress with Socket.IO
 
-This is the Socket.IO protocol, not a bare WebSocket: use a Socket.IO client.
+This is the Socket.IO protocol, not a bare WebSocket: use a Socket.IO client. With login, connect
+with the header `Authorization: Bearer <token>`.
 
 | Send | Data |
 |---|---|
@@ -181,6 +235,7 @@ This is the Socket.IO protocol, not a bare WebSocket: use a Socket.IO client.
 | `optimization_complete` | Sent after the last update |
 | `optimization_stopped` | |
 | `optimization_error` | `error` |
+| `event` | Everything that webhooks report too: `event`, `text`, `data` |
 
 The update types, in order: `status`, `analysis`, `mutations`, then per variation
 `evaluation_start`, `llm_response`, and `evaluation_result` (with `trial`) or `evaluation_error`.
@@ -208,3 +263,80 @@ client.connect("http://127.0.0.1:8000")
 client.emit("start_optimization", {"user_input": "Write a project plan"})
 client.wait()
 ```
+
+## Webhooks
+
+AutoPromptix sends a `POST` request to an address of yours when something happens. Admins only.
+
+| Request | Result |
+|---|---|
+| `GET /api/webhooks` | `webhooks` with `last_status`, and all `events` |
+| `POST /api/webhooks` | `{"url", "events"}` (201). Without `events`, all of them. The answer has the `secret`, only this once |
+| `POST /api/webhooks/{id}/test` | Sends a `ping` now and answers with the `status` |
+| `DELETE /api/webhooks/{id}` | Deletes it |
+
+The events are `run.passed`, `run.failed`, `prompt.improved`, `optimization.completed` and
+`comment.added`.
+
+```json
+{
+  "event": "run.failed",
+  "text": "my_app.classify_review missed its target: 0.50 instead of 0.90",
+  "created": "2026-01-01T12:00:00+00:00",
+  "data": {"run_id": "...", "function_id": "my_app.classify_review", "score": 0.5,
+           "target_score": 0.9, "best_score": 0.5, "case_count": 2}
+}
+```
+
+Answer with a 2xx status within 10 seconds. After 5xx, 429 or no answer there are two more attempts.
+Redirects are not followed. `text` is a readable sentence, for example for a chat.
+
+Check that a request really comes from AutoPromptix:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def is_genuine(headers, body: bytes, secret: str) -> bool:
+    sent = headers["X-AutoPromptix-Timestamp"]
+    expected = hmac.new(secret.encode(), sent.encode() + b"." + body, hashlib.sha256).hexdigest()
+    signature = headers["X-AutoPromptix-Signature"]
+    return abs(time.time() - int(sent)) < 300 and hmac.compare_digest(signature, f"sha256={expected}")
+```
+
+## Several operations in one request
+
+`POST /api/batch` runs up to 50 operations in order. Each has your rights and a status of its own.
+One that fails does not stop the others, and nothing is undone.
+
+```json
+{
+  "operations": [
+    {"path": "/functions"},
+    {"method": "POST", "path": "/test-pools", "body": {"name": "reviews"}}
+  ]
+}
+```
+
+The answer is `{"results": [{"status": 200, "body": {...}}, ...]}`. Paths are those of this page
+without `/api`. `/auth/...` and `/batch` cannot be part of it.
+
+## GraphQL
+
+`POST /api/graphql` with `{"query", "variables"}` reads exactly the fields you ask for. It needs the
+extra `graphql` and cannot change anything.
+
+```graphql
+{
+  functions {
+    id
+    avg_score
+    runs(limit: 5) { timestamp initial_score passed comments { username text } }
+  }
+}
+```
+
+The other starting points are `function`, `runs`, `run`, `test_pools`, `test_pool`, `insights`,
+`timeline`, `activity` and `stats`. GraphQL tools can load the whole schema by introspection.

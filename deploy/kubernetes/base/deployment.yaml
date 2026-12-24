@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autopromptix
+  labels: {app: autopromptix}
+spec:
+  # Not more: running optimizations live in the memory of the server.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: autopromptix}
+  template:
+    metadata:
+      labels: {app: autopromptix}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: autopromptix
+          image: autopromptix
+          imagePullPolicy: IfNotPresent
+          args: [serve, --mode, dashboard, --load, /functions/functions.py]
+          ports:
+            - {name: http, containerPort: 8001}
+          env:
+            # Nobody gets in before the first user exists.
+            - {name: AUTOPROMPTIX_AUTH, value: required}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          envFrom:
+            # API keys and other settings, see ../README.md.
+            - secretRef: {name: autopromptix, optional: true}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: functions, mountPath: /functions, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: autopromptix-data}
+        - name: functions
+          configMap: {name: autopromptix-functions}
+        - name: tmp
+          emptyDir: {}

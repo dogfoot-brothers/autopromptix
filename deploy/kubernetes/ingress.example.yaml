@@ -1,0 +1,23 @@
+# Copy this, change the name, and set AUTOPROMPTIX_ALLOWED_HOSTS to the same name.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: autopromptix
+  annotations:
+    # Test runs and Socket.IO connections are long. These are the settings of ingress-nginx.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "900"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "900"
+spec:
+  tls:
+    - hosts: [autopromptix.example.com]
+      secretName: autopromptix-tls
+  rules:
+    - host: autopromptix.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: autopromptix
+                port: {name: http}

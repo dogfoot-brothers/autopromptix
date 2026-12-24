@@ -10,6 +10,7 @@ import pytest
 
 from autopromptix.core import (
     AnthropicProvider,
+    GeminiProvider,
     LLMProvider,
     MockProvider,
     OpenAIProvider,
@@ -36,6 +37,11 @@ def vendor(monkeypatch):
                     "choices": [{"index": 0, "finish_reason": "stop",
                                  "message": {"role": "assistant", "content": "from openai"}}],
                 }  # fmt: skip
+            elif "generateContent" in self.path:
+                parts = [{"text": "from gemini"}]
+                answer = {"candidates": [{"content": {"role": "model", "parts": parts}}]}
+                if self.stop_reason == "refusal":
+                    answer = {"promptFeedback": {"blockReason": "SAFETY"}}
             else:
                 answer = {
                     "id": "1", "type": "message", "role": "assistant", "model": "m",
@@ -59,6 +65,7 @@ def vendor(monkeypatch):
     url = f"http://127.0.0.1:{server.server_port}"
     monkeypatch.setenv("OPENAI_BASE_URL", f"{url}/v1")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
     yield Handler
     server.shutdown()
     server.server_close()
@@ -109,6 +116,25 @@ def test_anthropic_refusal(vendor):
         asyncio.run(AnthropicProvider("test").ask("s", "u"))
 
 
+def test_gemini(vendor, monkeypatch):
+    pytest.importorskip("google.genai")
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        get_provider("gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    assert get_provider().name == "gemini"
+    for _ in range(2):
+        assert asyncio.run(ask_llm("system", "user", top_k=5, max_tokens=9)) == "from gemini"
+    path, _, body = vendor.requests[0]
+    assert "gemini-3.8-flash" in path
+    assert body["systemInstruction"]["parts"] == [{"text": "system"}]
+    assert body["contents"][0]["parts"] == [{"text": "user"}]
+    assert body["generationConfig"] == {"topK": 5, "maxOutputTokens": 9}
+
+    vendor.stop_reason = "refusal"
+    with pytest.raises(RuntimeError, match="declined"):
+        asyncio.run(ask_llm("system", "user"))
+
+
 def test_provider_choice(monkeypatch):
     assert get_provider().is_mock
     monkeypatch.setenv("AUTOPROMPTIX_PROVIDER", "Mock")
@@ -133,10 +159,15 @@ def test_openai_needs_a_key():
 
 
 @pytest.mark.parametrize(
-    "provider, package", [(OpenAIProvider, "openai"), (AnthropicProvider, "anthropic")]
+    "provider, module, package",
+    [
+        (OpenAIProvider, "openai", "openai"),
+        (AnthropicProvider, "anthropic", "anthropic"),
+        (GeminiProvider, "google.genai", "google-genai"),
+    ],
 )
-def test_a_missing_sdk_is_explained(monkeypatch, provider, package):
-    monkeypatch.setitem(sys.modules, package, None)
+def test_a_missing_sdk_is_explained(monkeypatch, provider, module, package):
+    monkeypatch.setitem(sys.modules, module, None)
     with pytest.raises(ImportError, match=f"pip install {package}"):
         provider("key")
 

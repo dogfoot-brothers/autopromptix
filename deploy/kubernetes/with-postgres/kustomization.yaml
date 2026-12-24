@@ -1,0 +1,9 @@
+# The base with PostgreSQL in place of SQLite, and a test run every night.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - postgres.yaml
+  - nightly-test.yaml
+patches:
+  - path: use-postgres.yaml

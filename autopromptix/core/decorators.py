@@ -124,9 +124,10 @@ def test(
     auto_improve: Optional[bool] = None,
     prompt_variations: Optional[list[str]] = None,
     config_file: Optional[str] = None,
-    test_cases: Optional[list] = None,
+    test_cases: Union[list, Callable[[], Any], str, None] = None,
     test_data_pool: Optional[str] = None,
     scorer: Union[Callable[[Any, Any], float], str, None] = None,
+    concurrency: Optional[int] = None,
 ) -> Callable:
     """Register a function for automated testing.
 
@@ -134,20 +135,23 @@ def test(
         expected_output: Expected text, a path to a file holding it, or one line
             of a file (``./output.txt/@L31``). Used for cases without their own.
         test_types: Extra sweeps: ``system_prompt``, ``temperature``, ``top_k``.
-        client: Provider that writes improved prompts (``openai``, ``anthropic``
-            or ``mock``). Default: chosen from the available API keys.
+        client: Provider that writes improved prompts (``openai``, ``anthropic``,
+            ``gemini``, ``mock`` or a plugin's). Default: chosen from the available API keys.
         max_iterations: Most prompt versions to try (default 10).
         target_score: Stop improving at this average score (default 0.85).
         auto_improve: Whether a run may try improved prompts (default True).
         prompt_variations: Complete alternative prompts to try.
         config_file: JSON or YAML file with any of these settings. Its values win.
-        test_cases: Inputs, ``(input, expected)`` pairs, or dicts with ``input``
+        test_cases: A list, a function that returns one, or a CSV, JSON, JSON Lines
+            or YAML file. It holds inputs, ``(input, expected)`` pairs, or dicts with ``input``
             and ``expected_output``. A dict input is passed as keyword arguments.
             Any list counts as a pair, so write a list input as ``{"input": [...]}``.
         test_data_pool: Pool to take cases from (default: one named like the
             function, if it exists).
-        scorer: ``scorer(output, expected) -> 0..1``, or ``"llm"`` to have the
-            provider grade each output.
+        scorer: ``scorer(output, expected) -> 0..1``, ``"llm"`` to have the
+            provider grade each output, or the name of a plugin's scorer.
+        concurrency: Cases to run at the same time (default 1). The function must
+            then be safe to call from several threads.
     """
     settings = {
         "expected_output": expected_output,
@@ -160,6 +164,7 @@ def test(
         "test_cases": test_cases,
         "test_data_pool": test_data_pool,
         "scorer": scorer,
+        "concurrency": concurrency,
     }
     if config_file:
         from_file = _load_file(config_file)

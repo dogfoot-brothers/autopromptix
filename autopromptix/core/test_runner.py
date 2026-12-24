@@ -5,11 +5,13 @@ import logging
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .decorators import get_test_registry, runtime_defaults
+from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
     Session,
@@ -20,7 +22,7 @@ from .runtime import (
 )
 from .scorer import llm_judge_score, similarity_score
 from .storage import StorageManager
-from .test_data_pool import TestCase, TestDataPoolManager
+from .test_data_pool import TestCase, TestDataPoolManager, load_cases
 from .values import check_known, is_number, to_plain
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,7 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
+MAX_CONCURRENCY = 64
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -108,6 +111,7 @@ class _Run:
     func: Callable
     metadata: dict[str, Any]
     cases: list[TestCase]
+    concurrency: int = 1
     # One per case of the baseline. They show which settings the function reads.
     sessions: list[Session] = field(default_factory=list)
     # Parameters that had no effect, see Session.ignored.
@@ -115,6 +119,12 @@ class _Run:
 
     def note(self, text: str):
         self.report.notes.append(text)
+
+
+def better_prompt(report: dict[str, Any]) -> Optional[str]:
+    """The prompt that a run found to be better than the current one, if it found any."""
+    prompt = report["best_prompt"]
+    return prompt if report["improved"] and prompt != report["initial_prompt"] else None
 
 
 def resolve_expected_output(reference: Any) -> Any:
@@ -155,10 +165,15 @@ class TestRunner:
         self.prompt_improver = prompt_improver
         self.pools = pool_manager or TestDataPoolManager()
         self._callbacks: list[Callable[[TestResult], None]] = []
+        self._run_callbacks: list[Callable[[TestRunReport], None]] = []
 
     def add_test_callback(self, callback: Callable[[TestResult], None]):
         """Call ``callback`` with every result as soon as it is known."""
         self._callbacks.append(callback)
+
+    def add_run_callback(self, callback: Callable[[TestRunReport], None]):
+        """Call ``callback`` with the report of every run when it is finished."""
+        self._run_callbacks.append(callback)
 
     # Public entry points ---------------------------------------------------
 
@@ -169,13 +184,19 @@ class TestRunner:
         target_score: Optional[float] = None,
         auto_improve: Optional[bool] = None,
         test_cases: Optional[list] = None,
+        concurrency: Optional[int] = None,
+        prompts: Optional[list[str]] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
         The unchanged function is measured first (version ``v0``). Every other
         version is compared with it on the same cases. Arguments left at None
-        come from the decorator.
+        come from the decorator. ``prompts`` are measured in any case, also
+        without ``auto_improve``.
         """
+        prompts = [] if prompts is None else prompts
+        if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
+            raise ValueError("prompts must be a list of strings")
         entry = self._entry(function_id)
         metadata = entry["metadata"]
 
@@ -185,16 +206,19 @@ class TestRunner:
         iterations = setting(max_iterations, "max_iterations", DEFAULT_MAX_ITERATIONS)
         target = setting(target_score, "target_score", DEFAULT_TARGET_SCORE)
         improve = setting(auto_improve, "auto_improve", True)
+        workers = setting(concurrency, "concurrency", 1)
         sweeps = metadata.get("test_types") or []
         check_known(sweeps, ("basic", "system_prompt", *SWEEPS), "test types")
         if iterations < 1:
             raise ValueError("max_iterations must be at least 1")
+        if not isinstance(workers, int) or not 1 <= workers <= MAX_CONCURRENCY:
+            raise ValueError(f"concurrency must be between 1 and {MAX_CONCURRENCY}")
         if not 0 <= target <= 1:
             raise ValueError("target_score must be between 0 and 1")
 
         cases = self._collect_cases(function_id, entry, test_cases)
         report = TestRunReport(uuid.uuid4().hex, function_id, target, len(cases))
-        run = _Run(report, entry["function"], metadata, cases)
+        run = _Run(report, entry["function"], metadata, cases, workers)
         if any(case.expected_output is None for case in cases) and not metadata.get("scorer"):
             run.note(
                 "Some cases have no expected output and no scorer. They count as 1 when the "
@@ -214,16 +238,17 @@ class TestRunner:
             )
             return self._finish(report)
 
-        if improve or "system_prompt" in sweeps:
+        if improve or prompts or "system_prompt" in sweeps:
             if obstacle:
                 run.note(obstacle)
             else:
                 variations = self._variations(run) if "system_prompt" in sweeps else []
-                self._search_prompts(run, variations, iterations if improve else 1)
+                self._search_prompts(run, prompts + variations, iterations if improve else 1)
 
         for name in SWEEPS:
             if name in sweeps:
                 self._sweep(run, name)
+        self._record_prompts(report, prompts)
         return self._finish(report)
 
     def run_automated_tests(
@@ -287,7 +312,7 @@ class TestRunner:
         default_expected = resolve_expected_output(metadata.get("expected_output"))
 
         cases: list[TestCase] = []
-        raw = extra if extra is not None else metadata.get("test_cases") or []
+        raw = extra if extra is not None else load_cases(metadata.get("test_cases") or [])
         for number, item in enumerate(raw, 1):
             cases.append(self._to_case(item, f"case_{number}"))
 
@@ -359,13 +384,11 @@ class TestRunner:
         self, run: _Run, version: str, overrides: dict[str, Any]
     ) -> dict[str, Any]:
         """Run every case with ``overrides`` and return the version's entry in the report."""
+        sessions = [Session(overrides, runtime_defaults(run.metadata)) for _ in run.cases]
+        if version == BASELINE:
+            run.sessions = sessions
         results = []
-        for case in run.cases:
-            session = Session(overrides, runtime_defaults(run.metadata))
-            if version == BASELINE:
-                run.sessions.append(session)
-            result = self._run_case(run, case, version, session)
-            run.ignored |= session.ignored
+        for result in self._run_cases(run, version, sessions):
             results.append(result)
             for callback in self._callbacks:
                 try:
@@ -373,6 +396,7 @@ class TestRunner:
                 except Exception:
                     logger.exception("A test callback failed")
         run.report.results.extend(results)
+        run.ignored.update(*(session.ignored for session in sessions))
 
         score = sum(r.score * r.weight for r in results) / sum(r.weight for r in results)
         entry = {
@@ -397,6 +421,19 @@ class TestRunner:
             )
             return False
         return entry["score"] > run.report.best_score
+
+    def _run_cases(self, run: _Run, version: str, sessions: list[Session]):
+        """Yield the results in the order of the cases."""
+
+        def run_case(case: TestCase, session: Session) -> TestResult:
+            return self._run_case(run, case, version, session)
+
+        if run.concurrency == 1:
+            # In this thread, for functions that are bound to it.
+            yield from map(run_case, run.cases, sessions)
+            return
+        with ThreadPoolExecutor(run.concurrency, "autopromptix") as pool:
+            yield from pool.map(run_case, run.cases, sessions)
 
     def _run_case(self, run: _Run, case: TestCase, version: str, session: Session) -> TestResult:
         result = TestResult(
@@ -460,6 +497,12 @@ class TestRunner:
     @staticmethod
     def _score(metadata: dict[str, Any], case: TestCase, output: Any) -> tuple[float, str]:
         scorer, expected = metadata.get("scorer"), case.expected_output
+        if isinstance(scorer, str) and scorer != "llm":
+            name = scorer
+            scorer = plugins.get("scorer", name)
+            if scorer is None:
+                known = ", ".join(["llm", *plugins.names("scorer")])
+                raise ValueError(f"unknown scorer {name!r}: use a function or one of: {known}")
         if callable(scorer):
             score = float(scorer(output, expected))
             if not 0 <= score <= 1:
@@ -468,7 +511,7 @@ class TestRunner:
         if scorer == "llm":
             return llm_judge_score(output, expected, case.input, metadata.get("client")), "llm"
         if scorer is not None:
-            raise ValueError(f"unknown scorer {scorer!r}: use a function or 'llm'")
+            raise ValueError(f"the scorer must be a function or a name, not {scorer!r}")
         if expected is not None:
             return similarity_score(output, expected), "similarity"
         return 1.0, "ran"
@@ -518,6 +561,10 @@ class TestRunner:
             before, count = report.best_score, len(report.results)
             entry = self._run_version(run, version, {"system_prompt": candidate})
             tried[candidate] = score = entry["score"]
+            if not entry["scoring_errors"]:
+                self.prompt_improver.learn(
+                    report.function_id, report.best_prompt, candidate, score - before
+                )
             if not self._is_better(run, entry):
                 return False
             self.storage.save_prompt_improvement(
@@ -589,8 +636,30 @@ class TestRunner:
                 report.best_score = entry["score"]
                 report.best_parameters[name] = value
 
+    def _record_prompts(self, report: TestRunReport, given: list[str]):
+        """Add the prompts that matter to the function's history, with their scores."""
+        if report.initial_prompt is None:
+            return
+        for entry in report.versions:
+            prompt = entry["prompt"] or report.initial_prompt
+            if entry["parameters"] or entry["scoring_errors"]:
+                continue
+            if prompt in (report.initial_prompt, report.best_prompt, *given):
+                self.storage.save_prompt_version(
+                    report.function_id,
+                    prompt,
+                    "code" if entry["version"] == BASELINE else "run",
+                    run_id=report.run_id,
+                    score=entry["score"],
+                )
+
     def _finish(self, report: TestRunReport) -> TestRunReport:
         self.storage.save_run(report.to_dict())
+        for callback in self._run_callbacks:
+            try:
+                callback(report)
+            except Exception:
+                logger.exception("A run callback failed")
         return report
 
 

@@ -1,0 +1,70 @@
+name: AutoPromptix
+description: Tests the prompts of your AI functions and fails when one falls below its target.
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  targets:
+    description: Python files or modules with decorated functions, one per line.
+    required: true
+  function:
+    description: Test only this function (name or full id).
+  fail-under:
+    description: Score from 0 to 1 that every function has to reach. Default, the decorator's target.
+  improve:
+    description: Set to true to also search for better prompts. This calls the LLM more often.
+    default: 'false'
+  concurrency:
+    description: Test cases to run at the same time.
+    default: '1'
+  extras:
+    description: Extras of the package to install, for example "openai" or "ai,redis".
+    default: ai
+  python-version:
+    description: Python to set up. Empty to use the one that is already there, with your packages.
+  artifact:
+    description: Name under which the reports are uploaded. Empty to upload nothing.
+    default: autopromptix-report
+
+outputs:
+  passed:
+    description: true if every function reached its target.
+    value: ${{ steps.test.outputs.passed }}
+  report-directory:
+    description: Folder with report.html, report.xml (JUnit) and report.json.
+    value: ${{ steps.test.outputs.report-directory }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.python-version != ''
+      uses: actions/setup-python@v7
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install AutoPromptix
+      shell: bash
+      env:
+        EXTRAS: ${{ inputs.extras }}
+      run: python -m pip install --quiet "$GITHUB_ACTION_PATH${EXTRAS:+[$EXTRAS]}"
+
+    # The inputs arrive as variables: in the script itself they could run as commands.
+    - name: Test
+      id: test
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+        FUNCTION: ${{ inputs.function }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+        IMPROVE: ${{ inputs.improve }}
+        CONCURRENCY: ${{ inputs.concurrency }}
+        ARTIFACT: ${{ inputs.artifact }}
+      run: bash "$GITHUB_ACTION_PATH/integrations/github-action/run.sh"
+
+    - if: always() && inputs.artifact != '' && steps.test.outputs.report-directory != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ steps.test.outputs.report-directory }}
+        if-no-files-found: ignore

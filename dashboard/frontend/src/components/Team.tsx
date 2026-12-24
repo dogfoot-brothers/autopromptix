@@ -1,0 +1,164 @@
+import { useState } from 'react'
+import { Alert, Box, Button, MenuItem, TextField } from '@mui/material'
+import TeamIcon from '@mui/icons-material/Group'
+import { addUser, changeUser, getActivity, getUsers, removeUser, Role } from '../services/api'
+import { formatTime } from '../format'
+import { useAttempt, useLoad } from '../hooks'
+import { useSession } from '../session'
+import { DataTable, ErrorAlert, PageHeader, Section } from './ui'
+
+const ROLES: Role[] = ['viewer', 'member', 'admin']
+
+const RoleSelect: React.FC<{ label: string; role: Role; onChange: (role: Role) => void }> = ({
+  label,
+  role,
+  onChange,
+}) => (
+  <TextField
+    select
+    size="small"
+    label={label}
+    value={role}
+    onChange={(event) => onChange(event.target.value as Role)}
+    sx={{ minWidth: 120 }}
+  >
+    {ROLES.map((name) => (
+      <MenuItem key={name} value={name}>
+        {name}
+      </MenuItem>
+    ))}
+  </TextField>
+)
+
+const Users: React.FC = () => {
+  const { data: users, error: loadError, reload } = useLoad(getUsers)
+  const { error, attempt } = useAttempt()
+  const { user: me } = useSession()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [role, setRole] = useState<Role>('member')
+
+  const change = (action: () => Promise<unknown>) =>
+    attempt(async () => {
+      await action()
+      await reload()
+    })
+
+  const add = (event: React.FormEvent) => {
+    event.preventDefault()
+    change(async () => {
+      await addUser(username, password, role)
+      setUsername('')
+      setPassword('')
+    })
+  }
+
+  const remove = (name: string) => {
+    if (window.confirm(`Remove ${name}? Their API tokens stop working.`)) {
+      change(() => removeUser(name))
+    }
+  }
+
+  return (
+    <Section title="Users">
+      <ErrorAlert message={error ?? loadError} />
+      <DataTable
+        label="Users"
+        rows={users ?? []}
+        rowKey={(user) => user.username}
+        columns={[
+          { label: 'Name', value: (user) => user.username },
+          {
+            label: 'Role',
+            value: (user) => (
+              <RoleSelect
+                label={`Role of ${user.username}`}
+                role={user.role}
+                onChange={(next) => change(() => changeUser(user.username, { role: next }))}
+              />
+            ),
+          },
+          { label: 'Since', value: (user) => formatTime(user.created) },
+          {
+            label: '',
+            align: 'right',
+            value: (user) =>
+              user.username !== me?.username && (
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={() => remove(user.username)}
+                  aria-label={`Remove ${user.username}`}
+                >
+                  Remove
+                </Button>
+              ),
+          },
+        ]}
+      />
+      <Box
+        component="form"
+        onSubmit={add}
+        sx={{ mt: 3, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}
+      >
+        <TextField
+          size="small"
+          label="New user"
+          value={username}
+          onChange={(event) => setUsername(event.target.value)}
+          autoComplete="off"
+          required
+        />
+        <TextField
+          size="small"
+          type="password"
+          label="First password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          autoComplete="new-password"
+          helperText="At least 10 characters"
+          required
+        />
+        <RoleSelect label="Role" role={role} onChange={setRole} />
+        <Button type="submit" variant="outlined">
+          Add user
+        </Button>
+      </Box>
+    </Section>
+  )
+}
+
+const Team: React.FC = () => {
+  const { data: activity, error } = useLoad(getActivity)
+  const { user, can } = useSession()
+
+  return (
+    <Box>
+      <PageHeader title="Team" icon={TeamIcon} />
+      {!user && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          This server has no login: everybody who can reach it may do everything. Add the first user
+          on the server with <code>autopromptix user add NAME --role admin</code>.
+        </Alert>
+      )}
+      {user && can('admin') && <Users />}
+      <Section title="Activity">
+        <ErrorAlert message={error} />
+        <DataTable
+          label="Activity"
+          rows={activity ?? []}
+          rowKey={(item) => String(item.id)}
+          columns={[
+            { label: 'Time', value: (item) => formatTime(item.timestamp) },
+            { label: 'Who', value: (item) => item.username ?? '-' },
+            { label: 'What', value: (item) => item.action.replace('.', ' ') },
+            { label: 'Where', longText: true, value: (item) => item.target },
+            { label: 'Details', longText: true, value: (item) => item.detail },
+          ]}
+        />
+      </Section>
+    </Box>
+  )
+}
+
+export default Team

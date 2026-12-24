@@ -18,22 +18,22 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ['3.11', '3.12', '3.13']
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
         cache: pip
         cache-dependency-path: setup.py
 
     - name: Install
-      run: pip install -e ".[ai,dev]"
+      run: pip install -e ".[all,dev]"
 
     - name: Lint
       run: flake8 .
 
     - name: Test
-      run: pytest --cov --cov-report=term --cov-report=xml --cov-fail-under=90
+      run: pytest -n auto --cov --cov-report=term --cov-report=xml --cov-fail-under=90
 
     - name: Upload coverage to Codecov
       if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13'
@@ -42,15 +42,83 @@ jobs:
         files: ./coverage.xml
         token: ${{ secrets.CODECOV_TOKEN }}
 
+  # The same storage tests on real servers.
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+    env:
+      TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1/postgres
+      TEST_MONGO_URL: mongodb://127.0.0.1
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+        cache: pip
+        cache-dependency-path: setup.py
+    - run: pip install -e ".[all,dev]"
+    # -rs lists skipped tests. None may be left.
+    - run: |
+        pytest tests/unit/test_storage.py -rs | tee result.txt
+        ! grep -q skipped result.txt
+
+  # Uses the GitHub Action of this repository as another repository would.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - run: |
+        mkdir work
+        cat > work/app.py <<'EOF'
+        import autopromptix
+
+        @autopromptix.test(test_cases=[("a", "a")])
+        def good(text):
+            return text
+
+        @autopromptix.test(test_cases=[("a", "something else")])
+        def bad(text):
+            return text
+        EOF
+    - id: good
+      uses: ./
+      with:
+        targets: work/app.py
+        function: good
+        python-version: '3.13'
+        artifact: good
+    - id: bad
+      continue-on-error: true
+      uses: ./
+      with:
+        targets: work/app.py
+        function: bad
+        artifact: ''
+    - env:
+        GOOD: ${{ steps.good.outcome }} ${{ steps.good.outputs.passed }}
+        BAD: ${{ steps.bad.outcome }} ${{ steps.bad.outputs.passed }}
+      run: |
+        [ "$GOOD" = "success true" ]
+        [ "$BAD" = "failure false" ]
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: dashboard/frontend
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: 24
         cache: npm
@@ -65,13 +133,13 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: 24
 
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.13'
 
@@ -97,23 +165,68 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - run: docker compose -f docker/docker-compose.yml up --build --detach --wait --wait-timeout 120
     - run: curl --fail --silent --show-error http://127.0.0.1:8000/api/stats
+    - run: docker compose -f docker/docker-compose.yml down
+    - name: The version for teams
+      env:
+        POSTGRES_PASSWORD: test
+      run: |
+        compose="docker compose -f docker/docker-compose.yml -f docker/docker-compose.team.yml"
+        $compose up --build --detach --wait --wait-timeout 120
+        status() { curl --silent --output /dev/null --write-out '%{http_code}' "$@"; }
+        [ "$(status http://127.0.0.1:8000/api/stats)" = 401 ]
+        echo 'only for this test' | $compose exec -T autopromptix autopromptix user add ci --role admin --password-stdin
+        token=$($compose exec -T autopromptix autopromptix user token ci --name test 2> /dev/null)
+        [ "$(status -H "Authorization: Bearer $token" http://127.0.0.1:8000/api/stats)" = 200 ]
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+    - run: docker build -f docker/Dockerfile -t autopromptix:latest .
+    - run: |
+        kind create cluster --wait 120s
+        kind load docker-image autopromptix:latest
+    - run: |
+        kubectl create secret generic autopromptix-postgres --from-literal=password=test
+        kubectl apply -k deploy/kubernetes/with-postgres
+        kubectl rollout status statefulset/autopromptix-postgres --timeout 180s
+        kubectl rollout status deployment/autopromptix --timeout 180s
+    - name: Log in and see the function
+      run: |
+        run() { kubectl exec -i deployment/autopromptix -- autopromptix "$@"; }
+        echo 'only for this test' | run user add ci --role admin --password-stdin
+        token=$(run user token ci --name test 2> /dev/null)
+        kubectl port-forward service/autopromptix 8001:80 &
+        curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused \
+          -H "Authorization: Bearer $token" http://127.0.0.1:8001/api/v1/functions | grep classify_review
+    - name: The nightly test runs and records its result
+      run: |
+        kubectl create job --from=cronjob/autopromptix-nightly-test now
+        # The mock provider cannot reach the target, so the job fails. What counts is the record.
+        kubectl wait --for=condition=Failed job/now --timeout 120s
+        kubectl exec deployment/autopromptix -- autopromptix report | tee /dev/stderr | grep classify
+    - if: failure()
+      run: |
+        kubectl get all
+        kubectl describe pods
+        kubectl logs deployment/autopromptix --tail 100
 
   security:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.13'
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: 24
     - name: Python dependencies
       run: |
-        pip install ".[ai]" pip-audit
+        pip install ".[all]" pip-audit
         pip-audit --skip-editable
     - name: Frontend dependencies
       run: npm --prefix dashboard/frontend audit --omit=dev

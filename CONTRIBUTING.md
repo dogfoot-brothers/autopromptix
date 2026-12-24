@@ -50,13 +50,30 @@ autopromptix/
 │   │   ├── scorer.py           # Scoring
 │   │   ├── llm_integration.py  # LLM providers
 │   │   ├── test_data_pool.py   # Test data pools
-│   │   ├── storage.py          # SQLite storage
+│   │   ├── storage.py          # What is stored, for any database
+│   │   ├── backends.py         # SQLite, PostgreSQL and MongoDB
+│   │   ├── reports.py          # Runs as HTML, Markdown, CSV, JSON and JUnit
+│   │   ├── insights.py         # Trends and what stands out
+│   │   ├── accounts.py         # Users, roles, sessions and API tokens
+│   │   ├── webhooks.py         # Events for other systems
+│   │   ├── plugins.py          # Scorers, providers, databases and formats by name
+│   │   ├── cache.py            # Cache of LLM replies
 │   │   └── values.py           # Checking and serializing values
-│   ├── api/server.py           # REST, Socket.IO and dashboard server
+│   ├── api/
+│   │   ├── server.py           # The servers, Socket.IO, functions, pools, optimization
+│   │   ├── common.py           # Access control, versions, reading requests
+│   │   ├── team.py             # Login, users, comments, activity
+│   │   ├── analysis.py         # Reports, trends, prompt history
+│   │   ├── integrations.py     # Webhooks, batch, GraphQL, OpenAPI
+│   │   ├── graphql_schema.py
+│   │   └── openapi.py
 │   ├── cli.py                  # The autopromptix command
 │   └── static/                 # The built dashboard (not in Git)
 ├── dashboard/frontend/         # React + TypeScript UI
-├── docker/                     # Dockerfile and Compose file
+├── action.yml                  # The GitHub Action
+├── integrations/               # Its script, and the Jenkins step
+├── deploy/kubernetes/
+├── docker/                     # Dockerfile and Compose files
 ├── docs/                       # API reference and deployment guide
 ├── examples/
 └── tests/                      # unit/ and integration/
@@ -88,7 +105,7 @@ venv\Scripts\activate
 source venv/bin/activate
 
 # Install in development mode
-pip install -e ".[ai,dev]"
+pip install -e ".[all,dev]"
 ```
 
 ### 3. Set up Dashboard Frontend (Optional)

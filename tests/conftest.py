@@ -1,6 +1,13 @@
 import pytest
 
-from autopromptix.core import MockProvider, reset_provider, set_provider, test_context
+from autopromptix.core import (
+    MockProvider,
+    plugins,
+    reset_cache,
+    reset_provider,
+    set_provider,
+    test_context,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -12,14 +19,18 @@ def isolated(tmp_path, monkeypatch):
     for name in (
         "AUTOPROMPTIX_PROVIDER", "AUTOPROMPTIX_HOST", "AUTOPROMPTIX_API_PORT",
         "AUTOPROMPTIX_DASHBOARD_PORT", "AUTOPROMPTIX_CORS_ORIGINS", "AUTOPROMPTIX_ALLOWED_HOSTS",
-        "OPENAI_API_KEY",
+        "AUTOPROMPTIX_DATABASE_URL", "AUTOPROMPTIX_AUTH",
+        "AUTOPROMPTIX_PLUGINS", "AUTOPROMPTIX_CACHE", "AUTOPROMPTIX_CACHE_SECONDS",
+        "GEMINI_API_KEY", "GEMINI_MODEL", "OPENAI_API_KEY",
         "OPENAI_MODEL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL",
     ):  # fmt: skip
         monkeypatch.delenv(name, raising=False)
-    reset_provider()
+    for reset in (reset_provider, reset_cache, plugins.reset):
+        reset()
     with test_context():
         yield
-    reset_provider()
+    for reset in (reset_provider, reset_cache, plugins.reset):
+        reset()
 
 
 @pytest.fixture

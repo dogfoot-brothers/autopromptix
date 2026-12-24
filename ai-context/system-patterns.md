@@ -32,8 +32,8 @@
 ### 3. Storage Manager (`storage.py`)
 **Pattern**: Repository Pattern
 - **Purpose**: Data persistence and retrieval
-- **Responsibility**: SQLite database operations, data serialization
-- **Key Classes**: `StorageManager`
+- **Responsibility**: What is stored, data serialization. `backends.py` knows the databases
+- **Key Classes**: `StorageManager`, `Backend`
 
 ### 4. Prompt Improver (`prompt_improver.py`)
 **Pattern**: Strategy Pattern + Chain of Responsibility
@@ -41,11 +41,17 @@
 - **Responsibility**: Generate improvement suggestions, analyze patterns
 - **Key Classes**: `PromptImprover`
 
-### 5. API and Dashboard Server (`api/server.py`)
+### 5. API and Dashboard Server (`api/`)
 **Pattern**: One Flask application behind two servers, REST + Socket.IO
 - **Purpose**: Web interface and API endpoints
 - **Responsibility**: HTTP request handling, UI serving, API responses
 - **Key Classes**: `APIServer`, `DashboardServer`
+
+### 6. Around the core
+- `accounts.py`: users, roles, sessions, API tokens
+- `webhooks.py`: events for other systems and for open dashboards
+- `insights.py`, `reports.py`: read recorded runs, never call an LLM
+- `plugins.py`: finds scorers, providers, databases and report formats by name
 
 ## 🔧 Design Decisions
 
@@ -122,14 +128,16 @@ Web Request → Flask Router → Data Layer → JSON Response → UI Update
 ## 🔌 Extension Points
 
 ### Custom Storage Backends
-- Interface: `StorageManager` base class
-- Examples: PostgreSQL, MongoDB, Redis
+- Interface: `Backend` in `backends.py`, a few operations on tables. Register it with
+  `plugins.add_storage(scheme, factory)`
+- Examples: `PostgresBackend`, `MongoBackend`
 
 ### Custom Improvement Strategies
-- Interface: `LLMProvider` subclass passed to `set_provider()`, or a `scorer` function
+- Interface: `LLMProvider` subclass passed to `set_provider()` or `plugins.add_provider()`, or a
+  `scorer` function
 
 ### Custom Test Data Sources
-- Interface: `TestDataPool` interface
+- Interface: `test_cases` as a function or a file, or `TestDataPool`
 - Examples: API data sources, file imports, generated data
 
 ## 📦 Deployment Patterns

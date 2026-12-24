@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import {
   AppBar,
   Box,
+  Button,
   Drawer,
   IconButton,
   List,
@@ -10,6 +11,7 @@ import {
   ListItemIcon,
   ListItemText,
   Toolbar,
+  Tooltip,
   Typography,
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
@@ -17,8 +19,15 @@ import DashboardIcon from '@mui/icons-material/Dashboard'
 import FunctionsIcon from '@mui/icons-material/Functions'
 import StorageIcon from '@mui/icons-material/Storage'
 import OptimizeIcon from '@mui/icons-material/AutoFixHigh'
+import InsightsIcon from '@mui/icons-material/Insights'
+import TeamIcon from '@mui/icons-material/Group'
+import SettingsIcon from '@mui/icons-material/Settings'
+import BellIcon from '@mui/icons-material/Notifications'
+import BellOffIcon from '@mui/icons-material/NotificationsOff'
 import RocketIcon from '@mui/icons-material/RocketLaunch'
 import { Link, useLocation } from 'react-router-dom'
+import { notificationsSupported, useNotifications } from '../notifications'
+import { useSession } from '../session'
 
 const drawerWidth = 280
 
@@ -29,6 +38,14 @@ interface LayoutProps {
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [mobileOpen, setMobileOpen] = useState(false)
   const location = useLocation()
+  const { user, logOut } = useSession()
+  const notifications = useNotifications()
+
+  const toggleNotifications = async () => {
+    if (!(await notifications.toggle())) {
+      window.alert('This browser does not allow notifications for this page.')
+    }
+  }
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen)
@@ -39,6 +56,9 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     { text: 'Functions', icon: <FunctionsIcon />, path: '/functions' },
     { text: 'Test Pools', icon: <StorageIcon />, path: '/test-pools' },
     { text: 'Optimize', icon: <OptimizeIcon />, path: '/optimize' },
+    { text: 'Insights', icon: <InsightsIcon />, path: '/insights' },
+    { text: 'Team', icon: <TeamIcon />, path: '/team' },
+    { text: 'Settings', icon: <SettingsIcon />, path: '/settings' },
   ]
 
   const drawer = (
@@ -113,6 +133,24 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           <Typography variant="h6" noWrap component="div" sx={{ flexGrow: 1, fontWeight: 500 }}>
             AI Function Testing & Improvement
           </Typography>
+          {notificationsSupported() && (
+            <Tooltip
+              title={
+                notifications.enabled
+                  ? 'Stop notifications about test runs'
+                  : 'Notify me about test runs'
+              }
+            >
+              <IconButton color="inherit" onClick={toggleNotifications}>
+                {notifications.enabled ? <BellIcon /> : <BellOffIcon />}
+              </IconButton>
+            </Tooltip>
+          )}
+          {user && (
+            <Button color="inherit" onClick={logOut} sx={{ textTransform: 'none' }}>
+              Log out {user.username}
+            </Button>
+          )}
         </Toolbar>
       </AppBar>
 

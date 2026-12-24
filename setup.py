@@ -8,6 +8,14 @@ VERSION = re.search(r'"(.+)"', (ROOT / "autopromptix/version.py").read_text()).g
 
 OPENAI = ["openai>=3.74"]
 ANTHROPIC = ["anthropic>=2.23"]
+GEMINI = ["google-genai>=3.0"]
+LANGCHAIN = ["langchain-core>=1.0"]
+POSTGRES = ["psycopg[binary,pool]>=3.2"]
+MONGODB = ["pymongo>=4.9"]
+REDIS = ["redis>=5.0"]
+GRAPHQL = ["graphql-core>=3.3"]
+AI = OPENAI + ANTHROPIC + GEMINI
+SERVER = POSTGRES + MONGODB + REDIS + GRAPHQL
 
 setup(
     name="autopromptix",
@@ -34,9 +42,18 @@ setup(
     extras_require={
         "openai": OPENAI,
         "anthropic": ANTHROPIC,
-        "ai": OPENAI + ANTHROPIC,
-        "dev": ["pytest>=8", "pytest-cov>=5", "flake8>=7", "python-socketio[client]>=5.11",
-                "requests>=2.31"],
+        "gemini": GEMINI,
+        "langchain": LANGCHAIN,
+        "postgres": POSTGRES,
+        "mongodb": MONGODB,
+        "redis": REDIS,
+        "graphql": GRAPHQL,
+        "ai": AI,
+        "server": SERVER,
+        "all": AI + LANGCHAIN + SERVER,
+        "dev": ["pytest>=8", "pytest-cov>=5", "pytest-xdist>=3.6", "flake8>=7",
+                "python-socketio[client]>=5.11", "requests>=2.31", "fakeredis>=2.26",
+                "mongomock>=4.3", "openapi-spec-validator>=0.7"],
     },
     entry_points={"console_scripts": ["autopromptix=autopromptix.cli:main"]},
     classifiers=[

@@ -5,84 +5,59 @@ serves it as it is, the dashboard server adds the web interface.
 """
 
 import ipaddress
-import json
 import logging
 import math
 import socket
 import threading
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
-from flask import Blueprint, Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
-from flask_socketio import SocketIO, emit
+from flask_socketio import ConnectionRefusedError, SocketIO, emit
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import WSGIRequestHandler, make_server
 from werkzeug.wrappers import Response
 
 from .. import config
 from ..core import (
+    accounts,
     get_provider,
     get_test_registry,
     prompt_improver,
     storage,
     test_data_manager,
     test_runner,
+    webhooks,
 )
-from ..core.prompt_optimizer import PromptOptimizer, build_request
+from ..core.accounts import UnknownUserError, allows
+from ..core.backends import DuplicateError
+from ..core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from ..core.runtime import run_sync
 from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
 from ..core.values import is_number, to_json
 from ..version import __version__
+from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
+from .common import (
+    API_VERSION,
+    api,
+    body,
+    deprecated,
+    describe_provider,
+    integer,
+    now,
+    plain,
+    record,
+    request_token,
+)
 
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-
-api = Blueprint("api", __name__)
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _describe_provider() -> dict[str, Any]:
-    provider = get_provider()
-    return {"provider": provider.name, "is_mock": provider.is_mock}
-
-
-def _plain(value: Any) -> Any:
-    """Make metadata and outputs safe for JSON."""
-    return json.loads(json.dumps(value, default=lambda v: getattr(v, "__name__", str(v))))
-
-
-def _body(required: bool = True) -> dict[str, Any]:
-    """The JSON body.
-
-    Only ``application/json`` is accepted. A foreign website cannot send that
-    without the browser asking this server first, which it refuses.
-    """
-    if not request.is_json:
-        abort(415, "Send the request with Content-Type: application/json")
-    data = request.get_json()
-    if not isinstance(data, dict) or (required and not data):
-        abort(400, "The request body must be a JSON object")
-    return data
-
-
-def _integer(name: str, default: int, maximum: int) -> int:
-    raw = request.args.get(name, default)
-    try:
-        value = int(raw)
-    except ValueError:
-        abort(400, f"{name} must be a whole number")
-    if not 1 <= value <= maximum:
-        abort(400, f"{name} must be between 1 and {maximum}")
-    return value
-
 
 # Functions ------------------------------------------------------------------
 
@@ -101,7 +76,7 @@ def _describe_function(function_id: str) -> dict[str, Any]:
         "module": module,
         # False: known from recorded activity, but not loaded in this process.
         "registered": entry is not None,
-        "metadata": _plain(metadata),
+        "metadata": plain(metadata),
         "stats": storage.get_function_stats(function_id),
         "has_test_pool": pool is not None,
         "test_pool_info": {"total_cases": pool.total_cases, "description": pool.description}
@@ -149,9 +124,9 @@ def get_function(function_id):
 @api.post("/functions/<function_id>/test")
 def test_function(function_id):
     _require_function(function_id, registered=True)
-    data = _body(required=False)
+    data = body(required=False)
     allowed = {"max_iterations": int, "target_score": (int, float), "auto_improve": bool,
-               "test_cases": list}  # fmt: skip
+               "test_cases": list, "concurrency": int}  # fmt: skip
     for name, value in data.items():
         if name not in allowed:
             abort(400, f"Unknown setting: {name}")
@@ -159,14 +134,15 @@ def test_function(function_id):
             isinstance(value, bool) and allowed[name] is not bool
         ):
             abort(400, f"{name} has the wrong type")
-    return jsonify(_plain(test_runner.run(function_id, **data).to_dict()))
+    record("run.started", function_id)
+    return jsonify(plain(test_runner.run(function_id, **data).to_dict()))
 
 
-@api.post("/improve/<function_id>")
+@api.post("/functions/<function_id>/improve")
 def improve_function(function_id):
     """Propose a better prompt without running the function."""
     _require_function(function_id, registered=True)
-    data = _body(required=False)
+    data = body(required=False)
     prompt = data.get("prompt") or test_runner.current_prompt(function_id)
     if not isinstance(prompt, str):
         abort(400, "No prompt was found in the function. Send one as 'prompt'.")
@@ -183,7 +159,6 @@ def improve_function(function_id):
         data.get("improvement_type", "auto"),
         provider_type=get_test_registry()[function_id]["metadata"].get("client"),
     )
-    analysis = prompt_improver.analyze_prompt(prompt)
     return jsonify(
         {
             "original_prompt": prompt,
@@ -192,9 +167,15 @@ def improve_function(function_id):
             "reason": improvement.improvement_reason,
             "confidence": improvement.confidence_score,
             "method": improvement.method,
-            "analysis": vars(analysis),
+            "analysis": vars(prompt_improver.analyze_prompt(prompt)),
         }
     )
+
+
+@api.post("/improve/<function_id>")
+@deprecated(datetime(2026, 12, 1, tzinfo=timezone.utc), "/functions/{function_id}/improve")
+def improve_function_v0(function_id):
+    return improve_function(function_id)
 
 
 # Results --------------------------------------------------------------------
@@ -203,7 +184,7 @@ def improve_function(function_id):
 @api.get("/results")
 def list_results():
     function_id = request.args.get("function_id")
-    page, limit = _integer("page", 1, 10**6), _integer("limit", 20, 200)
+    page, limit = integer("page", 1, 10**6), integer("limit", 20, 200)
     total = storage.count_test_results(function_id)
     return jsonify(
         {
@@ -246,7 +227,7 @@ def get_stats():
             "total_test_pools": len(pools),
             "total_test_cases": sum(test_data_manager.load_pool(p).total_cases for p in pools),
             **storage.get_summary(),
-            **_describe_provider(),
+            **describe_provider(),
             "system_status": "running",
         }
     )
@@ -312,7 +293,7 @@ def get_pool(name):
 
 @api.post("/test-pools")
 def create_pool():
-    data = _body()
+    data = body()
     name = data.get("name")
     if not name:
         abort(400, "Pool name is required")
@@ -325,14 +306,16 @@ def create_pool():
     for case in cases:
         _add_case(pool, case)
     test_data_manager.create_pool(pool)
+    record("pool.created", name)
     return jsonify({"message": "Test data pool created", "pool": _describe_pool(pool)}), 201
 
 
 @api.post("/test-pools/<name>/cases")
 def add_pool_case(name):
     pool = _require_pool(name)
-    case = _add_case(pool, _body())
+    case = _add_case(pool, body())
     test_data_manager.create_pool(pool)
+    record("pool.changed", name, "case added")
     return jsonify(vars(case)), 201
 
 
@@ -340,6 +323,7 @@ def add_pool_case(name):
 def delete_pool(name):
     if not test_data_manager.delete_pool(name):
         abort(404, "Test data pool not found")
+    record("pool.deleted", name)
     return jsonify({"message": "Test data pool deleted", "pool_name": name})
 
 
@@ -399,6 +383,15 @@ _OPTIMIZATION_FIELDS = (
 )  # fmt: skip
 
 
+def _announce(result: dict[str, Any]):
+    data = {name: result[name] for name in ("best_prompt", "best_score", "score_improvement")}
+    webhooks.send("optimization.completed", result["message"], data)
+
+
+# Few enough to answer before a proxy gives up waiting.
+MAX_BATCH = 20
+
+
 def _optimization_request(data: Any):
     if not isinstance(data, dict):
         raise ValueError("The request must be a JSON object")
@@ -408,12 +401,23 @@ def _optimization_request(data: Any):
 
 @api.post("/prompt-optimization/optimize")
 def optimize():
-    optimization = _optimization_request(_body())
+    optimization = _optimization_request(body())
     try:
-        return jsonify(run_sync(PromptOptimizer().optimize(optimization)))
+        result = run_sync(PromptOptimizer().optimize(optimization))
     except RuntimeError as error:
         # The LLM calls failed. The message says why, for example a wrong key.
         abort(502, str(error))
+    _announce(result)
+    return jsonify(result)
+
+
+@api.post("/prompt-optimization/batch")
+def optimize_batch():
+    """Several requests at once. A failed one has an ``error`` in place of its result."""
+    requests = body().get("requests")
+    if not isinstance(requests, list) or len(requests) > MAX_BATCH:
+        abort(400, f"requests must be a list of at most {MAX_BATCH} requests")
+    return jsonify({"results": run_sync(optimize_many(requests))})
 
 
 @api.get("/prompt-optimization/examples")
@@ -427,7 +431,7 @@ def optimization_status():
         {
             "status": "active",
             "version": __version__,
-            **_describe_provider(),
+            **describe_provider(),
             "model": getattr(get_provider(), "model", None),
         }
     )
@@ -477,6 +481,16 @@ def _same_host(origin: Optional[str], environ: dict[str, Any]) -> bool:
     return bool(origin) and urlsplit(origin).netloc == environ.get("HTTP_HOST")
 
 
+# The Socket.IO servers of this process. Open dashboards hear from them about events.
+_sockets: "weakref.WeakSet[SocketIO]" = weakref.WeakSet()
+
+
+@webhooks.add_listener
+def _tell_dashboards(event: str, text: str, data: dict[str, Any]):
+    for socketio in list(_sockets):
+        socketio.emit("event", {"event": event, "text": text, "data": data})
+
+
 def _register_socket_handlers(socketio: SocketIO):
     sessions: dict[str, threading.Event] = {}
     lock = threading.Lock()
@@ -490,6 +504,9 @@ def _register_socket_handlers(socketio: SocketIO):
 
     @socketio.on("connect")
     def on_connect():
+        # The browser sends its session, a script its token, with the first request.
+        if accounts.login_required() and not accounts.authenticate(request_token()):
+            raise ConnectionRefusedError("Log in first")
         emit("connected", {"message": "Connected to AutoPromptix"})
 
     @socketio.on("disconnect")
@@ -505,8 +522,13 @@ def _register_socket_handlers(socketio: SocketIO):
         sid = request.sid
 
         def send(name: str, payload: dict[str, Any]):
-            socketio.emit(name, {**payload, "timestamp": _now()}, to=sid)
+            socketio.emit(name, {**payload, "timestamp": now()}, to=sid)
 
+        # Again, since the user can have lost the right after connecting.
+        user = accounts.authenticate(request_token())
+        if accounts.login_required() and not (user and allows(user["role"], "member")):
+            send("optimization_error", {"error": "This needs the role member"})
+            return
         try:
             optimization = _optimization_request(data)
         except ValueError as error:
@@ -524,6 +546,8 @@ def _register_socket_handlers(socketio: SocketIO):
                     send("optimization_stopped", update["data"])
                     return
                 send("optimization_update", update)
+                if update["type"] == "final_results":
+                    _announce(update["data"])
             send("optimization_complete", {"message": "Optimization completed"})
 
         def work():
@@ -548,15 +572,25 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
     app = Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     CORS(app, origins=config.cors_origins())
+    # /api is the current version. Clients that must not break use the numbered address.
     app.register_blueprint(api, url_prefix="/api")
+    app.register_blueprint(api, url_prefix=f"/api/v{API_VERSION}", name=f"api_v{API_VERSION}")
 
     @app.get("/health")
     def health():
-        return jsonify({"status": "healthy", "timestamp": _now()})
+        return jsonify({"status": "healthy", "timestamp": now()})
 
     @app.errorhandler(HTTPException)
     def http_error(error):
         return jsonify({"error": error.description}), error.code
+
+    @app.errorhandler(UnknownUserError)
+    def unknown_user(error):
+        return jsonify({"error": str(error)}), 404
+
+    @app.errorhandler(DuplicateError)
+    def duplicate(error):
+        return jsonify({"error": str(error)}), 409
 
     @app.errorhandler(ValueError)
     def invalid_value(error):
@@ -592,6 +626,7 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
             rules = sorted(
                 f"{method} {rule.rule}"
                 for rule in app.url_map.iter_rules()
+                if not rule.rule.startswith(f"/api/v{API_VERSION}/")
                 for method in rule.methods - {"HEAD", "OPTIONS"}
             )
             return jsonify(
@@ -607,6 +642,7 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
         ),
     )
     _register_socket_handlers(socketio)
+    _sockets.add(socketio)
     # Outermost, so that it also covers Socket.IO.
     names = {"localhost", (host or config.host()).lower(), *config.allowed_hosts()}
     app.wsgi_app = _HostCheck(app.wsgi_app, names)

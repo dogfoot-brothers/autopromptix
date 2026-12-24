@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autopromptix
+spec:
+  template:
+    spec:
+      containers:
+        - name: autopromptix
+          env:
+            # The order matters: the address uses the password.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: autopromptix-postgres, key: password}
+            - name: AUTOPROMPTIX_DATABASE_URL
+              value: postgresql://autopromptix:$(POSTGRES_PASSWORD)@autopromptix-postgres/autopromptix

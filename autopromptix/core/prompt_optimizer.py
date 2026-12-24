@@ -1,5 +1,7 @@
 """Turns a short request into a better prompt by trying and scoring variations."""
 
+import asyncio
+import inspect
 import logging
 from dataclasses import dataclass
 from threading import Event
@@ -384,6 +386,44 @@ class PromptOptimizer:
             if on_progress:
                 on_progress(update["data"]["message"])
         raise RuntimeError("The optimization ended without a result")
+
+
+MAX_REQUESTS = 100
+
+
+async def optimize_many(
+    requests: list[dict[str, Any]], concurrency: int = 3
+) -> list[dict[str, Any]]:
+    """Optimize several prompts, a few at the same time.
+
+    Every request is a dict with the arguments of :func:`build_request`. The
+    results are in the same order. A failed one is ``{"error": message}``.
+    """
+    if not isinstance(requests, list) or not 1 <= len(requests) <= MAX_REQUESTS:
+        raise ValueError(f"requests must be a list of 1 to {MAX_REQUESTS} requests")
+    if not is_number(concurrency) or concurrency < 1:
+        raise ValueError("concurrency must be at least 1")
+    fields = list(inspect.signature(build_request).parameters)
+    checked = []
+    for number, data in enumerate(requests, 1):
+        try:
+            if not isinstance(data, dict):
+                raise ValueError("it must be an object")
+            check_known(data, fields, "field")
+            checked.append(build_request(**{"user_input": "", **data}))
+        except ValueError as error:
+            raise ValueError(f"Request {number}: {error}") from error
+    slots = asyncio.Semaphore(int(concurrency))
+
+    async def work(request: Request) -> dict[str, Any]:
+        async with slots:
+            try:
+                return await PromptOptimizer().optimize(request)
+            except Exception as error:
+                logger.warning("An optimization failed: %s", error)
+                return {"error": str(error)}
+
+    return list(await asyncio.gather(*map(work, checked)))
 
 
 async def optimize_prompt_simple(

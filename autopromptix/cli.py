@@ -1,6 +1,7 @@
 """Command line: ``autopromptix serve | test | optimize``."""
 
 import argparse
+import getpass
 import importlib
 import importlib.util
 import logging
@@ -13,10 +14,13 @@ from time import sleep as _wait
 from typing import Optional
 
 from . import config
-from .core import get_provider, get_test_registry, test_runner
-from .core.prompt_optimizer import PromptOptimizer, build_request
+from .core import accounts, get_provider, get_test_registry, insights, storage, test_runner
+from .core.accounts import ROLES
+from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
+from .core.reports import prompt_diff, render_reports, write_report
 from .core.runtime import run_sync
-from .core.test_runner import BASELINE
+from .core.test_data_pool import load_cases
+from .core.test_runner import BASELINE, better_prompt
 from .core.values import to_json
 from .version import __version__
 
@@ -84,10 +88,12 @@ def serve(args) -> int:
         provider = get_provider()
         print(f"LLM provider: {provider.name}" + (" (no real LLM)" if provider.is_mock else ""))
         print(f"Functions loaded: {len(get_test_registry())}")
-        if args.host not in ("127.0.0.1", "localhost", "::1"):
+        login = accounts.login_required()
+        if args.host not in ("127.0.0.1", "localhost", "::1") and not login:
             print(
                 "Warning: there is no login. Everyone who can reach this address can run the "
-                "loaded functions and use your API key."
+                "loaded functions and use your API key. Add a user to turn it on: "
+                "autopromptix user add NAME --role admin"
             )
         print("Press Ctrl+C to stop", flush=True)
         while True:
@@ -118,6 +124,7 @@ def test(args) -> int:
                 max_iterations=args.max_iterations,
                 target_score=args.fail_under,
                 auto_improve=args.improve,
+                concurrency=args.concurrency,
             )
             reports.append(report)
         except Exception as error:  # The other functions still get their turn.
@@ -125,12 +132,14 @@ def test(args) -> int:
 
     failed = sum(not report.passed for report in reports)
     exit_code = 2 if errors else 1 if failed else 0
+    everything = [r.to_dict() for r in reports] + [
+        {"function_id": function_id, "passed": False, "error": error}
+        for function_id, error in errors.items()
+    ]
+    for path in args.report:
+        write_report(everything, path)
     if args.json:
-        could_not_run = [
-            {"function_id": function_id, "passed": False, "error": error}
-            for function_id, error in errors.items()
-        ]
-        print(to_json([r.to_dict() for r in reports] + could_not_run, indent=2))
+        print(to_json(everything, indent=2))
         return exit_code
 
     for report in reports:
@@ -144,8 +153,9 @@ def test(args) -> int:
                 print(f"      {result.test_name}: {result.error or f'score {result.score:.2f}'}")
         if report.improved:
             print(f"      Best version found: {report.best_score:.2f}")
-            if report.best_prompt != report.initial_prompt:
-                print("      Prompt:\n        " + report.best_prompt.replace("\n", "\n        "))
+            prompt = better_prompt(report.to_dict())
+            if prompt:
+                print("      Prompt:\n        " + prompt.replace("\n", "\n        "))
             for name, value in report.best_parameters.items():
                 print(f"      {name}: {value}")
         for note in report.notes:
@@ -157,7 +167,64 @@ def test(args) -> int:
     return exit_code
 
 
+def report(args) -> int:
+    reports = storage.get_run_reports(args.function, args.limit)
+    if not reports:
+        raise ValueError("There are no recorded test runs")
+    if args.output:
+        write_report(reports, args.output)
+    else:
+        print(render_reports(reports, "md"), end="")
+    return 0
+
+
+def show_insights(args) -> int:
+    found = insights.find(args.function)
+    for insight in found:
+        label = "WARNING" if insight["severity"] == "warning" else "INFO   "
+        print(f"{label}  {insight['function_id'] or 'all functions'}: {insight['message']}")
+    if not found:
+        print("Nothing stands out in the recorded runs.")
+    return 0
+
+
+def prompts(args) -> int:
+    def version(number: int) -> str:
+        found = storage.get_prompt_version(args.function, number)
+        if found is None:
+            raise ValueError(f"{args.function} has no prompt version {number}")
+        return found["prompt"]
+
+    if args.diff:
+        print(prompt_diff(*map(version, args.diff)) or "They are the same")
+    elif args.show:
+        print(version(args.show))
+    else:
+        for v in storage.get_prompt_versions(args.function):
+            score = "not measured" if v["score"] is None else f"score {v['score']:.2f}"
+            origin = " ".join(filter(None, [v["source"], v["username"], v["note"]]))
+            print(f"{v['version']}  {v['timestamp']}  {score}  {origin}")
+    return 0
+
+
+def optimize_file(args) -> int:
+    results = run_sync(optimize_many(load_cases(args.file), args.concurrency))
+    failed = sum("error" in result for result in results)
+    if args.json:
+        print(to_json(results, indent=2))
+        return 2 if failed else 0
+    for number, result in enumerate(results, 1):
+        print(f"--- {number}: {result.get('error') or result['message']}")
+        if "error" not in result:
+            print(result["best_prompt"])
+    return 2 if failed else 0
+
+
 def optimize(args) -> int:
+    if args.file:
+        return optimize_file(args)
+    if not args.request:
+        raise ValueError("Give a request, or a file with --file")
     request = build_request(
         args.request, args.expected, args.product, args.exclude, args.require
     )
@@ -172,6 +239,52 @@ def optimize(args) -> int:
     if result["is_mock"]:
         print("Warning: mock provider: the scores mean nothing. Set an API key.", file=sys.stderr)
     print(f"\n{result['message']}\n\n{result['best_prompt']}")
+    return 0
+
+
+def _read_password(args) -> str:
+    # Not as an argument: those are visible to other users and stay in the history.
+    if args.password_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    password = getpass.getpass("Password: ")
+    if getpass.getpass("Again: ") != password:
+        raise ValueError("The two passwords are not the same")
+    return password
+
+
+def user_add(args) -> int:
+    user = accounts.add_user(args.name, _read_password(args), args.role)
+    print(f"Added {user['username']} ({user['role']}). Login is on.")
+    return 0
+
+
+def user_list(args) -> int:
+    for user in accounts.list_users():
+        print(f"{user['username']}  {user['role']}  since {user['created']} UTC")
+    return 0
+
+
+def user_role(args) -> int:
+    accounts.set_role(args.name, args.role)
+    print(f"{args.name} is now {args.role}")
+    return 0
+
+
+def user_password(args) -> int:
+    accounts.set_password(args.name, _read_password(args))
+    print(f"Changed the password of {args.name}")
+    return 0
+
+
+def user_remove(args) -> int:
+    accounts.remove_user(args.name)
+    print(f"Removed {args.name}")
+    return 0
+
+
+def user_token(args) -> int:
+    print("Keep this token, it is not shown again:", file=sys.stderr)
+    print(accounts.create_api_token(args.name, args.token_name))
     return 0
 
 
@@ -201,18 +314,65 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--function", help="only this function (name or full id)")
     p.add_argument("--improve", action="store_true", help="also search for a better prompt")
     p.add_argument("--max-iterations", type=int)
+    p.add_argument("--concurrency", type=int, help="cases to run at the same time (default: 1)")
     p.add_argument("--fail-under", type=float, metavar="SCORE", help="target score, 0 to 1")
     p.add_argument("--json", action="store_true")
+    p.add_argument(
+        "--report",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="also write a report; its ending chooses html, md, csv, json or xml (repeatable)",
+    )
     p.set_defaults(run=test)
 
+    p = commands.add_parser("report", help="write a report about recorded test runs")
+    p.add_argument("--function", help="only this function (full id)")
+    p.add_argument("--limit", type=int, default=20, help="newest runs to include (default: 20)")
+    p.add_argument("--output", metavar="FILE", help="default: Markdown on the screen")
+    p.set_defaults(run=report)
+
+    p = commands.add_parser("insights", help="show what stands out in recorded test runs")
+    p.add_argument("--function", help="only this function (full id)")
+    p.set_defaults(run=show_insights)
+
+    p = commands.add_parser("prompts", help="show the prompt history of a function")
+    p.add_argument("function", help="full id")
+    p.add_argument("--show", type=int, metavar="VERSION")
+    p.add_argument("--diff", type=int, nargs=2, metavar=("OLD", "NEW"))
+    p.set_defaults(run=prompts)
+
     p = commands.add_parser("optimize", help="turn a request into a better prompt")
-    p.add_argument("request")
+    p.add_argument("request", nargs="?")
+    p.add_argument("--file", help="a JSON, JSON Lines or YAML file with several requests")
+    p.add_argument("--concurrency", type=int, default=3, help="requests at the same time")
     p.add_argument("--expected", default="", help="what a good result looks like")
     p.add_argument("--product", default="", help="name that must appear")
     p.add_argument("--exclude", action="append", default=[], metavar="WORD")
     p.add_argument("--require", action="append", default=[], metavar="REQUIREMENT")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=optimize)
+
+    users = commands.add_parser("user", help="manage who may use the server")
+    actions = users.add_subparsers(dest="action", required=True)
+
+    def add_action(name: str, run, help: str, names_user: bool = True):
+        action = actions.add_parser(name, help=help)
+        if names_user:
+            action.add_argument("name")
+        action.set_defaults(run=run)
+        return action
+
+    add_action("list", user_list, "show all users", names_user=False)
+    add = add_action("add", user_add, "add a user; the first one turns the login on")
+    add.add_argument("--role", choices=ROLES, default="member")
+    change = add_action("password", user_password, "set a new password")
+    for p in (add, change):
+        p.add_argument("--password-stdin", action="store_true", help="read it from the input")
+    add_action("role", user_role, "change what a user may do").add_argument("role", choices=ROLES)
+    add_action("remove", user_remove, "remove a user and their tokens")
+    p = add_action("token", user_token, "create an API token for scripts")
+    p.add_argument("--name", dest="token_name", required=True, help="what the token is for")
     return parser
 
 
