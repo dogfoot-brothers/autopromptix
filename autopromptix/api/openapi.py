@@ -11,6 +11,7 @@ from typing import Any
 from flask import Flask
 
 from ..core.accounts import ROLES
+from ..core.budgets import PERIODS, UNITS, UNKNOWN
 from ..core.prompt_improver import IMPROVEMENT_TYPES
 from ..core.reports import MIME_TYPES
 from ..core.webhooks import EVENTS
@@ -50,6 +51,10 @@ OPTIMIZATION = _object(
 )
 IMPROVE = _object(prompt=STRING, improvement_type={"enum": list(IMPROVEMENT_TYPES)})
 ROLE = {"enum": list(ROLES)}
+PRICE = {"type": "number", "minimum": 0}
+OPTIONAL_PRICE = {"type": ["number", "null"], "minimum": 0}
+AMOUNT = {"type": "number", "exclusiveMinimum": 0}
+WARN_AT = {"type": "number", "exclusiveMinimum": 0, "maximum": 1}
 
 # Name of the endpoint's function -> schema of the JSON body.
 BODIES = {
@@ -87,6 +92,26 @@ BODIES = {
         ("url",), url=STRING, events={"type": "array", "items": {"enum": list(EVENTS)}}
     ),
     "test_webhook": _object(),
+    "set_price": _object(
+        ("model", "input_price", "output_price"),
+        model=STRING,
+        input_price=PRICE,
+        output_price=PRICE,
+        cached_input_price=OPTIONAL_PRICE,
+        cache_write_price=OPTIONAL_PRICE,
+    ),
+    "add_budget": _object(
+        ("amount",),
+        amount=AMOUNT,
+        unit={"enum": list(UNITS)},
+        period={"enum": list(PERIODS)},
+        function_id=STRING,
+        warn_at=WARN_AT,
+        unknown_usage={"enum": list(UNKNOWN)},
+    ),
+    "change_budget": _object(
+        amount=AMOUNT, warn_at=WARN_AT, unknown_usage={"enum": list(UNKNOWN)}
+    ),
     "batch": _object(
         ("operations",),
         operations={
@@ -113,12 +138,15 @@ QUERIES = {
     "list_insights": {"function_id": STRING},
     "compare_prompts": {"from": INTEGER, "to": INTEGER},
     "list_activity": {"limit": INTEGER},
+    "get_usage": {"function_id": STRING, "days": INTEGER},
+    "usage_suggestions": {"function_id": STRING},
+    "usage_report": {"format": STRING, "function_id": STRING, "days": INTEGER},
 }
 
-_FILES = ("run_report", "reports")
+_FILES = ("run_report", "reports", "usage_report")
 _CREATE = (
     "create_pool", "add_pool_case", "save_prompt", "create_token", "add_user", "add_comment",
-    "add_webhook",
+    "add_webhook", "set_price", "add_budget",
 )  # fmt: skip
 
 

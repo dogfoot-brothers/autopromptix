@@ -42,6 +42,8 @@ export interface RunSummary {
   best_score: number
   target_score: number
   case_count: number
+  /** A budget ended it before every case was measured. The scores are those of the others. */
+  incomplete?: boolean | number | null
 }
 
 export interface FunctionInfo {
@@ -109,6 +111,10 @@ export interface RunReport {
     passed_cases: number
     prompt: string | null
     parameters: Record<string, unknown>
+    /** Runs of older versions lack these. null: unknown. */
+    input_tokens?: number | null
+    output_tokens?: number | null
+    incomplete?: boolean
   }[]
   initial_prompt: string | null
   best_prompt: string | null
@@ -118,6 +124,75 @@ export interface RunReport {
   notes: string[]
   passed: boolean
   improved: boolean
+  /** Runs of older versions lack these. */
+  stopped?: string | null
+  incomplete?: RunSummary['incomplete']
+  usage?: UsageSummary & { by_purpose: (UsageSummary & { purpose: string })[] }
+}
+
+/** Tokens and cost of some LLM calls. null: unknown. */
+export interface UsageSummary {
+  calls: number
+  failed_calls: number
+  /** Calls that did not tell their tokens. */
+  unknown_calls: number
+  input_tokens: number | null
+  output_tokens: number | null
+  tokens: number | null
+  /** US dollars. Too low if `cost_complete` is false. */
+  cost: number | null
+  cost_complete: boolean
+  average_seconds: number | null
+  saved_calls: number
+  saved_tokens: number
+  saved_cost: number | null
+}
+
+export interface UsageStatistics {
+  /** First and last day, UTC. */
+  since: string
+  until: string
+  totals: UsageSummary
+  by_day: (UsageSummary & { day: string })[]
+  by_model: (UsageSummary & { model: string | null })[]
+  by_function: (UsageSummary & { function_id: string | null })[]
+  by_purpose: (UsageSummary & { purpose: string })[]
+  models_without_price: string[]
+}
+
+export interface UsageSuggestion {
+  function_id: string
+  run_id: string
+  kind: string
+  message: string
+}
+
+/** US dollars for a million tokens. */
+export interface Price {
+  model: string
+  input_price: number
+  output_price: number
+  cached_input_price: number | null
+  cache_write_price: number | null
+}
+
+export interface NewBudget {
+  amount: number
+  unit: string
+  period: string
+  function_id: string
+  warn_at: number
+  unknown_usage: string
+}
+
+export interface Budget extends NewBudget {
+  id: number
+  description: string
+  /** null for budgets per run: each one starts anew. */
+  spent: number | null
+  /** More was used that cannot be counted. */
+  unknown: boolean
+  state: 'ok' | 'warning' | 'exceeded' | 'unknown'
 }
 
 export interface TestPool {
@@ -377,9 +452,40 @@ export const deleteWebhook = async (id: number) => {
   await api.delete(`/webhooks/${id}`)
 }
 
+export const getUsage = async (days: number) =>
+  (await api.get<UsageStatistics>('/usage', { params: { days } })).data
+
+export const getUsageSuggestions = async () =>
+  (await api.get<{ suggestions: UsageSuggestion[] }>('/usage/suggestions')).data.suggestions
+
+export const getPrices = async () =>
+  (await api.get<{ prices: Price[] }>('/usage/prices')).data.prices
+
+export const setPrice = async (price: Price) => {
+  await api.post('/usage/prices', price)
+}
+
+export const deletePrice = async (model: string) => {
+  // The name can contain slashes, which are part of the path here.
+  await api.delete(`/usage/prices/${model.split('/').map(encodeURIComponent).join('/')}`)
+}
+
+export const getBudgets = async () =>
+  (await api.get<{ budgets: Budget[] }>('/budgets')).data.budgets
+
+export const addBudget = async (budget: NewBudget) => {
+  await api.post('/budgets', budget)
+}
+
+export const deleteBudget = async (id: number) => {
+  await api.delete(`/budgets/${id}`)
+}
+
 /** Files to download. The browser sends the session along. */
 export const reportUrl = () => '/api/v1/reports?format=html'
 export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`
+
+export const usageReportUrl = (days: number) => `/api/v1/usage/report?format=html&days=${days}`
 
 /** The server's own explanation of a failed request, if it sent one. */
 export const errorMessage = (error: unknown): string => {

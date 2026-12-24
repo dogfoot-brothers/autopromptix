@@ -18,6 +18,10 @@ inputs:
   concurrency:
     description: Test cases to run at the same time.
     default: '1'
+  max-tokens:
+    description: Stop when the tests used this many tokens. The job then fails with exit code 3.
+  max-cost:
+    description: Stop when the tests cost this many US dollars. Needs prices, see docs/USAGE_AND_BUDGETS.md.
   extras:
     description: Extras of the package to install, for example "openai" or "ai,redis".
     default: ai
@@ -59,6 +63,8 @@ runs:
         FAIL_UNDER: ${{ inputs.fail-under }}
         IMPROVE: ${{ inputs.improve }}
         CONCURRENCY: ${{ inputs.concurrency }}
+        MAX_TOKENS: ${{ inputs.max-tokens }}
+        MAX_COST: ${{ inputs.max-cost }}
         ARTIFACT: ${{ inputs.artifact }}
       run: bash "$GITHUB_ACTION_PATH/integrations/github-action/run.sh"
 

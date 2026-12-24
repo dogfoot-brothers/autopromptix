@@ -1,12 +1,14 @@
 import { Chip } from '@mui/material'
 import PassedIcon from '@mui/icons-material/CheckCircleOutline'
 import BelowIcon from '@mui/icons-material/ErrorOutline'
+import StoppedIcon from '@mui/icons-material/PauseCircleOutline'
 import UntestedIcon from '@mui/icons-material/HelpOutline'
 import { Status } from '../status'
 
 const LOOKS = {
   passed: { label: 'On target', color: 'success', icon: <PassedIcon /> },
   below: { label: 'Below target', color: 'error', icon: <BelowIcon /> },
+  stopped: { label: 'Stopped early', color: 'warning', icon: <StoppedIcon /> },
   untested: { label: 'Not tested', color: 'default', icon: <UntestedIcon /> },
 } as const
 

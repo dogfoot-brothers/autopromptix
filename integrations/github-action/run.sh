@@ -13,6 +13,8 @@ done <<< "$TARGETS"
 [[ -n "${FUNCTION:-}" ]] && arguments+=("--function=$FUNCTION")
 [[ -n "${FAIL_UNDER:-}" ]] && arguments+=("--fail-under=$FAIL_UNDER")
 [[ -n "${CONCURRENCY:-}" ]] && arguments+=("--concurrency=$CONCURRENCY")
+[[ -n "${MAX_TOKENS:-}" ]] && arguments+=("--max-tokens=$MAX_TOKENS")
+[[ -n "${MAX_COST:-}" ]] && arguments+=("--max-cost=$MAX_COST")
 [[ "${IMPROVE:-}" == "true" ]] && arguments+=("--improve")
 for ending in html xml json md; do
   arguments+=("--report=$reports/report.$ending")

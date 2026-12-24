@@ -1,11 +1,18 @@
 /** How a function or a run is doing compared with its target. */
-import { FunctionInfo } from './services/api'
+import { FunctionInfo, RunSummary } from './services/api'
 
-export type Status = 'passed' | 'below' | 'untested'
+export type Status = 'passed' | 'below' | 'stopped' | 'untested'
 
-/** The rule of the server: the score of the unchanged function has to reach the target. */
-export const runStatus = (run: { initial_score: number; target_score: number }): Status =>
-  run.initial_score >= run.target_score ? 'passed' : 'below'
+type Outcome = Pick<RunSummary, 'initial_score' | 'target_score' | 'incomplete'>
+
+/**
+ * The rule of the server: the score of the unchanged function has to reach the target. A run that a
+ * budget stopped before it was measured says nothing about that.
+ */
+export const runStatus = (run: Outcome): Status => {
+  if (run.incomplete) return 'stopped'
+  return run.initial_score >= run.target_score ? 'passed' : 'below'
+}
 
 export const functionStatus = ({ stats }: FunctionInfo): Status =>
   stats.latest_run ? runStatus(stats.latest_run) : 'untested'

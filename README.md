@@ -248,7 +248,7 @@ autopromptix test my_app.py --fail-under 0.8 --report report.xml --report report
 ```
 
 Exit codes: 0 all functions reached the target, 1 at least one did not, 2 the file could not be
-loaded or a function could not be tested. The other functions are tested all the same.
+loaded or a function could not be tested, 3 a budget ended a run early. The other functions are tested all the same.
 `--json` prints full reports. A function that could not be tested has only `function_id`, `passed`
 and `error`.
 
@@ -337,6 +337,7 @@ not decorate functions that handle secrets.
 ## Documentation
 
 - [API reference](docs/API.md)
+- [Token usage, cost and budgets](docs/USAGE_AND_BUDGETS.md)
 - [Deployment and Docker](docs/DEPLOYMENT.md), [Kubernetes](deploy/kubernetes/README.md)
 - [Jenkins](integrations/jenkins/README.md)
 - [Dashboard development](dashboard/README.md)

@@ -25,6 +25,7 @@ import FunctionsIcon from '@mui/icons-material/Functions'
 import StorageIcon from '@mui/icons-material/Storage'
 import OptimizeIcon from '@mui/icons-material/AutoFixHigh'
 import InsightsIcon from '@mui/icons-material/Insights'
+import UsageIcon from '@mui/icons-material/DataUsage'
 import TeamIcon from '@mui/icons-material/Group'
 import SettingsIcon from '@mui/icons-material/Settings'
 import BellIcon from '@mui/icons-material/Notifications'
@@ -55,6 +56,7 @@ const menuItems: MenuEntry[] = [
   { text: 'Test Pools', icon: <StorageIcon />, path: '/test-pools', onPhoneBar: true },
   { text: 'Optimize', icon: <OptimizeIcon />, path: '/optimize' },
   { text: 'Insights', icon: <InsightsIcon />, path: '/insights', onPhoneBar: true },
+  { text: 'Usage', icon: <UsageIcon />, path: '/usage' },
   { text: 'Team', icon: <TeamIcon />, path: '/team' },
   { text: 'Settings', icon: <SettingsIcon />, path: '/settings' },
 ]

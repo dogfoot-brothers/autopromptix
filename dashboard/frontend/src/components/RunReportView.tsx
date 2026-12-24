@@ -5,7 +5,9 @@ import FailIcon from '@mui/icons-material/Close'
 import ErrorIcon from '@mui/icons-material/WarningAmber'
 import { RunReport, TestResult } from '../services/api'
 import { formatScore, formatValue } from '../format'
+import { formatTokens } from '../usageFormat'
 import PromptComparison from './PromptComparison'
+import { RunUsage } from './RunUsage'
 import { useShowMore } from './ShowMore'
 import { DataTable } from './ui'
 
@@ -97,6 +99,11 @@ const Cases: React.FC<{ results: TestResult[] }> = ({ results }) => {
   )
 }
 
+const versionTokens = ({ input_tokens, output_tokens }: RunReport['versions'][number]) =>
+  typeof input_tokens === 'number' && typeof output_tokens === 'number'
+    ? formatTokens(input_tokens + output_tokens)
+    : 'unknown'
+
 interface Props {
   report: RunReport
   /** The prompt that the code has now, if it is known: it may have changed since the run. */
@@ -109,16 +116,18 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
     report.improved && report.best_prompt !== report.initial_prompt ? report.best_prompt : null
   const parameters = report.improved ? Object.entries(report.best_parameters) : []
   const tried = report.versions.length - 1
-  const best = report.versions.reduce<RunReport['versions'][number] | null>(
-    (top, version) => (!top || version.score > top.score ? version : top),
-    null,
-  )
+  const best = report.versions
+    .filter((version) => !version.incomplete)
+    .reduce<RunReport['versions'][number] | null>(
+      (top, version) => (!top || version.score > top.score ? version : top),
+      null,
+    )
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       <Alert severity={report.passed ? 'success' : 'warning'}>
-        {report.passed ? 'Passed' : 'Below target'}: score {formatScore(report.initial_score)},
-        target {formatScore(report.target_score)}.
+        {report.incomplete ? 'Stopped early' : report.passed ? 'Passed' : 'Below target'}: score{' '}
+        {formatScore(report.initial_score)}, target {formatScore(report.target_score)}.
         {report.improved && ` Best version found: ${formatScore(report.best_score)}.`}
         {!report.improved &&
           tried > 0 &&
@@ -129,6 +138,8 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
           {note}
         </Alert>
       ))}
+
+      <RunUsage usage={report.usage} />
 
       {better && currentPrompt === better && (
         <Alert severity="success">Your code already has the better prompt of this run.</Alert>
@@ -169,7 +180,8 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
                 label: 'Version',
                 value: (version) => (
                   <>
-                    {version.version === BASELINE ? `${BASELINE} (unchanged)` : version.version}{' '}
+                    {version.version === BASELINE ? `${BASELINE} (unchanged)` : version.version}
+                    {version.incomplete && ' (stopped early)'}{' '}
                     {version === best && <Chip size="small" label="Best" color="success" />}
                   </>
                 ),
@@ -180,6 +192,7 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
                 align: 'right',
                 value: (version) => `${version.passed_cases} / ${report.case_count}`,
               },
+              { label: 'Tokens', align: 'right', value: versionTokens },
             ]}
           />
         </Box>

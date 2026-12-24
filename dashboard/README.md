@@ -10,6 +10,7 @@ Python package (`autopromptix/api/server.py`).
 | Test Pools | Find, create, extend and delete test data pools |
 | Optimize | Turn a request into a better prompt, with live progress |
 | Insights | What stands out, scores per day, download a report |
+| Usage | Tokens and cost of LLM calls per day, model, function and purpose; budgets and prices |
 | Team | Users and roles, and who did what |
 | Settings | Password, API tokens, webhooks |
 
@@ -83,7 +84,7 @@ readers need:
 | `useShowMore` in `ShowMore.tsx` | The first entries of a long list |
 | `CopyButton`, `PromptComparison` | Copying a text, two prompts with their differences marked |
 | `InsightList` | Findings. Give a new kind a title there |
-| `LineChart` in `ScoreChart.tsx` | A score over time. Show the numbers in a table as well |
+| `LineChart` in `ScoreChart.tsx`, `UsageChart` | A score over time, an amount per day. Show the numbers in a table as well |
 
 A few rules keep the pages alike:
 

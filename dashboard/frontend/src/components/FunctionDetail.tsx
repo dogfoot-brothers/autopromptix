@@ -154,6 +154,8 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
 
   const shownRun = details.runs.find((item) => item.run_id === wanted)
 
+  const completeRuns = details.runs.filter((run) => !run.incomplete)
+
   return (
     <Box>
       <Button
@@ -259,9 +261,11 @@ const FunctionPage: React.FC<{ id: string }> = ({ id }) => {
           </Typography>
         ) : (
           <>
-            <Box sx={{ mb: 2 }}>
-              <ScoreChart runs={details.runs} />
-            </Box>
+            {completeRuns.length > 0 && (
+              <Box sx={{ mb: 2 }}>
+                <ScoreChart runs={completeRuns} />
+              </Box>
+            )}
             <RunsTable
               label="Test runs"
               runs={runs}

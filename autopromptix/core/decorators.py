@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional, Union
 
 from .runtime import Session, active, find_prompt_literal, is_testing, join_items
+from .usage import calling
 from .values import check_known
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ class _Call:
         """Run a part of the function. ``end`` are exceptions that only mean it is finished."""
         started = time.perf_counter()
         try:
-            with active(self._session):
+            with active(self._session), calling(self._id):
                 yield
         except Exception as error:
             self._seconds += time.perf_counter() - started

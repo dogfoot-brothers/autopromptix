@@ -275,7 +275,8 @@ AutoPromptix sends a `POST` request to an address of yours when something happen
 | `POST /api/webhooks/{id}/test` | Sends a `ping` now and answers with the `status` |
 | `DELETE /api/webhooks/{id}` | Deletes it |
 
-The events are `run.passed`, `run.failed`, `prompt.improved`, `optimization.completed` and
+The events are `run.passed`, `run.failed`, `prompt.improved`, `optimization.completed`,
+`budget.warning`, `budget.exceeded` ([budgets](USAGE_AND_BUDGETS.md#budgets)) and
 `comment.added`.
 
 ```json

@@ -30,7 +30,8 @@ interface LineChartProps {
   target?: number
 }
 
-const useWidth = () => {
+/** The width of the element with `ref`. */
+export const useWidth = () => {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(MAX_WIDTH)
   useEffect(() => {

@@ -35,13 +35,14 @@ from ..core import (
 )
 from ..core.accounts import UnknownUserError, allows
 from ..core.backends import DuplicateError
+from ..core.budgets import BudgetExceeded
 from ..core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from ..core.runtime import run_sync
 from ..core.test_data_pool import CASE_GROUPS, TestDataPool
 from ..core.test_runner import BASELINE
 from ..core.values import is_number, to_json
 from ..version import __version__
-from . import analysis, integrations, team  # noqa: F401  (they add their endpoints)
+from . import analysis, integrations, team, usage  # noqa: F401  (they add their endpoints)
 from .common import (
     API_VERSION,
     api,
@@ -404,6 +405,8 @@ def optimize():
     optimization = _optimization_request(body())
     try:
         result = run_sync(PromptOptimizer().optimize(optimization))
+    except BudgetExceeded:
+        raise
     except RuntimeError as error:
         # The LLM calls failed. The message says why, for example a wrong key.
         abort(502, str(error))
@@ -587,6 +590,10 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
     @app.errorhandler(UnknownUserError)
     def unknown_user(error):
         return jsonify({"error": str(error)}), 404
+
+    @app.errorhandler(BudgetExceeded)
+    def over_budget(error):
+        return jsonify({"error": str(error)}), 402
 
     @app.errorhandler(DuplicateError)
     def duplicate(error):

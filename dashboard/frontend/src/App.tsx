@@ -13,6 +13,7 @@ const pages = {
   Optimize: () => import('./components/Optimize'),
   TestPools: () => import('./components/TestPools'),
   Insights: () => import('./components/Insights'),
+  Usage: () => import('./components/Usage'),
   Team: () => import('./components/Team'),
   Settings: () => import('./components/Settings'),
 }
@@ -22,6 +23,7 @@ const FunctionDetail = lazy(pages.FunctionDetail)
 const Optimize = lazy(pages.Optimize)
 const TestPools = lazy(pages.TestPools)
 const Insights = lazy(pages.Insights)
+const Usage = lazy(pages.Usage)
 const Team = lazy(pages.Team)
 const Settings = lazy(pages.Settings)
 
@@ -51,6 +53,7 @@ function App() {
             <Route path="/optimize" element={<Optimize />} />
             <Route path="/test-pools" element={<TestPools />} />
             <Route path="/insights" element={<Insights />} />
+            <Route path="/usage" element={<Usage />} />
             <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
