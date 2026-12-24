@@ -21,7 +21,7 @@
 **Pattern**: Decorator Pattern + Registry Pattern
 - **Purpose**: Seamless integration with user code
 - **Responsibility**: Function wrapping, metadata collection, test registration
-- **Key Classes**: `@autopromptix.test`, `@autopromptix.selftest`
+- **Key Functions**: `@autopromptix.test`, and `use_prompt()` in `runtime.py`
 
 ### 2. Test Runner (`test_runner.py`)
 **Pattern**: Strategy Pattern + Command Pattern
@@ -30,7 +30,7 @@
 - **Key Classes**: `TestRunner`, `TestResult`
 
 ### 3. Storage Manager (`storage.py`)
-**Pattern**: Repository Pattern + Singleton Pattern
+**Pattern**: Repository Pattern
 - **Purpose**: Data persistence and retrieval
 - **Responsibility**: SQLite database operations, data serialization
 - **Key Classes**: `StorageManager`
@@ -41,11 +41,11 @@
 - **Responsibility**: Generate improvement suggestions, analyze patterns
 - **Key Classes**: `PromptImprover`
 
-### 5. Dashboard Server (`dashboard/backend/server.py`)
-**Pattern**: MVC Pattern + REST API
+### 5. API and Dashboard Server (`api/server.py`)
+**Pattern**: One Flask application behind two servers, REST + Socket.IO
 - **Purpose**: Web interface and API endpoints
 - **Responsibility**: HTTP request handling, UI serving, API responses
-- **Key Classes**: `DashboardServer`
+- **Key Classes**: `APIServer`, `DashboardServer`
 
 ## 🔧 Design Decisions
 
@@ -81,12 +81,13 @@
 
 ### Test Execution Flow
 ```
-User Function Call → Decorator Intercept → Test Runner → Result Storage → Dashboard Update
+CLI, dashboard or test_runner.run() → Test Runner → unchanged function (v0) → other versions → Result Storage
+Ordinary call of a decorated function → Call log
 ```
 
 ### Improvement Cycle
 ```
-Test Results → Prompt Improver → AI Analysis → Improvement Suggestions → User Review
+Weakest results → Prompt Improver (LLM, or rules) → Measured on the same cases → Kept if better → User copies it into the code
 ```
 
 ### Dashboard Interaction
@@ -125,8 +126,7 @@ Web Request → Flask Router → Data Layer → JSON Response → UI Update
 - Examples: PostgreSQL, MongoDB, Redis
 
 ### Custom Improvement Strategies
-- Interface: `PromptImprover` strategy methods
-- Examples: Different AI models, custom heuristics
+- Interface: `LLMProvider` subclass passed to `set_provider()`, or a `scorer` function
 
 ### Custom Test Data Sources
 - Interface: `TestDataPool` interface

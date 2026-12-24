@@ -1,0 +1,6 @@
+[run]
+source = autopromptix
+omit = autopromptix/__main__.py
+
+[report]
+show_missing = true

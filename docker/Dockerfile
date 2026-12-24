@@ -1,50 +1,30 @@
-# Optimized AutoPromptix Dockerfile
-FROM python:3.11-slim
+# Build from the repository root: docker build -f docker/Dockerfile -t autopromptix .
 
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONPATH=/app
+FROM node:24-slim AS dashboard
+WORKDIR /src/dashboard/frontend
+COPY dashboard/frontend/package.json dashboard/frontend/package-lock.json ./
+RUN npm ci
+COPY dashboard/frontend/ ./
+RUN npm run build
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    curl \
-    git \
-    && rm -rf /var/lib/apt/lists/*
+FROM python:3.13-slim
+WORKDIR /src
+COPY LICENSE MANIFEST.in README.md setup.py ./
+COPY autopromptix/ autopromptix/
+COPY --from=dashboard /src/autopromptix/static/ autopromptix/static/
+RUN pip install --no-cache-dir ".[ai]" \
+    && useradd --create-home autopromptix \
+    && install -d -o autopromptix /data
 
-# Set work directory
-WORKDIR /app
-
-# Copy requirements first for better caching
-COPY requirements.txt .
-
-# Install Python dependencies
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
-
-# Copy core library
-COPY core/ ./core/
-
-# Copy API server
-COPY api/ ./api/
-
-# Copy dashboard backend
-COPY dashboard/backend/ ./dashboard/backend/
-
-# Copy test data pools
-COPY test_data_pools/ ./test_data_pools/
-
-# Copy setup files
-COPY setup.py .
-COPY run.py .
-
-# Create non-root user
-RUN useradd --create-home --shell /bin/bash autopromptix && \
-    chown -R autopromptix:autopromptix /app
 USER autopromptix
-
-# Expose ports
+# The database, the test pools and your own modules live here.
+WORKDIR /data
+VOLUME /data
+# Inside the container only. Which addresses can reach it is decided by -p.
+ENV PYTHONUNBUFFERED=1 AUTOPROMPTIX_HOST=0.0.0.0
 EXPOSE 8000 8001
+HEALTHCHECK --start-period=20s CMD ["python", "-c", \
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
 
-# Default command - use the run.py script
-CMD ["python", "run.py", "--host", "0.0.0.0"] 
+ENTRYPOINT ["autopromptix"]
+CMD ["serve"]

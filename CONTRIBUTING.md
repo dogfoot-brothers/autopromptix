@@ -31,8 +31,8 @@ By participating in this project, you agree to abide by our Code of Conduct. We 
 
 ### Prerequisites
 
-- Python 3.8 or higher
-- Node.js 16 or higher (for dashboard frontend)
+- Python 3.11 or higher
+- Node.js 22.12 or higher (for dashboard frontend)
 - Git for version control
 - A GitHub account
 
@@ -40,20 +40,26 @@ By participating in this project, you agree to abide by our Code of Conduct. We 
 
 ```
 autopromptix/
-├── autopromptix/           # Core library
-│   ├── decorators.py       # Test decorators
-│   ├── storage.py          # Storage management
-│   ├── prompt_improver.py  # AI prompt optimization
-│   ├── test_runner.py      # Test execution
-│   └── test_data_pool.py   # Test data management
-├── dashboard/              # Web dashboard
-│   ├── backend/            # Flask API server
-│   ├── frontend/           # React + TypeScript UI
-│   └── requirements.txt    # Dashboard dependencies
-├── examples/               # Usage examples
-├── tests/                  # Test suite
-├── docs/                   # Documentation
-└── requirements.txt        # Core dependencies
+├── autopromptix/               # The Python package
+│   ├── core/
+│   │   ├── decorators.py       # Test decorators and function registry
+│   │   ├── runtime.py          # use_prompt() and use_param()
+│   │   ├── test_runner.py      # Test and improve loop
+│   │   ├── prompt_improver.py  # Proposes better prompts
+│   │   ├── prompt_optimizer.py # Turns a request into a prompt
+│   │   ├── scorer.py           # Scoring
+│   │   ├── llm_integration.py  # LLM providers
+│   │   ├── test_data_pool.py   # Test data pools
+│   │   ├── storage.py          # SQLite storage
+│   │   └── values.py           # Checking and serializing values
+│   ├── api/server.py           # REST, Socket.IO and dashboard server
+│   ├── cli.py                  # The autopromptix command
+│   └── static/                 # The built dashboard (not in Git)
+├── dashboard/frontend/         # React + TypeScript UI
+├── docker/                     # Dockerfile and Compose file
+├── docs/                       # API reference and deployment guide
+├── examples/
+└── tests/                      # unit/ and integration/
 ```
 
 ## Development Setup
@@ -81,32 +87,25 @@ venv\Scripts\activate
 # On macOS/Linux:
 source venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
-pip install -r dashboard/requirements.txt
-
 # Install in development mode
-pip install -e .
+pip install -e ".[ai,dev]"
 ```
 
 ### 3. Set up Dashboard Frontend (Optional)
 
 ```bash
 cd dashboard/frontend
-npm install
-# or with yarn
-yarn install
+npm ci
 ```
 
 ### 4. Verify Installation
 
 ```bash
 # Run tests
-python -m pytest tests/
+python -m pytest
 
-# Start dashboard backend
-cd dashboard/backend
-python server.py
+# Start the server
+autopromptix serve --load examples/unified_example.py
 
 # Start dashboard frontend (in another terminal)
 cd dashboard/frontend
@@ -172,7 +171,7 @@ git push origin feature/your-feature-name
 1. Go to your fork on GitHub
 2. Click "New Pull Request"
 3. Select the base branch (usually `dev`)
-4. Fill out the PR template (see PULL_REQUEST_TEMPLATE.md)
+4. Describe what changed and why
 5. Submit the pull request
 
 ### 3. PR Requirements
@@ -199,7 +198,7 @@ We follow PEP 8 with some modifications:
 
 ```python
 # Use type hints
-def process_test_data(data: Dict[str, Any]) -> TestResult:
+def process_test_data(data: dict[str, Any]) -> TestResult:
     """Process test data and return result."""
     pass
 
@@ -259,26 +258,21 @@ export default Dashboard
 ### Writing Tests
 
 ```python
-# Test file example: tests/test_decorators.py
-import pytest
-from autopromptix.decorators import test
+# Test file example: tests/unit/test_example.py
+from autopromptix.core import autopromptix, test_runner
 
-def test_decorator_registration():
-    """Test that @test decorator properly registers functions."""
-    
-    @test(description="Sample test function")
-    def sample_function(input_text: str) -> str:
-        return f"Processed: {input_text}"
-    
-    # Test assertions
-    assert sample_function("test") == "Processed: test"
-    # Add more assertions...
 
-def test_error_handling():
-    """Test error handling in decorators."""
-    # Test error scenarios
-    pass
+def test_errors_fail_the_run():
+    @autopromptix.test(test_cases=["x"])
+    def broken(text):
+        raise RuntimeError("boom")
+
+    report = test_runner.run(broken._autopromptix_id)
+    assert not report.passed
 ```
+
+`tests/conftest.py` gives every test its own storage, registry and mock LLM. Use the `fake_llm`
+fixture to decide what the LLM answers.
 
 ### Running Tests
 
@@ -287,19 +281,23 @@ def test_error_handling():
 python -m pytest
 
 # Run specific test file
-python -m pytest tests/test_decorators.py
+python -m pytest tests/unit/test_scorer.py
 
 # Run with coverage
-python -m pytest --cov=autopromptix
+python -m pytest --cov
+
+# Lint
+flake8 .
 
 # Run frontend tests
 cd dashboard/frontend
+npm run lint
 npm test
 ```
 
 ### Test Coverage
 
-- Maintain at least 80% test coverage
+- Maintain at least 90% test coverage (checked in CI)
 - Add tests for new features
 - Test both success and error scenarios
 - Include integration tests where appropriate

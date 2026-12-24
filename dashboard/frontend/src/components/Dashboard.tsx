@@ -1,164 +1,84 @@
-import React, { useState, useEffect } from 'react'
-import {
-  Box,
-  Card,
-  CardContent,
-  Grid,
-  Typography,
-  CircularProgress,
-  Alert,
-} from '@mui/material'
-import {
-  Functions as FunctionsIcon,
-  Storage as StorageIcon,
-  Assignment as TestCasesIcon,
-  CheckCircle as StatusIcon,
-  CheckCircle,
-} from '@mui/icons-material'
-import { getStats, SystemStats } from '../services/api'
+import { Alert, Box, Card, CardContent, Grid, Link, Typography } from '@mui/material'
+import { Link as RouterLink } from 'react-router-dom'
+import { getRecentRuns, getStats } from '../services/api'
+import { functionPath } from '../format'
+import { useLoad } from '../hooks'
+import RunsTable from './RunsTable'
+import { ErrorAlert, Loading, PageHeader, Section } from './ui'
+
+const loadOverview = async () => {
+  const [stats, runs] = await Promise.all([getStats(), getRecentRuns()])
+  return { stats, runs }
+}
 
 const Dashboard: React.FC = () => {
-  const [stats, setStats] = useState<SystemStats | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { data, error } = useLoad(loadOverview)
 
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        setLoading(true)
-        const data = await getStats()
-        setStats(data)
-        setError(null)
-      } catch (err) {
-        setError('Failed to load statistics')
-        console.error('Error fetching stats:', err)
-      } finally {
-        setLoading(false)
-      }
-    }
+  if (error) return <ErrorAlert message={error} />
+  if (!data) return <Loading />
 
-    fetchStats()
-  }, [])
-
-  const statCards = [
-    {
-      title: 'Functions',
-      value: stats?.total_functions || 0,
-      icon: <FunctionsIcon sx={{ fontSize: 40, color: 'primary.main' }} />,
-      color: '#1976d2',
-    },
-    {
-      title: 'Test Pools',
-      value: stats?.total_test_pools || 0,
-      icon: <StorageIcon sx={{ fontSize: 40, color: 'success.main' }} />,
-      color: '#2e7d32',
-    },
-    {
-      title: 'Test Cases',
-      value: stats?.total_test_cases || 0,
-      icon: <TestCasesIcon sx={{ fontSize: 40, color: 'warning.main' }} />,
-      color: '#ed6c02',
-    },
-    {
-      title: 'System Status',
-      value: stats?.system_status || 'Unknown',
-      icon: <StatusIcon sx={{ fontSize: 40, color: 'success.main' }} />,
-      color: '#2e7d32',
-      isStatus: true,
-    },
+  const { stats, runs } = data
+  const passRate = stats.total_results
+    ? `${Math.round((stats.passed_results / stats.total_results) * 100)}%`
+    : '-'
+  const cards = [
+    { title: 'Functions', value: stats.total_functions },
+    { title: 'Test cases in pools', value: stats.total_test_cases },
+    { title: 'Test runs', value: stats.total_runs },
+    { title: 'Results that passed', value: passRate },
   ]
-
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
-        <CircularProgress size={60} />
-      </Box>
-    )
-  }
-
-  if (error) {
-    return (
-      <Alert severity="error" sx={{ mb: 2 }}>
-        {error}
-      </Alert>
-    )
-  }
 
   return (
     <Box>
-      <Typography variant="h4" component="h1" gutterBottom sx={{ fontWeight: 600, mb: 3 }}>
-        Dashboard
-      </Typography>
-      
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
-        Welcome to AutoPromptix - AI Function Testing and Improvement Framework
-      </Typography>
+      <PageHeader title="Dashboard" />
 
-      <Grid container spacing={3}>
-        {statCards.map((card) => (
+      {stats.is_mock && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          No LLM API key is set. A mock model stands in, and prompts are improved with built-in
+          rules only. Set OPENAI_API_KEY or ANTHROPIC_API_KEY and restart the server.
+        </Alert>
+      )}
+
+      <Grid container spacing={3} sx={{ mb: 4 }}>
+        {cards.map((card) => (
           <Grid item xs={12} sm={6} md={3} key={card.title}>
-            <Card
-              sx={{
-                height: '100%',
-                transition: 'transform 0.2s, box-shadow 0.2s',
-                '&:hover': {
-                  transform: 'translateY(-4px)',
-                  boxShadow: '0 8px 25px rgba(0,0,0,0.15)',
-                },
-              }}
-            >
+            <Card sx={{ height: '100%' }}>
               <CardContent sx={{ p: 3 }}>
-                <Box display="flex" alignItems="center" justifyContent="space-between">
-                  <Box>
-                    <Typography color="text.secondary" gutterBottom variant="h6">
-                      {card.title}
-                    </Typography>
-                    <Typography variant="h4" component="div" sx={{ fontWeight: 700, color: card.color }}>
-                      {card.isStatus ? (
-                        <Box display="flex" alignItems="center" gap={1}>
-                          <CheckCircle sx={{ color: 'success.main' }} />
-                          <Typography variant="h6" sx={{ textTransform: 'capitalize' }}>
-                            {card.value}
-                          </Typography>
-                        </Box>
-                      ) : (
-                        card.value
-                      )}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ opacity: 0.8 }}>
-                    {card.icon}
-                  </Box>
-                </Box>
+                <Typography color="text.secondary" gutterBottom>
+                  {card.title}
+                </Typography>
+                <Typography variant="h4" component="div" sx={{ fontWeight: 600 }}>
+                  {card.value}
+                </Typography>
               </CardContent>
             </Card>
           </Grid>
         ))}
       </Grid>
 
-      <Box mt={4}>
-        <Card>
-          <CardContent sx={{ p: 3 }}>
-            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600 }}>
-              🚀 Getting Started
-            </Typography>
-            <Typography variant="body1" color="text.secondary" paragraph>
-              AutoPromptix helps you test and improve AI functions through automated testing and prompt optimization.
-            </Typography>
-            <Box component="ul" sx={{ mt: 2, pl: 2 }}>
-              <Typography component="li" variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                <strong>Functions:</strong> View and manage your registered AI functions
-              </Typography>
-              <Typography component="li" variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                <strong>Test Pools:</strong> Create and manage test data pools for your functions
-              </Typography>
-              <Typography component="li" variant="body2" color="text.secondary">
-                <strong>Testing:</strong> Run automated tests to validate function performance
-              </Typography>
-            </Box>
-          </CardContent>
-        </Card>
-      </Box>
+      <Section title="Recent test runs">
+        {runs.length === 0 ? (
+          <Typography color="text.secondary">
+            No test runs yet. Open a function and run its test, or use{' '}
+            <code>autopromptix test your_module.py</code>.
+          </Typography>
+        ) : (
+          <RunsTable
+            label="Recent test runs"
+            runs={runs}
+            before={[
+              {
+                label: 'Function',
+                value: (run) => (
+                  <Link component={RouterLink} to={functionPath(run.function_id)}>
+                    {run.function_id}
+                  </Link>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Section>
     </Box>
   )
 }

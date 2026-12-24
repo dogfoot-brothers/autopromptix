@@ -1,175 +1,68 @@
-"""
-AutoPromptix Unified Example
+"""Test an AI function and let AutoPromptix look for a better prompt.
 
-Shows how the traditional decorator system works together with 
-the new AI-powered optimization features.
+Run it directly, or with the command line tools:
+
+    python examples/unified_example.py
+    autopromptix test examples/unified_example.py --improve
+    autopromptix serve --load examples/unified_example.py
+
+With OPENAI_API_KEY or ANTHROPIC_API_KEY set, a real model answers. Without a key
+a few lines of code below play the model, so that the example works offline.
 """
 
 import asyncio
-import requests
-from autopromptix.core import autopromptix, test_data_manager, TestDataPool
 
-# Example 1: Traditional decorator usage
-@autopromptix(
-    role="helpful assistant",
-    temperature=0.7,
-    max_tokens=150
+from autopromptix.core import (
+    MockProvider,
+    ask_llm,
+    autopromptix,
+    get_provider,
+    set_provider,
+    test_runner,
+    use_prompt,
 )
-def generate_greeting(name: str, context: str = "general") -> str:
-    """Generate a personalized greeting"""
-    # In real usage, this would use the LLM
-    # For demo, we return a placeholder
-    return f"Hello {name}! Welcome to our {context} service."
 
-# Example 2: Using test data pools
-def setup_test_pool():
-    """Create a test data pool for greetings"""
-    pool = TestDataPool(
-        name="greeting_examples",
-        description="Test cases for greeting generation",
-        category="greetings"
-    )
-    
-    pool.add_test_case(
-        input_data="John, customer support",
-        expected_output="Professional and friendly greeting for support",
-        description="Customer support greeting"
-    )
-    
-    pool.add_test_case(
-        input_data="Sarah, sales",
-        expected_output="Enthusiastic greeting for sales context",
-        description="Sales greeting"
-    )
-    
-    test_data_manager.create_pool(pool)
-    print("✅ Created test data pool: greeting_examples")
 
-# Example 3: AI-powered optimization
-def optimize_greeting_prompt():
-    """Use AI to optimize a greeting prompt"""
-    
-    optimization_request = {
-        "user_input": "Create a welcome message for new users",
-        "expected_output": "Warm, informative welcome that explains key features and next steps",
-        "product_name": "AutoPromptix",
-        "exclude_keywords": ["complicated", "difficult", "confusing"],
-        "custom_mutators": [
-            "Include 3 key benefits",
-            "Add clear call-to-action",
-            "Keep it under 100 words"
-        ],
-        "evaluation_weights": {
-            "exclude_keywords": 20,
-            "product_name": 30,
-            "expected_output": 30,
-            "custom_requirements": 20
-        }
-    }
-    
-    try:
-        response = requests.post(
-            "http://localhost:8000/api/prompt-optimization/optimize",
-            json=optimization_request
-        )
-        
-        if response.status_code == 200:
-            result = response.json()
-            print("\n🎯 Optimization Results:")
-            print(f"Score: {result['best_score']}")
-            print(f"Best variant: {result['best_variant']}")
-            print(f"Improvement: {result['score_improvement']}")
-            print(f"\nOptimized prompt:\n{result['best_prompt']}")
-            print(f"\nSample output:\n{result['best_output']}")
-            
-            # Show all variations tested
-            print("\n📊 All variations tested:")
-            for trial in result['all_trials']:
-                print(f"  - {trial['name']}: {trial['score']:.3f}")
-        else:
-            print(f"❌ Error: {response.status_code}")
-            
-    except requests.exceptions.ConnectionError:
-        print("❌ Could not connect to API. Make sure it's running: python run.py --mode api")
+def simulated_model(system_prompt: str, review: str) -> str:
+    """Chatty, unless the prompt asks for a certain format."""
+    positive = any(word in review.lower() for word in ("love", "great", "좋아"))
+    label = "positive" if positive else "negative"
+    if "format" in system_prompt.lower():
+        return label
+    return f"Thank you for sharing this review! I would say that it sounds {label} to me."
 
-# Example 4: Combining decorator with optimization
-@autopromptix(
-    role="marketing specialist",
-    temperature=0.8,
-    test_data_pool="marketing_examples"
+
+if get_provider().is_mock:
+    set_provider(MockProvider(simulated_model))
+
+
+@autopromptix.test(
+    test_cases=[
+        ("I love this phone", "positive"),
+        ("It broke after two days", "negative"),
+        ("정말 좋아요", "positive"),
+    ],
+    target_score=0.9,
 )
-async def create_marketing_copy(product: str, target_audience: str) -> str:
-    """Create marketing copy using optimized prompts"""
-    
-    # First, optimize the prompt for this specific use case
-    optimization = {
-        "user_input": f"Write marketing copy for {product} targeting {target_audience}",
-        "expected_output": "Compelling marketing copy with benefits, features, and CTA",
-        "product_name": product,
-        "exclude_keywords": ["maybe", "perhaps", "might"],
-        "custom_mutators": [
-            "Focus on benefits over features",
-            "Include social proof",
-            "Create urgency"
-        ]
-    }
-    
-    try:
-        # This would normally call the optimization API
-        # For demo, we'll simulate the result
-        optimized_prompt = f"""
-Create compelling marketing copy for {product} that:
-1. Highlights key benefits for {target_audience}
-2. Includes social proof and testimonials
-3. Creates urgency with limited-time offers
-4. Ends with clear call-to-action
+def classify_review(review: str) -> str:
+    """Tell whether a product review is positive or negative."""
+    # use_prompt() returns this text, except in a test run that tries another one.
+    prompt = use_prompt("Classify the review as positive or negative.")
+    return asyncio.run(ask_llm(prompt, review))
 
-Make it persuasive, benefit-focused, and under 150 words.
-"""
-        
-        # In real usage, this would use the optimized prompt with LLM
-        return f"Optimized marketing copy for {product} targeting {target_audience}"
-        
-    except Exception as e:
-        return f"Error: {e}"
 
 def main():
-    """Run all examples"""
-    print("AutoPromptix Unified Example\n")
-    print("="*50)
-    
-    # Traditional decorator usage
-    print("\n1️⃣ Traditional Decorator Usage:")
-    greeting = generate_greeting("Alice", "support")
-    print(f"Generated: {greeting}")
-    
-    # Test data pools
-    print("\n2️⃣ Test Data Pools:")
-    setup_test_pool()
-    
-    # Check if API is running for examples 3 & 4
-    try:
-        health = requests.get("http://localhost:8000/health")
-        if health.status_code == 200:
-            print("\n✅ API is running")
-            
-            # AI optimization
-            print("\n3️⃣ AI-Powered Optimization:")
-            optimize_greeting_prompt()
-            
-            # Combined usage
-            print("\n4️⃣ Combined Decorator + Optimization:")
-            result = asyncio.run(create_marketing_copy("AutoPromptix", "developers"))
-            print(f"Result: {result}")
-        else:
-            print("\n⚠️  API not healthy")
-            
-    except requests.exceptions.ConnectionError:
-        print("\n⚠️  API not running. Start it with: python run.py --mode api")
-        print("   Examples 3 & 4 require the API to be running.")
-    
-    print("\n" + "="*50)
-    print("✅ Examples complete!")
+    # The decorated function still works as before.
+    print("A normal call:", classify_review("I love this phone"))
+
+    report = test_runner.run("__main__.classify_review")
+    print(f"\nScore now:  {report.initial_score:.2f} (target {report.target_score:.2f})")
+    for version in report.versions:
+        print(f"  {version['version']}: {version['score']:.2f}")
+    if report.improved:
+        print(f"\nBetter prompt ({report.best_score:.2f}):\n{report.best_prompt}")
+        print("\nCopy it into classify_review() to use it.")
+
 
 if __name__ == "__main__":
     main()

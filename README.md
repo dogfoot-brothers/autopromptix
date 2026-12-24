@@ -1,218 +1,223 @@
 # AutoPromptix
 
-AI-Powered Automated Prompt Testing and Optimization Platform
+Test AI functions like ordinary code, and let AutoPromptix look for better prompts.
 
-## 🚀 Key Features
+You decorate a function and give it a few inputs with the output you expect. AutoPromptix runs
+the function, scores what comes back, tries other prompts, and keeps one only if it measured
+better. Every run is stored, so you can see how a function's quality changes over time.
 
-- **🤖 AI Prompt Optimization**: Automatically optimize prompts for better results
-- **🧪 Automated Testing**: Decorator-based prompt testing framework
-- **🔄 Real-time Streaming**: WebSocket support for live optimization progress
-- **📊 Smart Evaluation**: Multi-metric scoring with customizable weights
-- **🎯 Custom Requirements**: Add specific requirements and exclusions
-- **🏗️ Clean Architecture**: Layered design with clear separation of concerns
+- **Decorators** that add tests to existing functions, sync or async
+- **Test and improve loop** that compares every new prompt with the unchanged function on the same cases
+- **Scoring** by text similarity, by your own function, or by an LLM judge
+- **Prompt optimizer** that turns a short request into a better prompt, with live progress
+- **Web dashboard**, REST API and Socket.IO API
+- **Command line** with exit codes for CI
+- **Local storage** in SQLite; no account or server needed
 
-## 🏗️ Architecture
+## Installation
 
-AutoPromptix follows a clean layered architecture:
+Python 3.11 or newer. From a checkout:
 
-```
-autopromptix/
-├── core/                    # Domain Layer (Business Logic)
-│   ├── decorators.py       # Prompt decorators
-│   ├── storage.py          # Data storage
-│   ├── prompt_improver.py  # Prompt improvement
-│   ├── prompt_optimizer.py # AI-powered optimization
-│   ├── scorer.py           # Evaluation metrics
-│   ├── llm_integration.py  # LLM provider integration
-│   └── test_runner.py      # Test execution
-├── api/                     # API Layer
-│   └── server.py           # Flask + SocketIO API
-├── dashboard/               # UI Layer (Web Interface)
-│   └── backend/
-│       └── server.py       # Dashboard server
-└── docker/                  # Deployment
-    ├── Dockerfile
-    └── docker-compose.yml
-```
-
-## 🚀 Quick Start
-
-### Using Python Runner
 ```bash
-# Run full system (API + Dashboard)
-python run.py
-
-# Run API only
-python run.py --mode api
-
-# Run Dashboard only (requires API running)
-python run.py --mode dashboard
+pip install -e ".[ai]"
 ```
 
-### Using Docker
+`[ai]` adds the OpenAI and Anthropic SDKs. Use `[openai]` or `[anthropic]` for only one of them.
+
+The dashboard's web page has to be built once, with Node.js 22.12 or newer:
+
 ```bash
-# Build and run with Docker
-cd docker
-docker-compose up --build
-
-# Access Dashboard: http://localhost:8001
-# Access API: http://localhost:8000
+cd dashboard/frontend
+npm ci
+npm run build
 ```
 
-## 📋 Features
+To use a real model, copy `.env.example` to `.env` and set `OPENAI_API_KEY` or
+`ANTHROPIC_API_KEY`. Without a key a mock model answers: fine for trying things out, but its
+answers ignore the prompt.
 
-### Core Layer
-- **Decorators**: Easy-to-use prompt testing decorators
-- **AI Optimization**: Smart prompt mutations based on input analysis
-- **Multi-Metric Scoring**: Cosine similarity, ROUGE-L, keyword coverage
-- **LLM Integration**: Support for OpenAI, Anthropic, and mock providers
-- **Storage**: Persistent data management
+## Quick start
 
-### API Layer
-- **REST Endpoints**: Full REST API for all functionality
-- **WebSocket Support**: Real-time optimization streaming via SocketIO
-- **CORS Enabled**: Cross-origin resource sharing support
-- **Async Support**: Handles async operations efficiently
-
-### Dashboard Layer
-- **Web UI**: Modern web interface
-- **Real-time Monitoring**: Live function tracking
-- **Test Data Management**: Visual test pool management
-
-## 🔧 Installation
-
-### Prerequisites
-- Python 3.7+
-- OpenAI API key (optional, for AI features)
-
-### Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### Environment Variables
-```bash
-# Create .env file
-OPENAI_API_KEY=your_api_key_here
-# or
-ANTHROPIC_API_KEY=your_api_key_here
-```
-
-## 📖 Usage
-
-### Basic Decorator Usage
 ```python
-from autopromptix.core import autopromptix
+# my_app.py
+import asyncio
 
-@autopromptix(
-    role="assistant",
-    temperature=0.7,
-    max_tokens=100
+from autopromptix.core import ask_llm, autopromptix, use_prompt
+
+
+@autopromptix.test(
+    test_cases=[
+        ("I love this phone", "positive"),
+        ("It broke after two days", "negative"),
+    ],
+    target_score=0.9,
 )
-def greeting(message: str) -> str:
-    """Generate a friendly greeting response"""
-    return f"Hello! {message} How can I help you today?"
+def classify_review(review: str) -> str:
+    prompt = use_prompt("Classify the review as positive or negative.")
+    return asyncio.run(ask_llm(prompt, review))
 ```
 
-### Prompt Optimization API
-```python
-import requests
+`use_prompt()` returns your text in normal use. During a test run it returns the prompt being
+tried, which is how AutoPromptix can test prompts without editing your code.
 
-response = requests.post("http://localhost:8000/api/prompt-optimization/optimize", json={
-    "user_input": "Write a project plan",
-    "expected_output": "Detailed project plan with timeline and resources",
-    "product_name": "ProjectManager",
-    "exclude_keywords": ["maybe", "perhaps"],
-    "custom_mutators": ["Include specific milestones", "Add risk assessment"]
-})
-
-result = response.json()
-print(f"Best prompt: {result['best_prompt']}")
-print(f"Score: {result['best_score']}")
-```
-
-### WebSocket Streaming
-```python
-import socketio
-
-# Create client
-sio = socketio.Client()
-
-@sio.event
-def optimization_update(data):
-    print(f"{data['type']}: {data['data']['message']}")
-
-# Connect and optimize
-sio.connect('http://localhost:8000')
-sio.emit('start_optimization', {
-    'user_input': 'Create marketing strategy',
-    'expected_output': 'Comprehensive marketing plan',
-    'product_name': 'Marketing',
-    'exclude_keywords': ['impossible']
-})
-```
-
-## 🌟 API Endpoints
-
-### Core Endpoints
-- `GET /` - API information and available endpoints
-- `GET /health` - Health check
-- `GET /api/functions` - List all registered functions
-- `GET /api/test-pools` - List test data pools
-- `POST /api/test-pools` - Create new test pool
-- `GET /api/test-pools/{name}` - Get test pool details
-- `DELETE /api/test-pools/{name}` - Delete test pool
-- `GET /api/stats` - System statistics
-
-### Optimization Endpoints
-- `POST /api/prompt-optimization/optimize` - Optimize a prompt
-- `GET /api/prompt-optimization/examples` - Get example scenarios
-- `GET /api/prompt-optimization/status` - Check system status
-
-### WebSocket Events
-- `connect` - Establish WebSocket connection
-- `start_optimization` - Begin streaming optimization
-- `stop_optimization` - Stop current optimization
-- `optimization_update` - Receive optimization progress
-- `optimization_complete` - Optimization finished
-
-## 📊 Optimization Process
-
-1. **Input Analysis**: AI analyzes your request to determine the best approach
-2. **Smart Mutations**: Generates targeted prompt variations based on analysis
-3. **Multi-Metric Evaluation**: Scores each variation using multiple metrics
-4. **Real-time Updates**: Streams progress via WebSocket
-5. **Best Result Selection**: Returns the highest-scoring optimized prompt
-
-## 🎯 Evaluation Metrics
-
-- **Cosine Similarity**: Semantic similarity between output and expected result
-- **ROUGE-L Score**: Longest common subsequence for sequence matching
-- **Keyword Coverage**: Ensures important keywords are included
-- **Structure Score**: Evaluates output organization and formatting
-- **Custom Criteria**: Apply your own evaluation requirements
-
-## 🐳 Docker
-
-### Development
 ```bash
-docker-compose -f docker/docker-compose.yml up --build
+autopromptix test my_app.py             # test; exit code 1 when a function misses its target
+autopromptix test my_app.py --improve   # also look for a better prompt
+autopromptix serve --load my_app.py     # dashboard on http://127.0.0.1:8001, API on port 8000
 ```
 
-### Production
+[examples/unified_example.py](examples/unified_example.py) is a complete example that also works
+without an API key.
+
+## Writing tests
+
+### Test cases
+
+| Form | Meaning |
+|---|---|
+| `"text"` | Only an input |
+| `("input", "expected")` | An input and the expected output. In JSON and YAML: `["input", "expected"]` |
+| `{"input": ..., "expected_output": ..., "weight": 2}` | The same with more settings |
+
+The input is passed as the function's first argument, not counting the prompt and the parameters
+under test. If it is a dict whose keys are all parameters of the function, it is passed as keyword
+arguments. A list always means a pair; to pass a list to the function, write `{"input": [...]}`.
+
+If the function yields its answer in pieces, they are collected first. Cases can also come from a **test data pool**, a JSON file in `test_data_pools/` that you
+can edit in the dashboard. The pool named like the function is used automatically; name another one
+with `test_data_pool="..."`.
+
+### Scoring
+
+| `scorer=` | Score |
+|---|---|
+| not given | Similarity to the expected output: 1 if equal, otherwise the mean of word-count cosine and ROUGE-L |
+| a function | `scorer(output, expected)` returns 0 to 1 |
+| `"llm"` | The configured LLM grades the output by meaning |
+
+The default compares **words, not meaning**: a correct paraphrase scores low. Use `"llm"` for free
+text. A case with neither an expected output nor a scorer counts as 1 if the function runs without
+an error, and the report says so.
+
+If a scorer raises an error, for example because of a rate limit, that version is left out of the
+comparison. If this happens for the unchanged function, the case counts as 0 and nothing else is
+tried.
+
+### Making the prompt replaceable
+
+AutoPromptix can try prompts that the function gets in one of these ways:
+
+- `use_prompt("...")` in the function body
+- a `system_prompt` argument
+- a `prompt` or `prompt_template` argument with a default text
+
+In the same way, `use_param("temperature", 0.7)` or a `temperature` argument allows
+`test_types=["temperature"]`, which tries several values. `top_k` works alike. A parameter that the
+provider does not accept is not tried: neither of them for Claude, `top_k` for OpenAI.
+
+### All settings of `@autopromptix.test`
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `test_cases` | none | See above |
+| `test_data_pool` | the function's name | Pool to take more cases from |
+| `expected_output` | none | For cases without their own: a text, a file path, or `file.txt/@L31` for one line |
+| `scorer` | similarity | See above |
+| `target_score` | `0.85` | Average score to reach |
+| `max_iterations` | `10` | Most prompt versions per run |
+| `auto_improve` | `True` | Whether a run looks for better prompts. `autopromptix test` does so only with `--improve` |
+| `test_types` | none | Also try `system_prompt` variations, `temperature` or `top_k` values |
+| `prompt_variations` | three built-in additions | Complete prompts to try with `test_types=["system_prompt"]` |
+| `client` | by API key | Provider that writes improved prompts: `openai`, `anthropic`, `mock` |
+| `config_file` | none | JSON or YAML file with any of these settings |
+
+`@autopromptix(role=..., temperature=..., max_tokens=...)` accepts the same settings and makes the
+model settings available through `use_param()`.
+
+### From Python
+
+```python
+from autopromptix.core import test_runner
+
+report = test_runner.run("my_app.classify_review")
+report.passed          # does the function reach the target as it is?
+report.initial_score   # its score
+report.best_score      # the best score of any version tried
+report.best_prompt     # the prompt behind it
+```
+
+AutoPromptix never edits your source. To use a better prompt, copy it into your code.
+
+## How prompts are improved
+
+With an LLM, AutoPromptix sends it the current prompt and the weakest results and asks for a
+rewrite. It stops at the target score, after `max_iterations`, or after two rewrites in a row that
+did not score better. Without an LLM it tries a few fixed additions (a role, an output format, and
+so on).
+
+The search uses the same cases that measure the result, so a prompt can fit those cases too
+closely. Use enough varied cases, and check the new prompt on others before you rely on it.
+
+## Optimizing a single prompt
+
+When you have a request rather than a function, use the Optimize page of the dashboard, the
+[API](docs/API.md), or:
+
 ```bash
-docker build -f docker/Dockerfile -t autopromptix .
-docker run -p 8000:8000 -p 8001:8001 autopromptix
+autopromptix optimize "Write an apology email" --product Acme --exclude impossible --require "Offer a refund"
 ```
 
-## 🤝 Contributing
+It generates variations, scores the answer to each one, and has the LLM refine the best one.
 
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+## In CI
 
-## 📝 License
+```yaml
+- run: pip install "./autopromptix[ai]"
+- run: autopromptix test my_app.py --fail-under 0.8
+  env:
+    OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+```
 
-Apache License 2.0 - see [LICENSE](LICENSE) for details.
+Exit codes: 0 all functions reached the target, 1 at least one did not, 2 the file could not be
+loaded or a function could not be tested. The other functions are tested all the same.
+`--json` prints full reports. A function that could not be tested has only `function_id`, `passed`
+and `error`.
+
+## Configuration
+
+Set these in the environment or in `.env`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | none | Enables the provider. OpenAI wins if both are set |
+| `AUTOPROMPTIX_PROVIDER` | by key | Force `openai`, `anthropic` or `mock` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | |
+| `OPENAI_BASE_URL` | OpenAI | A compatible server such as Ollama (set any `OPENAI_API_KEY`) |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | |
+| `AUTOPROMPTIX_HOST` | `127.0.0.1` | Address to listen on |
+| `AUTOPROMPTIX_API_PORT`, `AUTOPROMPTIX_DASHBOARD_PORT` | `8000`, `8001` | |
+| `AUTOPROMPTIX_STORAGE_DIR` | `autopromptix_data` | Database folder |
+| `AUTOPROMPTIX_POOLS_DIR` | `test_data_pools` | Pool folder |
+| `AUTOPROMPTIX_ALLOWED_HOSTS` | none | Names under which the server may be reached, besides `localhost`, IP addresses and `AUTOPROMPTIX_HOST`, comma-separated |
+| `AUTOPROMPTIX_CORS_ORIGINS` | port 3000 on this computer | Other websites that may call the API, comma-separated |
+
+For any other model, subclass `LLMProvider` and pass an instance to `set_provider()`.
+
+**There is no login.** By default only your own computer can connect. Read
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) before you change `AUTOPROMPTIX_HOST`.
+
+Calls to decorated functions are logged with their arguments and results in the local database. Do
+not decorate functions that handle secrets.
+
+## Documentation
+
+- [API reference](docs/API.md)
+- [Deployment and Docker](docs/DEPLOYMENT.md)
+- [Dashboard development](dashboard/README.md)
+- [Upgrading from 1.0](MIGRATION_GUIDE.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

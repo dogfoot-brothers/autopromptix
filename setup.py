@@ -1,68 +1,53 @@
-from setuptools import setup, find_packages
+import re
+from pathlib import Path
 
-try:
-    with open("README.md", "r", encoding="utf-8") as fh:
-        long_description = fh.read()
-except FileNotFoundError:
-    long_description = "Automated Prompt Testing and Improvement Tool"
+from setuptools import find_packages, setup
 
-with open("requirements.txt", "r", encoding="utf-8") as fh:
-    requirements = [line.strip() for line in fh if line.strip() and not line.startswith("#")]
+ROOT = Path(__file__).parent
+VERSION = re.search(r'"(.+)"', (ROOT / "autopromptix/version.py").read_text()).group(1)
+
+OPENAI = ["openai>=3.74"]
+ANTHROPIC = ["anthropic>=2.23"]
 
 setup(
     name="autopromptix",
-    version="1.0.0",
+    version=VERSION,
     author="AutoPromptix Team",
-    author_email="team@autopromptix.com",
-    description="Automated Prompt Testing and Improvement Tool",
-    long_description=long_description,
+    description="Automated testing and improvement of AI prompts",
+    long_description=(ROOT / "README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
-    url="https://github.com/autopromptix/autopromptix",
-    packages=find_packages(),
+    url="https://github.com/dogfoot-brothers/autopromptix",
+    license="Apache-2.0",
+    packages=find_packages(include=["autopromptix", "autopromptix.*"]),
+    # The built dashboard, see dashboard/README.md.
+    package_data={"autopromptix": ["static/*", "static/assets/*"]},
+    python_requires=">=3.11",
+    install_requires=[
+        "flask>=3.0",
+        "flask-cors>=6.0",
+        "flask-socketio>=5.5",
+        "python-dotenv>=1.0",
+        "pyyaml>=6.0",
+        "rapidfuzz>=3.5",
+        "simple-websocket>=1.0",
+    ],
+    extras_require={
+        "openai": OPENAI,
+        "anthropic": ANTHROPIC,
+        "ai": OPENAI + ANTHROPIC,
+        "dev": ["pytest>=8", "pytest-cov>=5", "flake8>=7", "python-socketio[client]>=5.11",
+                "requests>=2.31"],
+    },
+    entry_points={"console_scripts": ["autopromptix=autopromptix.cli:main"]},
     classifiers=[
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Developers",
-        "License :: OSI Approved :: Apache Software License",
         "Operating System :: OS Independent",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.7",
-        "Programming Language :: Python :: 3.8",
-        "Programming Language :: Python :: 3.9",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
-        "Topic :: Software Development :: Libraries :: Python Modules",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Topic :: Software Development :: Testing",
         "Topic :: Scientific/Engineering :: Artificial Intelligence",
     ],
-    python_requires=">=3.7",
-    install_requires=requirements,
-    extras_require={
-        "dev": [
-            "pytest>=6.0",
-            "pytest-cov>=2.0",
-            "black>=21.0",
-            "flake8>=3.8",
-            "mypy>=0.812",
-        ],
-        "api": [
-            "flask>=2.0",
-            "flask-cors>=3.0",
-            "flask-socketio>=5.0",
-            "python-socketio>=5.0",
-            "eventlet>=0.33",
-            "requests>=2.25",
-        ],
-        "dashboard": [
-            "flask>=2.0",
-            "flask-cors>=3.0",
-        ],
-        "ai": [
-            "openai>=1.0",
-            "anthropic>=0.8",
-            "rapidfuzz>=3.0",
-            "rouge-score>=0.1",
-        ],
-    },
-    include_package_data=True,
-    zip_safe=False,
-) 
+)

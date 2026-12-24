@@ -1,0 +1,11 @@
+# Send only what docker/Dockerfile copies. This also keeps .env out of the image.
+*
+!autopromptix/
+!dashboard/frontend/
+!LICENSE
+!MANIFEST.in
+!README.md
+!setup.py
+**/__pycache__/
+**/node_modules/
+autopromptix/static/

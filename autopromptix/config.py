@@ -1,0 +1,47 @@
+"""Environment-based configuration.
+
+Every value is read when it is needed, so tests and applications can change the
+environment after import.
+"""
+
+import os
+
+from dotenv import find_dotenv, load_dotenv
+
+# Look for .env from the directory the user runs in, not from the install path.
+load_dotenv(find_dotenv(usecwd=True))
+
+
+def storage_dir() -> str:
+    return os.getenv("AUTOPROMPTIX_STORAGE_DIR") or "autopromptix_data"
+
+
+def pools_dir() -> str:
+    return os.getenv("AUTOPROMPTIX_POOLS_DIR") or "test_data_pools"
+
+
+def host() -> str:
+    return os.getenv("AUTOPROMPTIX_HOST") or "127.0.0.1"
+
+
+def api_port() -> int:
+    return int(os.getenv("AUTOPROMPTIX_API_PORT") or 8000)
+
+
+def dashboard_port() -> int:
+    return int(os.getenv("AUTOPROMPTIX_DASHBOARD_PORT") or 8001)
+
+
+def allowed_hosts() -> list[str]:
+    """Names, besides localhost and IP addresses, under which the server may be reached."""
+    raw = os.getenv("AUTOPROMPTIX_ALLOWED_HOSTS") or ""
+    return [name.strip().lower() for name in raw.split(",") if name.strip()]
+
+
+def cors_origins() -> list[str]:
+    """Origins besides the server's own that may call the API from a browser."""
+    raw = os.getenv("AUTOPROMPTIX_CORS_ORIGINS")
+    if raw is None:
+        # The Vite development server.
+        return ["http://localhost:3000", "http://127.0.0.1:3000"]
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
