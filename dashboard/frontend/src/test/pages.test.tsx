@@ -60,7 +60,12 @@ const details: api.FunctionDetails = {
     improvement_count: 0,
     test_count: 1,
     avg_score: 0.4,
-    latest_run: { initial_score: 0.4, best_score: 0.9, timestamp: run.timestamp },
+    latest_run: {
+      initial_score: 0.4,
+      best_score: 0.9,
+      target_score: 0.8,
+      timestamp: run.timestamp,
+    },
   },
   has_test_pool: false,
   test_pool_info: null,
@@ -110,6 +115,9 @@ beforeEach(() => {
   mocks.getExamples.mockResolvedValue([])
   mocks.getPrompts.mockResolvedValue([])
   mocks.getComments.mockResolvedValue([])
+  mocks.getInsights.mockResolvedValue([])
+  mocks.getFunctions.mockResolvedValue([])
+  mocks.getRun.mockResolvedValue(report)
   window.scrollTo = vi.fn()
 })
 
@@ -135,36 +143,148 @@ describe('Dashboard', () => {
     expect(await screen.findByText('75%')).toBeTruthy()
     expect(screen.getByText(/No LLM API key is set/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'app.greet' }).getAttribute('href')).toBe(
-      '/functions/app.greet',
+      '/functions/app.greet?run=r1',
     )
   })
 
-  it('says when the server cannot be reached', async () => {
-    mocks.getStats.mockRejectedValue(new AxiosError('Network Error'))
-    mocks.getRecentRuns.mockResolvedValue([])
+  it('says when the server cannot be reached and tries again', async () => {
+    mocks.getStats.mockRejectedValueOnce(new AxiosError('Network Error'))
+    mocks.getRecentRuns.mockResolvedValue([run])
     open('/')
     expect(await screen.findByText('The AutoPromptix server cannot be reached.')).toBeTruthy()
+    mocks.getStats.mockResolvedValue(stats)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('75%')).toBeTruthy()
+    expect(screen.queryByText('The AutoPromptix server cannot be reached.')).toBeNull()
+  })
+
+  it('names what needs attention, the worst first, and the next step', async () => {
+    const func = (name: string, score: number | null): api.FunctionInfo => ({
+      ...details,
+      id: `app.${name}`,
+      name,
+      stats: {
+        ...details.stats,
+        latest_run: score === null ? null : { ...details.stats.latest_run!, initial_score: score },
+      },
+    })
+    mocks.getStats.mockResolvedValue(stats)
+    mocks.getRecentRuns.mockResolvedValue([run])
+    mocks.getFunctions.mockResolvedValue([
+      func('fine', 0.9),
+      func('fresh', null),
+      func('low', 0.6),
+      func('worst', 0.1),
+      func('unsteady', 1),
+      { ...func('retired', 0), registered: false },
+    ])
+    mocks.getInsights.mockResolvedValue([
+      { kind: 'unstable', severity: 'warning', function_id: 'app.unsteady', message: 'Flaky.' },
+      { kind: 'better_prompt', severity: 'info', function_id: 'app.low', message: 'Found.' },
+      { kind: 'better_prompt', severity: 'info', function_id: 'app.fine', message: 'Also.' },
+      { kind: 'pattern', severity: 'info', function_id: null, message: 'Roles help.' },
+    ])
+    open('/')
+    const names = (links: HTMLElement[]) =>
+      links.map((link) => link.getAttribute('aria-label') ?? link.textContent)
+    const attention = within(await screen.findByRole('region', { name: 'Needs attention' }))
+    await waitFor(() =>
+      expect(names(attention.getAllByRole('link'))).toEqual([
+        'worst', 'Look at the results: worst',
+        'low', 'Take over the better prompt: low',
+        'fresh', 'Run the first test: fresh',
+        'unsteady', 'Look at the results: unsteady',
+      ]),
+    )
+    expect(attention.getByText('Unstable cases')).toBeTruthy()
+    expect(screen.getByText('2 of 5')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Tips' }).textContent).toContain(
+      'Roles help.',
+    )
+  })
+
+  it('stays useful without the insights', async () => {
+    mocks.getStats.mockResolvedValue(stats)
+    mocks.getRecentRuns.mockResolvedValue([run])
+    mocks.getFunctions.mockResolvedValue([details])
+    mocks.getInsights.mockRejectedValue(serverError('too slow'))
+    open('/')
+    expect(await screen.findByText('Insights are missing: too slow')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Look at the results: greet' })).toBeTruthy()
+  })
+
+  it('guides from an empty server to the first test', async () => {
+    mocks.getStats.mockResolvedValue({ ...stats, total_runs: 0, total_results: 0 })
+    mocks.getRecentRuns.mockResolvedValue([])
+    const { unmount } = open('/')
+    expect(await screen.findByText('Mark a function in your code')).toBeTruthy()
+    expect(screen.getByText(/autopromptix serve --load/)).toBeTruthy()
+    unmount()
+
+    mocks.getFunctions.mockResolvedValue([details])
+    open('/')
+    expect(await screen.findByRole('link', { name: 'Show my functions' })).toBeTruthy()
+    expect(screen.getAllByTitle('Done').length).toBe(2)
+    expect(screen.queryByText(/autopromptix serve --load/)).toBeNull()
   })
 })
 
 describe('Functions', () => {
+  const passed = {
+    ...details,
+    id: 'app.sort',
+    name: 'sort',
+    metadata: { description: 'Sorts letters' },
+    stats: { ...details.stats, latest_run: { ...details.stats.latest_run!, initial_score: 0.95 } },
+  }
+  const retired = { ...details, id: 'old.f', name: 'f', registered: false }
+  const names = () =>
+    within(screen.getByRole('table', { name: 'Functions' }))
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+
   it('lists functions with their latest score', async () => {
-    mocks.getFunctions.mockResolvedValue([details, { ...details, id: 'old.f', registered: false }])
+    mocks.getFunctions.mockResolvedValue([passed, details, retired])
     open('/functions')
-    expect((await screen.findAllByText('Latest score 0.40')).length).toBe(2)
+    expect((await screen.findAllByText('0.40')).length).toBe(2)
     expect(screen.getAllByText('Not loaded').length).toBe(1)
+    expect(screen.getAllByText('Below target').length).toBe(2)
+    expect(names()).toEqual(['greet', 'sort', 'f'])
+    expect(document.title).toBe('Functions - AutoPromptix')
+  })
+
+  it('finds, filters and sorts them', async () => {
+    mocks.getFunctions.mockResolvedValue([passed, details, retired])
+    open('/functions?sort=name')
+    const search = await screen.findByLabelText('Search functions')
+    expect(names()).toEqual(['f', 'greet', 'sort'])
+    await userEvent.type(search, 'letters app')
+    expect(names()).toEqual(['sort'])
+    expect(screen.getByText('1 of 3')).toBeTruthy()
+
+    await userEvent.clear(search)
+    await userEvent.click(screen.getByRole('combobox', { name: 'Show' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Not loaded' }))
+    expect(names()).toEqual(['f'])
+    await userEvent.type(search, 'nothing')
+    expect(screen.getByText('No function matches')).toBeTruthy()
   })
 
   it('runs a test and shows the better prompt', async () => {
     mocks.getFunction.mockResolvedValue(details)
     mocks.runTest.mockResolvedValue(report)
     open('/functions/app.greet')
+    mocks.getRun.mockResolvedValue({ ...report, improved: false, best_prompt: 'Say hello.' })
     expect(await screen.findByText('Say hello.')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Better prompt' })).toBeNull()
     expect(screen.getByRole('img', { name: /Score over 1 test runs, latest 0.40/ })).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: 'Test and improve' }))
     expect(mocks.runTest).toHaveBeenCalledWith('app.greet', true)
-    expect(await screen.findByText('Say hello kindly.')).toBeTruthy()
+    const better = await screen.findByRole('group', { name: 'Better prompt' })
+    expect(better.textContent).toBe('Say hello kindly.')
+    expect(better.querySelector('ins')!.textContent).toBe('hello kindly.')
+    expect(screen.getByText('Better prompt: 0.90 (+0.50)')).toBeTruthy()
     expect(screen.getByText(/Below target: score 0.40/)).toBeTruthy()
     const cases = within(screen.getByRole('table', { name: 'Test cases' }))
     expect(cases.getByText('Fail')).toBeTruthy()
@@ -173,12 +293,56 @@ describe('Functions', () => {
   })
 
   it('opens an earlier run', async () => {
-    mocks.getFunction.mockResolvedValue(details)
-    mocks.getRun.mockResolvedValue(report)
+    const older = { ...run, run_id: 'r0', timestamp: '2026-01-01 03:04:05' }
+    mocks.getFunction.mockResolvedValue({ ...details, runs: [run, older] })
+    mocks.getRun.mockImplementation(async (id) => ({ ...report, run_id: id, notes: [`Run ${id}`] }))
     open('/functions/app.greet')
-    await userEvent.click(await screen.findByRole('button', { name: /Open the run/ }))
-    expect(mocks.getRun).toHaveBeenCalledWith('r1')
-    expect(await screen.findByText('Test run')).toBeTruthy()
+    // The latest one is there without asking.
+    expect(await screen.findByText('Run r1')).toBeTruthy()
+    await userEvent.click(screen.getAllByRole('button', { name: /Open the run/ })[1])
+    expect(await screen.findByText('Run r0')).toBeTruthy()
+    expect(screen.queryByText('Run r1')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Show the latest' }))
+    expect(await screen.findByText('Run r1')).toBeTruthy()
+  })
+
+  it('opens the run in the address', async () => {
+    mocks.getFunction.mockResolvedValue(details)
+    mocks.getRun.mockResolvedValue({ ...report, run_id: 'r0' })
+    open('/functions/app.greet?run=r0')
+    expect(await screen.findByRole('table', { name: 'Test cases' })).toBeTruthy()
+    expect(mocks.getRun).toHaveBeenCalledWith('r0')
+    expect(mocks.getRun).not.toHaveBeenCalledWith('r1')
+  })
+
+  it('does not offer a prompt that the code already has', async () => {
+    mocks.getFunction.mockResolvedValue({ ...details, current_prompt: 'Say hello kindly.' })
+    open('/functions/app.greet')
+    expect(await screen.findByText(/already has the better prompt/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Copy better prompt' })).toBeNull()
+  })
+
+  it('shows failed cases first and filters them', async () => {
+    const result = report.results[0]
+    mocks.getFunction.mockResolvedValue(details)
+    mocks.getRun.mockResolvedValue({
+      ...report,
+      results: [
+        { ...result, test_name: 'good', passed: true, score: 1 },
+        { ...result, test_name: 'broken', error: 'Timeout' },
+        { ...result, test_name: 'good', prompt_version: 'v1', passed: true },
+      ],
+    })
+    open('/functions/app.greet')
+    expect(await screen.findByText('1 of 2 cases passed')).toBeTruthy()
+    const rows = () =>
+      within(screen.getByRole('table', { name: 'Test cases' }))
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent!.slice(0, 5))
+    expect(rows()).toEqual(['Error', 'Pass1'])
+    await userEvent.click(screen.getByRole('button', { name: 'Passed (1)' }))
+    expect(rows()).toEqual(['Pass1'])
   })
 
   it('shows why a test could not run', async () => {
@@ -247,6 +411,16 @@ describe('Test pools', () => {
     await waitFor(() => expect(mocks.getPoolDetails).toHaveBeenCalledTimes(2))
   })
 
+  it('finds pools by their text and category', async () => {
+    const other = { ...pool, name: 'refunds', description: 'Money back', category: 'support' }
+    mocks.getTestPools.mockResolvedValue([pool, other])
+    open('/test-pools?category=support')
+    expect(await screen.findByRole('heading', { name: 'refunds' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'greet' })).toBeNull()
+    await userEvent.type(screen.getByLabelText('Search pools'), 'names')
+    expect(screen.getByText('No pool matches')).toBeTruthy()
+  })
+
   it('reports a failed deletion', async () => {
     mocks.getTestPools.mockResolvedValue([pool])
     mocks.deletePool.mockRejectedValue(serverError('Test data pool not found'))
@@ -270,7 +444,8 @@ describe('Optimize', () => {
   const fire = (name: string, data?: unknown) => act(() => socket.handlers[name](data))
   const start = async () => {
     open('/optimize')
-    await userEvent.type(screen.getByLabelText(/Request/), 'Write a plan')
+    await userEvent.type(await screen.findByLabelText(/Request/), 'Write a plan')
+    await userEvent.click(screen.getByRole('button', { name: /More details/ }))
     await userEvent.type(screen.getByLabelText('Words to avoid'), 'maybe{enter}perhaps')
     await userEvent.click(screen.getByRole('button', { name: 'Optimize' }))
     fire('connect')

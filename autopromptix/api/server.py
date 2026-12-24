@@ -617,6 +617,9 @@ def create_app(serve_dashboard: bool = False, host: Optional[str] = None) -> Fla
                 )
             # Client-side routes such as /functions all load the same page.
             name = path if path and (STATIC_DIR / path).is_file() else "index.html"
+            # An open page can ask for a file of the version before. The page itself is no answer.
+            if name != path and path.startswith("assets/"):
+                abort(404, "No such file. Reload the page.")
             return send_from_directory(STATIC_DIR, name)
 
     else:

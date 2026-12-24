@@ -115,7 +115,8 @@ def test_runs_and_results(storage):
 
     summary = storage.get_summary()
     assert (summary["total_runs"], summary["total_results"], summary["passed_results"]) == (2, 2, 1)
-    assert storage.get_function_stats("m.f")["latest_run"]["best_score"] == 0.9
+    latest = storage.get_function_stats("m.f")["latest_run"]
+    assert (latest["best_score"], latest["target_score"]) == (0.9, 0.8)
     assert storage.get_function_stats("none")["latest_run"] is None
     assert storage.get_all_functions() == ["m.f", "m.g"]
 
