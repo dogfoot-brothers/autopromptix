@@ -94,10 +94,12 @@ class TestDataPool:
 
     @property
     def all_cases(self) -> list[TestCase]:
+        """The cases of all three types."""
         return self.test_cases + self.edge_cases + self.negative_cases
 
     @property
     def total_cases(self) -> int:
+        """How many cases there are."""
         return len(self.all_cases)
 
     def identity(self) -> dict[str, Any]:
@@ -109,6 +111,7 @@ class TestDataPool:
 
     @property
     def average_weight(self) -> float:
+        """The mean weight of the cases. 0 for an empty pool."""
         cases = self.all_cases
         return sum(case.weight for case in cases) / len(cases) if cases else 0.0
 
@@ -182,9 +185,11 @@ class TestDataPool:
         }
 
     def get_cases_by_tag(self, tag: str) -> list[TestCase]:
+        """The cases that have this tag."""
         return [case for case in self.all_cases if tag in case.tags]
 
     def get_cases_by_weight_range(self, min_weight: float, max_weight: float) -> list[TestCase]:
+        """The cases with a weight between the two, both included."""
         return [case for case in self.all_cases if min_weight <= case.weight <= max_weight]
 
     def get_random_case(self, include_edge: bool = True, include_negative: bool = True) -> TestCase:
@@ -365,6 +370,7 @@ class TestDataPoolManager:
 
     @property
     def pools_dir(self) -> Path:
+        """Folder of the pool files."""
         return Path(self._pools_dir or config.pools_dir())
 
     def _path(self, name: str) -> Path:
@@ -508,6 +514,7 @@ class TestDataPoolManager:
         return pool
 
     def list_pools(self) -> list[str]:
+        """The names of all pools, sorted."""
         return sorted(
             path.stem.removesuffix(_SUFFIX) for path in self.pools_dir.glob(f"*{_SUFFIX}.json")
         )
@@ -594,6 +601,7 @@ class TestDataPoolManager:
     # Single cases ----------------------------------------------------------
 
     def get_test_case(self, name: str, case_id: str) -> Optional[TestCase]:
+        """One case of a stored pool, or None."""
         pool = self.load_pool(name)
         return next((case for case in pool.all_cases if case.id == case_id), None) if pool else None
 
@@ -618,6 +626,7 @@ class TestDataPoolManager:
         return True
 
     def get_statistics(self, name: str) -> dict[str, Any]:
+        """Counts, average weight and tags of a stored pool. Empty when there is none."""
         pool = self.load_pool(name)
         if pool is None:
             return {}

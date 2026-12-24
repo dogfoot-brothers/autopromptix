@@ -28,7 +28,7 @@ took, the function, the test run and what it was for:
 
 The tokens are those that the provider reports. OpenAI, Anthropic, Gemini and LangChain models
 do, if the server or the chat model tells them. **What is not reported is unknown, and never counted
-as 0.** Answers from the [cache](../README.md#configuration) use nothing; they appear as saved. The mock
+as 0.** Answers from the [cache](CONFIGURATION.md#model) use nothing; they appear as saved. The mock
 provider is not recorded.
 
 **A function that uses an SDK directly** has to report its tokens itself:
@@ -135,7 +135,7 @@ and month limit them.
 - If the unchanged function was not measured on every case, the run is *incomplete*: it does not pass,
   whatever the score is, and is left out of trends and of the prompt history.
 - If only the search for better versions was cut short, the result of the function and the best
-  complete version found so far stand.
+  version confirmed so far stand.
 
 The budget is checked before each call, and nobody knows before a call how much it will use. A run can
 therefore go over by the calls that are under way: one, or as many as `concurrency` allows.

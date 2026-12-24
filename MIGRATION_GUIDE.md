@@ -49,4 +49,4 @@ def classify(text):
     return call_my_model(prompt, text)
 ```
 
-The [README](README.md) describes the other ways.
+[Writing tests](docs/WRITING_TESTS.md#make-your-function-testable) describes the other ways.

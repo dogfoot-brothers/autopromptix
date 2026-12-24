@@ -30,18 +30,19 @@ AutoPromptix is an AI-powered automated prompt testing and optimization platform
 
 ### Architecture
 ```
-autopromptix/
-├── core/                    # Business logic
-│   ├── prompt_optimizer.py  # AI optimization engine
-│   ├── scorer.py           # Evaluation metrics
-│   └── llm_integration.py  # Multi-provider support
-├── api/                     # Unified API
-│   └── server.py           # Flask + SocketIO
-└── dashboard/               # Web interface
+├── autopromptix/                # The Python package
+│   ├── core/                    # Business logic
+│   │   ├── test_runner.py       # Test and improve loop
+│   │   ├── prompt_optimizer.py  # AI optimization engine
+│   │   ├── scorer.py            # Evaluation metrics
+│   │   └── llm_integration.py   # Multi-provider support
+│   ├── api/                     # Unified API: Flask + Socket.IO
+│   └── cli.py                   # The autopromptix command
+└── dashboard/frontend/          # Web interface
 ```
 
 ### Key Features
-- **Multi-LLM Support**: OpenAI, Anthropic, Mock providers
+- **Multi-LLM Support**: OpenAI, Anthropic, Gemini, LangChain chat models, and a mock for trying things out
 - **Real-time Streaming**: WebSocket support for live updates
 - **Async Operations**: Efficient handling of AI operations
 - **Extensible Scoring**: Easy to add new evaluation metrics
@@ -55,16 +56,18 @@ autopromptix/
 ## 🚀 Getting Started
 
 ```bash
-# Install dependencies
-pip install -r requirements.txt
+# Install, in a checkout
+pip install -e ".[ai]"
 
 # Set up environment
 echo "OPENAI_API_KEY=your_key_here" > .env
 
-# Run the platform
-python run.py
+# Build the dashboard once
+npm --prefix dashboard/frontend ci
+npm --prefix dashboard/frontend run build
 
-# Access at http://localhost:8000
+# Run the platform: dashboard on http://localhost:8001, API on http://localhost:8000
+autopromptix serve --load examples/unified_example.py
 ```
 
 ## 💡 Use Cases
@@ -77,6 +80,9 @@ python run.py
 ## 🔧 Example Usage
 
 ```python
+import requests
+import socketio
+
 # REST API
 response = requests.post("http://localhost:8000/api/prompt-optimization/optimize", json={
     "user_input": "Write a project plan",
@@ -85,16 +91,19 @@ response = requests.post("http://localhost:8000/api/prompt-optimization/optimize
     "exclude_keywords": ["maybe", "perhaps"]
 })
 
-# WebSocket Streaming
+# Live progress over Socket.IO
 sio = socketio.Client()
-sio.connect('http://localhost:8000')
-sio.emit('start_optimization', {...})
+sio.on("optimization_update", lambda update: print(update["data"]["message"]))
+sio.on("optimization_complete", lambda data: sio.disconnect())
+sio.connect("http://localhost:8000")
+sio.emit("start_optimization", {"user_input": "Write a project plan"})
+sio.wait()
 ```
 
 ## 📈 Impact
 
-- **Improved Prompt Quality**: Average 30-50% improvement in output quality scores
-- **Time Savings**: Reduces prompt engineering time from hours to minutes
+- **Measured Prompt Quality**: Every new prompt is compared with the current one on the same test cases
+- **Time Savings**: Prompts are tried and scored automatically
 - **Better Consistency**: Ensures prompts follow organizational guidelines
 - **Learning Tool**: Helps developers understand what makes prompts effective
 
@@ -115,10 +124,10 @@ sio.emit('start_optimization', {...})
 
 ## 📚 Resources
 
-- [README](README.md) - Full documentation
-- [Feature Guide](MIGRATION_GUIDE.md) - Detailed feature explanation
-- [Examples](examples/) - Code examples and demos
-- [API Docs](http://localhost:8000) - Interactive API documentation
+- [README](README.md) - Overview and list of all documents
+- [Getting started](docs/GETTING_STARTED.md) - From installation to a first measured improvement
+- [Examples](examples/README.md) - Code examples and demos
+- [API reference](docs/API.md) - REST, Socket.IO, webhooks and GraphQL
 
 ---
 

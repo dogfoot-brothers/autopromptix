@@ -1,0 +1,5 @@
+id,input,expected_output,weight,tags,description
+double_charge,I was charged twice this month,yes,2,payment,Money is involved so it counts twice
+crash,The app crashes and I cannot work,yes,2,login;outage,
+office,Do you have an office in Berlin?,no,1,question,
+thanks,"Thank you, everything works now",no,1,feedback,The input contains a comma

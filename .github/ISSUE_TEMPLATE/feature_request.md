@@ -84,8 +84,9 @@ config = {
 
 **Affected Components:**
 - [ ] Core library (autopromptix/)
-- [ ] Dashboard backend
-- [ ] Dashboard frontend
+- [ ] API and server
+- [ ] Command line
+- [ ] Dashboard
 - [ ] Documentation
 - [ ] Tests
 

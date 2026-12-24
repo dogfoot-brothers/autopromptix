@@ -22,7 +22,6 @@ adds those of the roadmap; [CHANGELOG.md](../CHANGELOG.md) lists what changed.
 
 ## Not verified yet
 - Runs against the real OpenAI, Anthropic and Gemini APIs. The tests use a local HTTP stand-in.
-- The CI jobs `databases` (MongoDB), `action`, `docker` (team file) and `kubernetes` have not run yet.
 - The Jenkins step. No test runs it in a real Jenkins.
 
 ## Next

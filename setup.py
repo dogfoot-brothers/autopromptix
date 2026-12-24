@@ -54,6 +54,7 @@ setup(
         "dev": ["pytest>=8", "pytest-cov>=5", "pytest-xdist>=3.6", "flake8>=7",
                 "python-socketio[client]>=5.11", "requests>=2.31", "fakeredis>=2.26",
                 "mongomock>=4.3", "openapi-spec-validator>=0.7"],
+        "docs": ["mkdocs>=1.6,<2"],
     },
     entry_points={"console_scripts": ["autopromptix=autopromptix.cli:main"]},
     classifiers=[

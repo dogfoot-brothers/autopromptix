@@ -6,6 +6,7 @@
 |---|---|---|
 | Unit | `tests/unit/` | Each module of the package. The LLM providers talk to a local HTTP stand-in |
 | Integration | `tests/integration/` | The HTTP API, and Socket.IO over a real connection |
+| Documentation | `tests/unit/test_docs.py` | Links, completeness of the reference, the samples of the guides, `examples/` |
 | Frontend | `dashboard/frontend/src/test/` | Every page with a mocked API (Vitest, Testing Library) |
 | Package and Docker | `.github/workflows/ci.yml` | Installs the built wheel, starts the servers and the image |
 

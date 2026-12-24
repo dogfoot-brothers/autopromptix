@@ -84,6 +84,7 @@ class TestResult:
     cached: bool = False  # at least one reply came from the cache, so the duration says little
 
     def to_dict(self) -> dict[str, Any]:
+        """The result as a dict that JSON can store."""
         return asdict(self)
 
 
@@ -125,9 +126,11 @@ class TestRunReport:
 
     @property
     def improved(self) -> bool:
+        """Whether a version scored better than the unchanged function."""
         return self.best_score > self.initial_score
 
     def to_dict(self) -> dict[str, Any]:
+        """The report as a dict, with ``passed`` and ``improved``. Report files show it."""
         return {**asdict(self), "passed": self.passed, "improved": self.improved}
 
 
@@ -386,6 +389,7 @@ class TestRunner:
         return [self.run(function_id, **options) for function_id in list(get_test_registry())]
 
     def get_test_results(self, function_id: str) -> list[dict[str, Any]]:
+        """Recorded results of a function from all runs, newest first."""
         return self.storage.get_test_results(function_id)
 
     def get_function_performance(self, function_id: str) -> dict[str, Any]:

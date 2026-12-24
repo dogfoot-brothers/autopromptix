@@ -6,6 +6,8 @@ labels: question
 assignees: ''
 ---
 
+<!-- The guides are listed in https://github.com/dogfoot-brothers/autopromptix#documentation -->
+
 ## Question
 
 <!-- Ask your question clearly and concisely -->
@@ -31,8 +33,8 @@ assignees: ''
 ## Environment (if relevant)
 
 - OS: [e.g., Windows 10, macOS 12, Ubuntu 20.04]
-- Python version: [e.g., 3.9.7]
-- AutoPromptix version: [e.g., 1.0.0]
+- Python version: [e.g., 3.13.1]
+- AutoPromptix version: [output of `autopromptix --version`]
 
 ## Additional Information
 

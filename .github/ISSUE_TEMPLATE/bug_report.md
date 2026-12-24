@@ -6,6 +6,8 @@ labels: bug
 assignees: ''
 ---
 
+<!-- Many messages are explained in https://github.com/dogfoot-brothers/autopromptix/blob/dev/docs/TROUBLESHOOTING.md -->
+
 ## Bug Description
 
 <!-- A clear and concise description of what the bug is -->
@@ -14,8 +16,9 @@ assignees: ''
 
 **System Information:**
 - OS: [e.g., Windows 10, macOS 12, Ubuntu 20.04]
-- Python version: [e.g., 3.9.7]
-- AutoPromptix version: [e.g., 1.0.0]
+- Python version: [e.g., 3.13.1]
+- AutoPromptix version: [output of `autopromptix --version`]
+- LLM provider and model: [e.g., OpenAI gpt-4o-mini, or none]
 - Browser (for dashboard issues): [e.g., Chrome 96, Firefox 95]
 
 **Dependencies:**
@@ -44,9 +47,9 @@ assignees: ''
 
 ```python
 # Your code here
-from autopromptix import test
+from autopromptix import autopromptix
 
-@test(description="Example test")
+@autopromptix.test(test_cases=[("input", "expected output")])
 def my_function(input_text: str) -> str:
     return f"Processed: {input_text}"
 

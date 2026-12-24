@@ -466,32 +466,40 @@ selftest = test
 
 
 def desiredoutput(path: str) -> Callable:
+    """``test`` with an ``expected_output``, which can be the path of a file."""
     return test(expected_output=path)
 
 
 def self_test_system_prompt(func: Callable) -> Callable:
+    """``test`` that also tries variations of the system prompt."""
     return test(test_types=["system_prompt"])(func)
 
 
 def self_test_temperature(func: Callable) -> Callable:
+    """``test`` that also tries several temperatures."""
     return test(test_types=["temperature"])(func)
 
 
 def self_test_k(func: Callable) -> Callable:
+    """``test`` that also tries several values of ``top_k``."""
     return test(test_types=["top_k"])(func)
 
 
 def client(client_type: str) -> Callable:
+    """``test`` with this provider for writing better prompts and for ``scorer="llm"``."""
     return test(client=client_type)
 
 
 def get_test_registry() -> dict[str, Any]:
+    """The decorated functions that were loaded, by full id: ``function`` and ``metadata``."""
     return _test_registry
 
 
 def clear_test_registry():
+    """Forget all decorated functions, for example between tests of your own."""
     _test_registry.clear()
 
 
 def get_function_metadata(func_id: str) -> dict[str, Any]:
+    """The settings of a decorated function. Empty if it is not loaded."""
     return _test_registry.get(func_id, {}).get("metadata", {})
