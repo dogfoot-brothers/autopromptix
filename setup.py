@@ -13,6 +13,7 @@ LANGCHAIN = ["langchain-core>=1.0"]
 POSTGRES = ["psycopg[binary,pool]>=3.2"]
 MONGODB = ["pymongo>=4.9"]
 REDIS = ["redis>=5.0"]
+MCP = ["mcp>=2.4,<3"]
 GRAPHQL = ["graphql-core>=3.3"]
 AI = OPENAI + ANTHROPIC + GEMINI
 SERVER = POSTGRES + MONGODB + REDIS + GRAPHQL
@@ -48,9 +49,10 @@ setup(
         "mongodb": MONGODB,
         "redis": REDIS,
         "graphql": GRAPHQL,
+        "mcp": MCP,
         "ai": AI,
         "server": SERVER,
-        "all": AI + LANGCHAIN + SERVER,
+        "all": AI + LANGCHAIN + SERVER + MCP,
         "dev": ["pytest>=8", "pytest-cov>=5", "pytest-xdist>=3.6", "flake8>=7",
                 "python-socketio[client]>=5.11", "requests>=2.31", "fakeredis>=2.26",
                 "mongomock>=4.3", "openapi-spec-validator>=0.7"],

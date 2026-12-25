@@ -45,9 +45,32 @@ more than many: each kind of input, each possible answer, short and long, unclea
 language, and those that went wrong in real use. If one answer is much more frequent than the
 others, a prompt that always gives this answer scores well.
 
-### Keep cases that the search never sees
+### Cases that the LLM does not see
 
-Put some cases aside and use them only to check the result. A second function does that:
+From 8 cases on, a quarter of them is held out: they are measured like all others, but the LLM that writes
+the prompts never sees them. This costs no extra calls. The run chooses them evenly from the bad to the
+good ones, and always shows the LLM the worst case.
+
+- A prompt that scores higher in total but lower on the held-out cases only fits the others. It is not
+  adopted, and the report calls it *worse on unseen cases*.
+- If the better prompt did not gain anything on the held-out cases, a note says so. Add cases before you
+  trust it.
+- With `--improve`, the output has a line such as `3 cases that the LLM did not see: 0.33 before, 1.00
+  now`. A gain there means more than the gain of the total score.
+- If only held-out cases still fail, the search ends, because the LLM has nothing left to learn from.
+
+`--holdout 0.4` or `holdout=0.4` in the decorator changes the share, up to `0.5`. `0` shows the LLM
+everything, for example if every case is a rule of its own. Two or three held-out cases find a prompt that
+does harm, but prove little: a small difference on them can be luck. Prompts that you give yourself and the
+built-in rules do not depend on the cases, so nothing is held out for them.
+
+In a simulation with 12 cases, a prompt that helped with the shown cases and harmed the others was adopted
+in 13% of the runs instead of 74%. A prompt that really helped was adopted in 78% instead of 85%.
+
+### Check with cases of your own
+
+The held-out cases still take part in choosing between versions. For a check that is independent of the
+search, put cases aside in a second function:
 
 ```python
 from autopromptix import autopromptix, use_prompt

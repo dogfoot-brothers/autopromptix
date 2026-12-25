@@ -250,6 +250,10 @@ class Page:
                     patch.setenv(*words.pop(0).split("=", 1))
                 if words[:1] != ["autopromptix"] or words[1] == "serve" or "--help" in words:
                     continue
+                if words[1] == "mcp" or re.search(r"\b(claude-code|codex)\b", line):
+                    # Not run: it would wait for a client, or use the login of the developer.
+                    build_parser().parse_args(words[1:])
+                    continue
                 self.capsys.readouterr()
                 # Every command is a new process for the reader.
                 sys.modules.pop("my_app", None)

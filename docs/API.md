@@ -93,6 +93,7 @@ are optional and default to the decorator's settings:
   "max_iterations": 5,
   "target_score": 0.9,
   "concurrency": 4,
+  "holdout": 0.25,
   "test_cases": [{"input": "Great!", "expected_output": "positive", "weight": 1}]
 }
 ```
@@ -108,6 +109,7 @@ are optional and default to the decorator's settings:
 | `initial_prompt`, `best_prompt`, `best_parameters` | |
 | `versions` | Every version with `version`, `score`, `passed_cases`, `scoring_errors`, `prompt`, `parameters`. One with scoring errors is never the best. `v0` is the unchanged function |
 | `results` | Every case of every version with `input`, `expected_output`, `actual_output`, `score`, `passed`, `error`, `duration` |
+| `held_out` | The cases that the LLM [did not see](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see) when it wrote prompts, with `initial_score` and `best_score` on them. `null` if there were none |
 | `notes` | Anything that limits what the scores mean |
 
 ### `POST /api/functions/{id}/improve`

@@ -60,6 +60,16 @@ def lead_is_real(
     return lead > max(1e-9, math.sqrt(noise) / total)
 
 
+def average_lead(
+    better: tuple[Sequence[float], Sequence[float]],
+    other: tuple[Sequence[float], Sequence[float]],
+    weights: Sequence[float],
+) -> float:
+    """The lead over both measurements of the same cases. Each side as in :func:`lead_is_real`."""
+    rows = zip(weights, *better, *other)
+    return sum(w * (b1 + b2 - o1 - o2) / 2 for w, b1, b2, o1, o2 in rows) / sum(weights)
+
+
 def chance_of_lead(differences: Sequence[float]) -> float:
     """Chance of such a lead, or a larger one, if every case could as well favour the other side.
 

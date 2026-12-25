@@ -191,7 +191,7 @@ PASS  my_app.route_ticket_check  score 1.00 (target 0.90, 3 cases)
 ```
 
 `route_ticket_check` has no prompt of its own, so `--improve` can never fit a prompt to its cases.
-[Improving prompts](IMPROVING_PROMPTS.md#keep-cases-that-the-search-never-sees) says more about this.
+[Improving prompts](IMPROVING_PROMPTS.md#check-with-cases-of-your-own) says more about this.
 
 ## 7. Look back
 

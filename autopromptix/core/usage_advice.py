@@ -58,7 +58,13 @@ def _about(run: Report) -> Iterator[tuple[str, str]]:
     if now is None:
         return
     # A version that answers worse than now is no way to save.
-    others = [v for v in versions if v is not now and v["score"] >= now["score"] - SAME_SCORE]
+    others = [
+        v
+        for v in versions
+        if v is not now
+        and v["score"] >= now["score"] - SAME_SCORE
+        and not v.get("overfitted")
+    ]
     yield from _cheaper(now, others)
     yield from _expensive_gain(run, now, versions)
     yield from _faster(run, now, others)

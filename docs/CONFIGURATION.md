@@ -8,7 +8,7 @@ in one above it. The environment wins over the file. [.env.example](../.env.exam
 | Variable | Default | Meaning |
 |---|---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | none | Enables the provider. If several are set, the first in this order wins |
-| `AUTOPROMPTIX_PROVIDER` | by key | Force `openai`, `anthropic`, `gemini`, `mock` or one from a [plugin](PLUGINS.md) |
+| `AUTOPROMPTIX_PROVIDER` | by key | Force `openai`, `anthropic`, `gemini`, [`claude-code`, `codex`](CODING_AGENTS.md), `mock` or one from a [plugin](PLUGINS.md). With a model: `openai:gpt-4o` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | |
 | `OPENAI_BASE_URL` | OpenAI | A compatible server such as Ollama. Set any `OPENAI_API_KEY` with it |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | |

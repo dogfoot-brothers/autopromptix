@@ -76,6 +76,7 @@ BODIES = {
         concurrency=INTEGER,
         repeat=INTEGER,
         priority={"enum": list(PRIORITIES)},
+        holdout={"type": "number", "minimum": 0, "maximum": 0.5},
     ),
     "explain_run": _object(),
     "compare_versions": _object(

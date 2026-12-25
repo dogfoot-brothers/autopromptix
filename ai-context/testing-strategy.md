@@ -37,5 +37,6 @@ npm run lint && npm test && npm run build
 
 ## Not covered
 - The real OpenAI, Anthropic and Gemini APIs
+- The commands `claude` and `codex`. The tests replay outputs that both really printed
 - The Jenkins step
 - Clicking through the dashboard in a real browser. CI only checks that the built page shows up

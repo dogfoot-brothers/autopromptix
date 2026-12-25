@@ -5,6 +5,7 @@ import logging
 import re
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any, Callable, Optional
 
 from .budgets import BudgetExceeded
 from .decorators import check_settings, get_test_registry, runtime_defaults, testable
-from .evidence import lead_is_real
+from .evidence import average_lead, lead_is_real
 from .llm_integration import LLMProvider, observe_provider
 from .plugins import plugins
 from .prompt_improver import PromptImprover
@@ -35,7 +36,7 @@ from .test_data_pool import (
 )
 from .tokens import CACHED, Ledger
 from .usage import Scope, Usage, current_scope, working
-from .values import is_number, to_plain
+from .values import is_number, to_plain, to_text
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,9 @@ DEFAULT_TARGET_SCORE = 0.85
 DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
+# Share of the cases that the LLM does not see when it writes a prompt, and from how many cases on.
+DEFAULT_HOLDOUT = 0.25
+MIN_HOLDOUT_CASES = 8
 
 # Version name of the function exactly as it is.
 BASELINE = "v0"
@@ -111,6 +115,9 @@ class TestRunReport:
     # Where cases came from: name, version, digest of the content, and modified: the file was
     # edited by hand since that version.
     test_pool: Optional[dict[str, Any]] = None
+    # The cases that the LLM did not see when it wrote prompts: their names in ``cases``, and the
+    # ``initial_score`` and ``best_score`` on them alone. None: there were none.
+    held_out: Optional[dict[str, Any]] = None
     # Why a budget ended the run early.
     stopped: Optional[str] = None
     # It ended before the unchanged function was measured on every case. The scores are then
@@ -155,6 +162,8 @@ class _Run:
     # The best version so far: what it changes, and its results.
     best_overrides: dict[str, Any] = field(default_factory=dict)
     best_results: list[TestResult] = field(default_factory=list)
+    # Positions of the cases that the LLM must not see when it writes a prompt.
+    hidden: frozenset[int] = frozenset()
 
     @property
     def ledger(self) -> Ledger:
@@ -237,6 +246,7 @@ class TestRunner:
         prompts: Optional[list[str]] = None,
         repeat: Optional[int] = None,
         priority: Optional[str] = None,
+        holdout: Optional[float] = None,
     ) -> TestRunReport:
         """Test a function and, unless told otherwise, look for a better prompt.
 
@@ -248,7 +258,9 @@ class TestRunner:
         With ``priority`` only cases that are at least this important run. The most
         important ones always come first. With ``repeat`` every case runs several
         times: its score is the average, and the spread shows how stable the function
-        is. When a budget is used up, the run ends before the next LLM call and the
+        is. ``holdout`` is the share of the cases that an LLM does not see when it writes
+        a prompt. A prompt that does worse on them only fits the others, so it is not
+        adopted. When a budget is used up, the run ends before the next LLM call and the
         report has what was measured until then.
         """
         prompts = [] if prompts is None else prompts
@@ -262,7 +274,8 @@ class TestRunner:
         iterations = setting(max_iterations, "max_iterations", DEFAULT_MAX_ITERATIONS)
         improve = setting(auto_improve, "auto_improve", True)
         sweeps = metadata.get("test_types") or []
-        check_settings({"test_types": sweeps, "max_iterations": iterations})
+        share = setting(holdout, "holdout", None)
+        check_settings({"test_types": sweeps, "max_iterations": iterations, "holdout": share})
         outer = current_scope()
         run = self._start(
             function_id, target_score, test_cases, concurrency, repeat, priority
@@ -272,7 +285,7 @@ class TestRunner:
         run.scope = replace(run.scope, run_id=report.run_id)
         try:
             with working(run.scope):
-                complete = self._explore(run, prompts, improve, iterations, sweeps)
+                complete = self._explore(run, prompts, improve, iterations, sweeps, share)
         except BudgetExceeded as error:
             report.stopped = str(error)
             run.note(f"The run was stopped early. {error}")
@@ -283,6 +296,7 @@ class TestRunner:
                 )
                 self._find_prompt(run)
             complete = not report.incomplete
+        self._compare_held_out(run)
         if complete:
             self._record_prompts(report, prompts)
         report.notes += self.usage.budgets.remarks(
@@ -292,7 +306,13 @@ class TestRunner:
         return self._finish(report)
 
     def _explore(
-        self, run: _Run, prompts: list[str], improve: bool, iterations: int, sweeps: list[str]
+        self,
+        run: _Run,
+        prompts: list[str],
+        improve: bool,
+        iterations: int,
+        sweeps: list[str],
+        holdout: Optional[float],
     ) -> bool:
         """Measure the function and then other versions. False if the first showed no score."""
         report, cases = run.report, run.cases
@@ -314,7 +334,9 @@ class TestRunner:
                 run.note(obstacle)
             else:
                 variations = self._variations(run) if "system_prompt" in sweeps else []
-                self._search_prompts(run, prompts + variations, iterations if improve else 1)
+                self._search_prompts(
+                    run, prompts + variations, iterations if improve else 1, holdout
+                )
 
         for name in SWEEPS:
             if name in sweeps:
@@ -617,17 +639,26 @@ class TestRunner:
             "incomplete": bool(scope.refusals),
             # Whether a higher score lasted when it was measured again. None: it was not higher.
             "confirmed": None,
+            # It scored higher, but lower on the cases that the LLM did not see.
+            "overfitted": False,
             # Of the function alone, as if nothing came from the cache. None: unknown.
             **ledger.needed(self.usage.prices()),
         }
         return entry, results, scope.refusals[0] if scope.refusals else None
 
-    def _adopt_if_better(self, run: _Run, entry: dict[str, Any], overrides: dict[str, Any]) -> bool:
+    def _adopt_if_better(
+        self,
+        run: _Run,
+        entry: dict[str, Any],
+        overrides: dict[str, Any],
+        hidden: frozenset[int] = frozenset(),
+    ) -> bool:
         """Make the version that was just measured the best one, if it really is.
 
         Its score only counts if it is complete. The highest of several scores is often luck, so
         a version that leads is measured again, and so is the one it has to beat. The report then
-        shows the second measurement, which is not chosen for being high.
+        shows the second measurement, which is not chosen for being high. ``hidden`` are the cases
+        that the author of the version did not see. It must not do worse on them.
         """
         report = run.report
         if entry["scoring_errors"]:
@@ -666,15 +697,31 @@ class TestRunner:
             other = measure_again(run.best_results[0].prompt_version, run.best_overrides)
             if other is None:
                 return False
+
+            def scores(*measured: list[TestResult], only=range(cases)):
+                return tuple([results[i].score for i in only] for results in measured)
+
+            weights = [case.weight for case in run.cases]
             entry["confirmed"] = lead_is_real(
-                ([r.score for r in first], [r.score for r in again]),
-                ([r.score for r in run.best_results], [r.score for r in other]),
-                [case.weight for case in run.cases],
+                scores(first, again), scores(run.best_results, other), weights
             )
+            unseen = sorted(hidden)
+            entry["overfitted"] = bool(unseen) and entry["confirmed"] and average_lead(
+                scores(first, again, only=unseen),
+                scores(run.best_results, other, only=unseen),
+                [weights[i] for i in unseen],
+            ) < -1e-9  # fmt: skip
         if not entry["confirmed"]:
             run.note(
                 f"{version} scored {first_score:.2f} at first and {entry['score']:.2f} when it was "
                 "measured again. That is no clear lead, so it was not adopted."
+            )
+            return False
+        if entry["overfitted"]:
+            run.note(
+                f"{version} scored {entry['score']:.2f}, but less than before on the "
+                f"{_count(len(hidden), 'case')} that the LLM did not see. It fits only the cases "
+                "that it was written from, so it was not adopted."
             )
             return False
         report.best_score = entry["score"]
@@ -864,16 +911,68 @@ class TestRunner:
         own, prompt = run.metadata.get("prompt_variations"), run.report.initial_prompt
         return list(own) if own else [f"{prompt}\n\n{suffix}" for suffix in PROMPT_SUFFIXES]
 
-    def _search_prompts(self, run: _Run, variations: list[str], iterations: int):
+    @staticmethod
+    def _hold_out(run: _Run, share: Optional[float]) -> frozenset[int]:
+        """Choose the cases that the LLM must not see, evenly from the bad to the good ones.
+
+        The worst case is never one of them, since the LLM learns most from it.
+        """
+        usable = [i for i, case in enumerate(run.cases) if case.weight > 0]
+        if share is None:
+            share = DEFAULT_HOLDOUT if len(usable) >= MIN_HOLDOUT_CASES else 0
+        if not share or len(usable) < 2:
+            return frozenset()
+
+        def rank(i: int) -> tuple[float, int]:
+            # Cases often come sorted by kind. The checksum mixes those with the same score.
+            text = f"{run.cases[i].id} {to_text(run.cases[i].input)}"
+            return run.best_results[i].score, zlib.crc32(text.encode())
+
+        usable.sort(key=rank)
+        count = min(max(1, round(len(usable) * share)), len(usable) // 2)
+        step = len(usable) / count
+        return frozenset(usable[int((n + 0.5) * step)] for n in range(count))
+
+    @staticmethod
+    def _compare_held_out(run: _Run):
+        """Report the scores on the cases that the LLM did not see."""
+        report = run.report
+        if not run.hidden:
+            return
+
+        def score(results: list[TestResult]) -> float:
+            chosen = [results[i] for i in sorted(run.hidden)]
+            return sum(r.score * r.weight for r in chosen) / sum(r.weight for r in chosen)
+
+        before, after = score(report.results[: len(run.cases)]), score(run.best_results)
+        report.held_out = {
+            "cases": [run.cases[i].id for i in sorted(run.hidden)],
+            "initial_score": before,
+            "best_score": after,
+        }
+        if better_prompt(report.to_dict()) and after <= before < 1:
+            run.note(
+                f"On the {_count(len(run.hidden), 'case')} that the LLM did not see, the better "
+                f"prompt scored {after:.2f} after {before:.2f}. It may only help with cases like "
+                "those that it was written from. More cases would show that."
+            )
+
+    def _search_prompts(
+        self, run: _Run, variations: list[str], iterations: int, holdout: Optional[float]
+    ):
         report = run.report
         tried = {report.initial_prompt: report.initial_score}
 
-        def attempt(candidate: str, version: str, reason: str) -> bool:
+        def attempt(
+            candidate: str, version: str, reason: str, hidden: frozenset[int] = frozenset()
+        ) -> bool:
             """Measure a prompt and adopt it if it beats the best one so far."""
             before, overrides = report.best_score, {"system_prompt": candidate}
             entry = self._run_version(run, version, overrides)
-            better = self._adopt_if_better(run, entry, overrides)
-            tried[candidate] = score = entry["score"]
+            better = self._adopt_if_better(run, entry, overrides, hidden)
+            score = entry["score"]
+            # The LLM sees these scores. One that is no success must not look like one.
+            tried[candidate] = min(score, before) if entry["overfitted"] else score
             if not entry["scoring_errors"]:
                 gain = score - before if better else min(score - before, 0.0)
                 self.prompt_improver.learn(report.function_id, report.best_prompt, candidate, gain)
@@ -889,15 +988,23 @@ class TestRunner:
             if candidate not in tried:
                 attempt(candidate, f"{BASELINE}.{number}", "Prompt variation")
 
-        misses = 0
+        misses, hidden = 0, self._hold_out(run, holdout)
         for number in range(1, iterations):
             if report.best_score >= report.target_score or misses >= PATIENCE:
+                break
+            shown = [r for i, r in enumerate(run.best_results) if i not in hidden]
+            if run.hidden and all(result.passed for result in shown):
+                run.note(
+                    f"All {len(shown)} cases that the LLM may see pass, so it cannot learn more "
+                    f"from them. What fails is among the {len(hidden)} that were held out. Add "
+                    "more cases of that kind."
+                )
                 break
             try:
                 improvement = self.prompt_improver.improve_prompt(
                     report.function_id,
                     report.best_prompt,
-                    [result.to_dict() for result in run.best_results],
+                    [result.to_dict() for result in shown],
                     provider_type=run.metadata.get("client"),
                     tried=tried,
                     save=False,
@@ -911,8 +1018,13 @@ class TestRunner:
                     "improvements are written from the failing cases."
                 )
                 break
+            if improvement.method == "llm":
+                run.hidden = hidden
             better = attempt(
-                improvement.improved_prompt, f"v{number}", improvement.improvement_reason
+                improvement.improved_prompt,
+                f"v{number}",
+                improvement.improvement_reason,
+                hidden if improvement.method == "llm" else frozenset(),
             )
             if better:
                 misses = 0
@@ -971,6 +1083,10 @@ class TestRunner:
             except Exception:
                 logger.exception("A run callback failed")
         return report
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def _summarize(attempts: list[TestResult], target: float) -> TestResult:

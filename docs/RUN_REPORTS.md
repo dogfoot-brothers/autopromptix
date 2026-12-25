@@ -49,6 +49,7 @@ reason, and one without a case of the wanted priority as `SKIP`.
 | `initial_prompt`, `best_prompt` | The prompts behind the two scores |
 | `best_parameters` | For example `{"temperature": 0.3}`, if another value scored better |
 | `repeat` | How often each case ran |
+| `held_out` | `cases`: the names of those that the LLM [did not see](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see) when it wrote prompts. `initial_score` and `best_score`: the two scores on them alone. `null` if there were none |
 | `test_pool` | Name, version and digest of the [pool](TEST_DATA.md) that the cases came from |
 | `usage` | Tokens and cost of the whole run |
 | `stopped`, `incomplete` | Why a budget ended the run, and whether cases of your unchanged function are missing |
@@ -74,7 +75,8 @@ takes the average, so that you see how much the scores vary.
 `passed_cases` counts the cases that reached the target. `scoring_errors` counts those that could not be
 scored; a version with any is never the best one. `confirmed` tells whether a higher score
 [lasted when it was measured again](IMPROVING_PROMPTS.md#why-a-winner-is-measured-twice): `true`,
-`false`, or `null` if it was not higher. `score` is then the one of the second measurement.
+`false`, or `null` if it was not higher. `score` is then the one of the second measurement. `overfitted` is
+`true` if the version was higher in total but lower on the held-out cases. It is not adopted then.
 
 ## The results
 

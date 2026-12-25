@@ -342,8 +342,9 @@ class PromptImprover:
         message = json_task(
             "You improve system prompts for AI functions. Rewrite current_prompt so that the "
             "weakest test results get closer to what was expected. Fix the general cause: do not "
-            "copy test inputs or expected answers into the prompt. Keep the purpose, the language "
-            "and every {placeholder} exactly. Do not repeat a prompt in already_tried.",
+            "copy test inputs or expected answers into the prompt. Keep every instruction that has "
+            "nothing to do with these results, the purpose, the language and every {placeholder} "
+            "exactly. Do not repeat a prompt in already_tried.",
             '{"improved_prompt": "<full new prompt>", "reason": "<one sentence>"}',
             material,
         )

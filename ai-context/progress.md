@@ -37,6 +37,7 @@ Implemented in 1.1.0, not released yet:
 | 🗄️ Multi-storage | PostgreSQL, MongoDB | `core/backends.py` |
 | 🔐 Authentication | Users, three roles, sessions, API tokens | `core/accounts.py`, `api/team.py` |
 | 🤖 Multi-AI support | Gemini, LangChain chat models | `core/llm_integration.py` |
+| 🧑‍💻 Coding agents | Claude Code and Codex as providers, prompt files, MCP server, skill | `core/coding_agents.py`, `core/prompt_files.py`, `mcp_server.py`, `integrations/skills/` |
 | 📊 Reporting | HTML, Markdown, CSV, JSON, JUnit | `core/reports.py` |
 | 🔄 CI/CD integration | GitHub Action, Jenkins pipeline step | `action.yml`, `integrations/` |
 | 👥 Team collaboration | Shared server, comments, activity log, webhooks | `api/team.py` |
@@ -78,6 +79,7 @@ Implemented in 1.1.0, not released yet:
 
 ## 🐛 Known Limitations
 - The default score compares words, not meaning. `scorer="llm"` judges meaning.
-- The search for a prompt uses the same cases that measure it, so it can fit them too closely.
+- With fewer than 8 cases, the search for a prompt uses the same cases that measure it, so it can fit them
+  too closely. From 8 on, a quarter is held out.
 - The server is a single process, for internal use.
 - Everybody with a login sees all functions of the server.
