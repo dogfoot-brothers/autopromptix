@@ -33,7 +33,7 @@ from .core.accounts import ROLES
 from .core.budgets import BudgetExceeded
 from .core.comparison import GROUPINGS
 from .core.diagnosis import diagnose_run, explain_failures
-from .core.prompt_files import PromptFile
+from .core.prompt_files import PromptFile, fitting_scorer
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from .core.quality import assess
 from .core.reports import (
@@ -189,7 +189,15 @@ def improve(args) -> int:
             "This needs an LLM. Set an API key, or use the login of Claude Code or Codex with "
             "--provider claude-code or --provider codex"
         )
-    function_id = file.register(load_cases(args.cases), args.provider, args.writer, args.scorer)
+    cases = load_cases(args.cases)
+    scorer = args.scorer or fitting_scorer(cases)
+    if scorer == "llm" and not args.scorer:
+        print(
+            "The expected outputs are free text, so an LLM grades the answers. That is one more "
+            "request for each answer. --scorer chooses another way.",
+            file=sys.stderr,
+        )
+    function_id = file.register(cases, args.provider, args.writer, scorer)
     report = test_runner.run(
         function_id,
         max_iterations=args.max_iterations,
@@ -629,7 +637,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--writer", metavar="NAME[:MODEL]",
         help="who writes better prompts and grades (default: the provider)",
     )  # fmt: skip
-    p.add_argument("--scorer", help="llm, or the name of a plugin's (default: similarity)")
+    p.add_argument(
+        "--scorer",
+        help="similarity, exact, contains, json, llm or the name of a plugin's "
+        "(default: what fits the expected outputs)",
+    )
     p.add_argument("--target", type=float, metavar="SCORE", help="0 to 1 (default: 0.85)")
     p.add_argument("--check", action="store_true", help="only measure the prompt")
     p.add_argument("--write", action="store_true", help="put a better prompt into the file")

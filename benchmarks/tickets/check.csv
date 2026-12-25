@@ -1,0 +1,41 @@
+input,expected_output
+We would like to see a demo before we decide,sales
+I demand to talk to somebody in charge about my locked profile,escalation
+"Cancel everything at once, you have lied to me about the price",escalation
+Your support never answers. I will leave a bad review,escalation
+Your API answers with status 429 although we send only five calls,technical
+The dashboard takes two minutes to load,technical
+Please send all receipts of last year for our tax office,billing
+Does the Business plan include phone support?,sales
+The payment page shows error 502 when I click on Pay,technical
+You took 40 euros but I only owe 20,billing
+Please put my subscription on hold until autumn,account
+The import of our CSV file stops at line 300,technical
+Since the update the search finds nothing,technical
+I told you twice that the bill is wrong and you do nothing,escalation
+The app closes by itself when I open a large project,technical
+This is the third time I report the lost files. I want to speak to a manager,escalation
+We are comparing you with two others. Can somebody call me?,sales
+My profile was locked after too many attempts,account
+My free month was still charged,billing
+Can I pay by bank transfer instead of by card?,billing
+Please refund the add-on I bought by mistake,billing
+Please delete my profile and all my data,account
+Our lawyer will contact you about the double charge,escalation
+I need an invoice with our VAT number on it,billing
+I lost the phone with my two-factor codes,account
+"Saving the credit card fails with ""unknown error""",technical
+I would like to add ten more seats. What is the price?,sales
+How do I change the owner of our workspace?,account
+I am going to report you to the consumer protection agency,escalation
+We need an offer in writing for our purchasing department,sales
+I forgot my password and the reset mail goes to an old address,account
+"Please stop my plan, we do not need it any more",account
+Why is this month's bill higher than the last one?,billing
+Is there a version that runs on our own servers?,sales
+The receipt for March shows the wrong company address,billing
+Do you have resellers in Brazil?,sales
+A colleague has left. Please remove her access,account
+Do you offer a discount for schools?,sales
+"Nobody has helped me for two weeks, this is unacceptable",escalation
+Notifications arrive an hour late on my phone,technical

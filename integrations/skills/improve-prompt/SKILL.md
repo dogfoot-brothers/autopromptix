@@ -24,7 +24,8 @@ Do not rewrite a prompt on a feeling. Measure it, change it, and measure again.
    autopromptix improve PROMPT_FILE --cases CASES_FILE --provider claude-code --check
    ```
 
-   Use `codex` as the provider to measure with Codex. For answers in free text, add `--scorer llm`.
+   Use `codex` as the provider to measure with Codex. Free text is graded by an LLM. For short answers in
+   longer sentences, add `--scorer contains`.
 5. **Improve it.** Call `improve_prompt`, or run the command without `--check`. For functions in Python it is
    `test_function` with `improve`, or `autopromptix test FILE --improve`.
 6. **Report.** Show the difference, the score before and after, and the scores on the cases that the LLM did

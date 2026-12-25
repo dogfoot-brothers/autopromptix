@@ -61,7 +61,8 @@ def test_unknown_scorers_name_the_known_ones(plugin):
         return text
 
     error = test_runner.run(echo._autopromptix_id).results[0].error
-    assert "unknown scorer 'lenght'" in error and "llm, length" in error
+    assert "unknown scorer 'lenght'" in error
+    assert "llm, similarity, exact, contains, json, length" in error
 
 
 def test_installed_plugins_are_found(monkeypatch):

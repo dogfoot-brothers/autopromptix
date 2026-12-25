@@ -52,9 +52,12 @@ from .reports import render_reports, write_report
 from .runtime import use_param, use_prompt
 from .scorer import (
     composite_score,
+    contains_score,
     cosine_similarity,
     evaluate_prompt_quality,
+    exact_score,
     final_score_with_forbidden_check,
+    json_score,
     keyword_coverage,
     rouge_l_score,
     similarity_score,
@@ -165,6 +168,9 @@ __all__ = [
     "write_report",
     # Scoring
     "similarity_score",
+    "exact_score",
+    "contains_score",
+    "json_score",
     "cosine_similarity",
     "rouge_l_score",
     "keyword_coverage",

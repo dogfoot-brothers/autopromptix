@@ -55,7 +55,7 @@ autopromptix improve triage.md --cases cases.yaml --provider claude-code
 | `--cases FILE` | required | Inputs and expected outputs as `.csv`, `.json`, `.jsonl` or `.yaml`, see [Test cases](WRITING_TESTS.md#test-cases) |
 | `--provider NAME[:MODEL]` | the configured one | Who answers the cases: `claude-code`, `codex`, `openai`, `anthropic`, `gemini` or a plugin's |
 | `--writer NAME[:MODEL]` | the provider | Who writes better prompts, and grades with `--scorer llm` |
-| `--scorer NAME` | similarity | `llm`, or the name of a plugin's |
+| `--scorer NAME` | what fits the expected outputs | [`similarity`, `exact`, `contains`, `json`, `llm`](SCORING.md#scorers-by-name) or a plugin's. Free text is graded by an LLM, which is one more request for each answer |
 | `--target SCORE` | `0.85` | Score to reach, 0 to 1 |
 | `--check` | off | Only measure the prompt |
 | `--write` | off | Put a better prompt into the file. Without it, the difference is only printed |

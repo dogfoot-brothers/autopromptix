@@ -48,8 +48,8 @@ Write down what the agent should answer, for example in `claude_cases.yaml`:
 Measure the file, then look for a better version:
 
 ```bash
-autopromptix improve CLAUDE.md --cases claude_cases.yaml --provider claude-code --scorer llm --check
-autopromptix improve CLAUDE.md --cases claude_cases.yaml --provider claude-code --scorer llm
+autopromptix improve CLAUDE.md --cases claude_cases.yaml --provider claude-code --check
+autopromptix improve CLAUDE.md --cases claude_cases.yaml --provider claude-code
 ```
 
 The second command prints the difference and leaves the file alone. With `--write` it changes the file, unless
@@ -58,8 +58,8 @@ you edited it in the meantime. [All options](CLI.md#autopromptix-improve).
 - `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md` are given to the agent as its real instruction file, next to
   its own prompt. Any other file, and any other provider, gets the text as the system prompt.
 - The front matter of skills, commands and agents stays as it is. Only the text below it is improved.
-- `--scorer llm` grades the meaning. Without it, answers are compared [word by word](SCORING.md), which suits
-  short, fixed answers.
+- If at least half of the expected answers are free text, an LLM grades the meaning. Short ones are compared
+  [by their words](SCORING.md). Agents like to explain, so `--scorer contains` often fits short answers better.
 - `--provider claude-code:haiku --writer claude-code:opus` tests with one model and writes with another.
 
 **Read the difference before you keep it.** The score only knows your cases. The LLM is told to keep all other

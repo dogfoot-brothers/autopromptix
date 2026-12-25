@@ -24,7 +24,7 @@ from .runtime import (
     find_prompt_literal,
     prompt_parameter,
 )
-from .scorer import llm_judge_score, similarity_score
+from .scorer import SCORERS, llm_judge_score, similarity_score
 from .storage import StorageManager
 from .test_data_pool import (
     CASE_GROUPS,
@@ -860,9 +860,14 @@ class TestRunner:
         scorer, expected = metadata.get("scorer"), case.expected_output
         if isinstance(scorer, str) and scorer != "llm":
             name = scorer
+            # A plugin may replace a scorer of ours.
             scorer = plugins.get("scorer", name)
+            if scorer is None and name in SCORERS:
+                if expected is None:
+                    raise ValueError(f"the scorer {name!r} needs an expected output")
+                return SCORERS[name](output, expected), name
             if scorer is None:
-                known = ", ".join(["llm", *plugins.names("scorer")])
+                known = ", ".join(["llm", *SCORERS, *plugins.names("scorer")])
                 raise ValueError(f"unknown scorer {name!r}: use a function or one of: {known}")
         if callable(scorer):
             score = float(scorer(output, expected))

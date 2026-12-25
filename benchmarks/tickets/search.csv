@@ -1,0 +1,21 @@
+input,expected_output
+The dark mode makes the text of the menu invisible,technical
+I want to cancel my subscription at the end of the month,account
+The amount on the bill does not match the price on your website,billing
+I will tell the press how you handle personal data,escalation
+"Somebody else signed in as me, please lock the profile",account
+The sign-up page stays white in Firefox,technical
+Can I merge my two profiles into one?,account
+The card was charged twice for my May subscription,billing
+"What do I get with Pro that I do not have now, and what does it cost?",sales
+"I cannot download my invoice, the button does nothing",technical
+When will the refund arrive in my account?,billing
+Exporting to PDF gives an empty file,technical
+I was promised a discount but the bill shows the full price,billing
+What does the plan for 50 people cost?,sales
+Refund me today or I will go to court,escalation
+Can we test the Enterprise plan for 30 days?,sales
+We lost a customer because of your outage and expect compensation,escalation
+Is it cheaper to pay for three years at once?,sales
+"If the export is not fixed today, we will cancel the contract",escalation
+I would like to change the mail address I sign in with,account

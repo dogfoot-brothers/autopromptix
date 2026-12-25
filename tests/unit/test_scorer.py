@@ -6,10 +6,13 @@ from autopromptix.core import (
     evaluate_prompt_quality,
     final_score_with_forbidden_check,
     keyword_coverage,
+    plugins,
     rouge_l_score,
     similarity_score,
     structure_score,
+    test_runner,
 )
+from autopromptix.core import test as register
 from autopromptix.core.scorer import contains, llm_judge_score
 
 
@@ -92,3 +95,45 @@ def test_llm_judge(fake_llm):
     fake_llm(lambda system, data: "no idea")
     with pytest.raises(ValueError, match="no score"):
         llm_judge_score("out", "exp")
+
+
+@pytest.mark.parametrize("name, output, expected, score", [
+    ("exact", " Positive\n", "positive", 1), ("exact", "Positive.", "positive", 0),
+    ("exact", 3, "3", 1), ("exact", {"a": 1}, {"a": 1}, 1),
+    ("contains", "It is positive.", "Positive", 1), ("contains", "cannot", "can", 0),
+    ("contains", "refund in 5 days", ["refund", "sorry"], 0.5),
+    ("json", '{"a": 1, "b": 2, "c": 3}', {"a": 1, "b": 3}, 0.5),
+    ("json", {"a": None}, '{"a": null, "b": null}', 0.5),
+    ("json", 'Here: {"a": 1}', {"a": 1}, 0), ("json", "[1]", {"a": 1}, 0),
+    ("json", "[1, 2]", [1, 2], 1), ("similarity", "yes", "yes", 1),
+])  # fmt: skip
+def test_scorers_by_name(name, output, expected, score):
+    @register(test_cases=[("a", expected)], scorer=name)
+    def answer(text):
+        return output
+
+    (result,) = test_runner.run(answer._autopromptix_id, auto_improve=False).results
+    assert (result.error, result.score) == (None, score)
+    assert result.metadata["scoring"] == name
+
+
+@pytest.mark.parametrize("name, expected, message", [
+    ("exact", None, "needs an expected output"), ("contains", " ", "no expected text"),
+])  # fmt: skip
+def test_scorers_by_name_need_something_to_compare(name, expected, message):
+    @register(test_cases=[{"input": "a", "expected_output": expected}], scorer=name)
+    def answer(text):
+        return "a"
+
+    (result,) = test_runner.run(answer._autopromptix_id, auto_improve=False).results
+    assert message in result.error
+
+
+def test_a_plugin_can_replace_a_scorer():
+    plugins.add_scorer("exact", lambda output, expected: 0.3)
+
+    @register(test_cases=[("a", "a")], scorer="exact")
+    def answer(text):
+        return text
+
+    assert test_runner.run(answer._autopromptix_id, auto_improve=False).initial_score == 0.3

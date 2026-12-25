@@ -68,7 +68,7 @@ Register a function for automated testing.
 - `config_file`: JSON or YAML file with any of these settings. Its values win.
 - `test_cases`: A list, a function that returns one, or a CSV, JSON, JSON Lines or YAML file. It holds inputs, `(input, expected)` pairs, or dicts with `input` and `expected_output`. A dict input is passed as keyword arguments. Any list counts as a pair, so write a list input as `{"input": [...]}`.
 - `test_data_pool`: Pool to take cases from (default: one named like the function, if it exists).
-- `scorer`: `scorer(output, expected) -> 0..1`, `"llm"` to have the provider grade each output, or the name of a plugin's scorer.
+- `scorer`: `scorer(output, expected) -> 0..1`, or a name: `"exact"`, `"contains"`, `"json"` for its fields, `"llm"` to have the provider grade each output, or the one of a plugin.
 - `concurrency`: Cases to run at the same time (default 1). The function must then be safe to call from several threads.
 - `repeat`: How often to run each case (default 1). Its score is the average.
 - `holdout`: Share of the cases, up to 0.5, that an LLM does not see when it writes a better prompt. They show whether the prompt also helps with other cases. Default: 0.25 from 8 cases on, else 0.
@@ -797,6 +797,34 @@ similarity_score(output: Any, expected: Any) -> float
 ```
 
 How close an output is to the expected one. Equal values score 1.
+
+### `exact_score`
+
+```python
+exact_score(output: Any, expected: Any) -> float
+```
+
+1 if the output is the expected one apart from case and spaces, else 0.
+
+### `contains_score`
+
+```python
+contains_score(output: Any, expected: Any) -> float
+```
+
+Whether the expected text occurs in the output, as whole words and in any case.
+
+For a list of texts, the share of them that occur.
+
+### `json_score`
+
+```python
+json_score(output: Any, expected: Any) -> float
+```
+
+Share of the expected fields that the JSON in the output has with the same value.
+
+Other fields do not matter. An output that is not JSON gets 0, also if it is JSON with text around it, since a program could not read that either.
 
 ### `cosine_similarity`
 
