@@ -133,7 +133,7 @@ autopromptix failures --function my_app.classify_review
 ## autopromptix monitor
 
 Shows the calls of decorated functions in daily use, see [Monitoring](MONITORING.md#monitoring). The exit
-code is 1 if there are open alerts.
+code is 1 if there are open alerts or a budget for ordinary calls is used up.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -316,8 +316,8 @@ autopromptix budget list
 | Command | Meaning |
 |---|---|
 | `autopromptix budget list` | All budgets, with what is used |
-| `autopromptix budget check` | Exit code 3 if a budget for the day or the month allows no more calls |
-| `autopromptix budget add AMOUNT` | `--unit` is `tokens` (default) or `cost` in US dollars, `--per` is `run` (default), `day` or `month`. `--function ID` limits it to one function, `--warn-at SHARE` warns earlier or later than at 0.8, `--allow-unknown` goes on when tokens or prices are unknown |
+| `autopromptix budget check` | Exit code 3 if a budget for the day or the month allows no more calls. Those for ordinary calls do not matter here |
+| `autopromptix budget add AMOUNT` | `--unit` is `tokens` (default) or `cost` in US dollars, `--per` is `run` (default), `day` or `month`. `--for calls` is for the ordinary calls of your functions instead of tests and only warns. `--function ID` limits it to one function, `--warn-at SHARE` warns earlier or later than at 0.8, `--allow-unknown` goes on when tokens or prices are unknown |
 | `autopromptix budget change ID` | Change `--amount`, `--warn-at`, or with `--unknown stop` or `--unknown allow` what happens when usage is unknown |
 | `autopromptix budget remove ID` | Remove it |
 

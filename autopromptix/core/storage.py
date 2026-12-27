@@ -452,6 +452,12 @@ class StorageManager:
         where = _given(function_id=function_id)
         return self.backend.totals("llm_usage", by, COUNTED, where, since)
 
+    def get_call_tokens(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """The tokens of the newest LLM calls inside ordinary calls, as far as they are known."""
+        where = {"function_id": function_id, "purpose": "call", "status": "ok", "unknown": 0}
+        columns = ("id", "input_tokens", "output_tokens")
+        return self.backend.find("llm_usage", where, columns, limit)
+
     def set_price(self, model: str, price: dict[str, Optional[float]]):
         for _ in range(2):
             if self.backend.update("model_prices", {"model": model}, price):

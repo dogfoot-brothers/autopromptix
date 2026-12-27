@@ -28,14 +28,14 @@ import { DataTable, ErrorAlert, Section } from './ui'
 
 const FORM = { mt: 2, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }
 
-const STATES = {
+export const STATES = {
   ok: { label: 'OK', color: 'success' },
   warning: { label: 'Nearly used up', color: 'warning' },
   exceeded: { label: 'Used up', color: 'error' },
   unknown: { label: 'Usage unknown', color: 'error' },
 } as const
 
-const Spent: React.FC<{ budget: Budget }> = ({ budget }) => {
+export const Spent: React.FC<{ budget: Budget }> = ({ budget }) => {
   if (budget.spent === null) return <>Starts anew with every run</>
   const { spent, amount, unit, unknown, state, description } = budget
   const text = unit === 'cost' ? formatMoney(spent) : `${formatTokens(spent)} tokens`
@@ -66,6 +66,7 @@ export const Budgets: React.FC = () => {
   const [amount, setAmount] = useState('')
   const [unit, setUnit] = useState('tokens')
   const [period, setPeriod] = useState('day')
+  const [covers, setCovers] = useState<'tests' | 'calls'>('tests')
   const [functionId, setFunctionId] = useState('')
   const [warnAt, setWarnAt] = useState('80')
   const [allowUnknown, setAllowUnknown] = useState(false)
@@ -86,6 +87,7 @@ export const Budgets: React.FC = () => {
         function_id: functionId,
         warn_at: Number(warnAt) / 100,
         unknown_usage: allowUnknown ? 'allow' : 'stop',
+        covers,
       })
       setAmount('')
     })
@@ -95,7 +97,8 @@ export const Budgets: React.FC = () => {
     <Section title="Budgets">
       <Typography variant="body2" color="text.secondary" gutterBottom>
         Tests, scoring, prompt improvements and generated test cases stop before the next LLM call
-        when a budget is used up. Days and months are in UTC. Ordinary calls of your functions are not counted.
+        when a budget is used up. A budget for ordinary calls of your functions only warns: they are
+        never stopped. Days and months are in UTC.
       </Typography>
       <ErrorAlert message={error ?? loadError} />
       {data?.budgets.length === 0 && <Typography>There are no budgets yet.</Typography>}
@@ -117,6 +120,10 @@ export const Budgets: React.FC = () => {
             {
               label: 'Unknown usage',
               value: (budget) => (budget.unknown_usage === 'allow' ? 'goes on' : 'stops'),
+            },
+            {
+              label: 'When used up',
+              value: (budget) => (budget.covers === 'calls' ? 'warns' : 'stops'),
             },
             ...(can('admin')
               ? [
@@ -165,12 +172,30 @@ export const Budgets: React.FC = () => {
           <TextField
             select
             size="small"
+            label="For"
+            value={covers}
+            onChange={(event) => {
+              const chosen = event.target.value as 'tests' | 'calls'
+              setCovers(chosen)
+              // Ordinary calls belong to no run.
+              if (chosen === 'calls' && period === 'run') setPeriod('day')
+            }}
+            sx={{ minWidth: 160 }}
+          >
+            <MenuItem value="tests">Testing</MenuItem>
+            <MenuItem value="calls">Ordinary calls (only warns)</MenuItem>
+          </TextField>
+          <TextField
+            select
+            size="small"
             label="For each"
             value={period}
             onChange={(event) => setPeriod(event.target.value)}
             sx={{ minWidth: 120 }}
           >
-            <MenuItem value="run">Run</MenuItem>
+            <MenuItem value="run" disabled={covers === 'calls'}>
+              Run
+            </MenuItem>
             <MenuItem value="day">Day</MenuItem>
             <MenuItem value="month">Month</MenuItem>
           </TextField>
@@ -201,15 +226,17 @@ export const Budgets: React.FC = () => {
             sx={{ width: 120 }}
             required
           />
-          <FormControlLabel
-            label="Go on when usage or prices are unknown"
-            control={
-              <Checkbox
-                checked={allowUnknown}
-                onChange={(event) => setAllowUnknown(event.target.checked)}
-              />
-            }
-          />
+          {covers === 'tests' && (
+            <FormControlLabel
+              label="Go on when usage or prices are unknown"
+              control={
+                <Checkbox
+                  checked={allowUnknown}
+                  onChange={(event) => setAllowUnknown(event.target.checked)}
+                />
+              }
+            />
+          )}
           <Button type="submit" variant="outlined">
             Add budget
           </Button>

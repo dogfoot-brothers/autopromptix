@@ -11,6 +11,7 @@ from ..core import (
     prompt_comparison,
     refactoring,
     storage,
+    usage,
 )
 from ..core.diagnosis import diagnose_run, explain_failures
 from ..core.quality import assess
@@ -137,9 +138,13 @@ def test_refactoring(function_id):
 
 @api.get("/monitoring")
 def monitoring():
-    """Calls, failures and durations of the last minutes, with the open alerts."""
-    return jsonify(monitor.overview(integer("minutes", 60, 7 * 24 * 60),
-                                    request.args.get("function_id")))  # fmt: skip
+    """Calls, failures and durations of the last minutes, with the open alerts.
+
+    ``budgets`` are those for ordinary calls, with what is used of them.
+    """
+    function_id = request.args.get("function_id")
+    overview = monitor.overview(integer("minutes", 60, 7 * 24 * 60), function_id)
+    return jsonify({**overview, "budgets": usage.budgets.status_of_calls(function_id)})
 
 
 @api.get("/monitoring/alerts")

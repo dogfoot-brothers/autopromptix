@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from .core import storage, usage
-from .core.budgets import PERIODS, UNITS, describe, format_amount
+from .core.budgets import CALLS, COVERS, PERIODS, TESTS, UNITS, describe, format_amount
 from .core.tokens import format_cost, format_money, format_tokens
 from .core.usage_advice import suggest
 from .core.usage_report import FORMATS, headline, name_of, render_usage
@@ -94,7 +94,8 @@ def list_budgets(args) -> int:
 
 def check_budgets(args) -> int:
     """Exit code 3 if a budget for the day or the month does not allow any more calls."""
-    closed = [b for b in usage.budgets.status() if b["state"] in ("exceeded", "unknown")]
+    budgets = [b for b in usage.budgets.status() if b["covers"] != CALLS]  # Those stop nothing.
+    closed = [b for b in budgets if b["state"] in ("exceeded", "unknown")]
     for budget in closed:
         why = "is used up" if budget["state"] == "exceeded" else "cannot be kept: usage is unknown"
         print(f"The budget of {budget['description']} {why}")
@@ -111,6 +112,7 @@ def add_budget(args) -> int:
         function_id=args.function,
         warn_at=args.warn_at,
         unknown_usage="allow" if args.allow_unknown else "stop",
+        covers=args.covers,
     )
     print(f"Added budget {budget['id']}: {describe(budget)}")
     return 0
@@ -174,6 +176,8 @@ def add_commands(commands):
     p.add_argument("amount", type=float)
     p.add_argument("--unit", choices=UNITS, default="tokens", help="cost is in US dollars")
     p.add_argument("--per", choices=PERIODS, default="run", help="default: %(default)s")
+    p.add_argument("--for", dest="covers", choices=COVERS, default=TESTS,
+                   help="calls: the ordinary calls of your functions. Only warns")  # fmt: skip
     p.add_argument("--function", default="", help="only this function (full id)")
     p.add_argument("--warn-at", type=float, default=0.8, metavar="SHARE", help="default: 0.8")
     p.add_argument(

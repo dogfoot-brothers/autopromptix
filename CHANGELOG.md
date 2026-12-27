@@ -45,7 +45,8 @@ incompatible changes.
   worse on them is not adopted. `holdout` and `--holdout` change the share
 - Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
   failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
-  and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))
+  and monitoring of ordinary calls with alerts, also for a jump in their tokens and for budgets of
+  their own that only warn ([docs/MONITORING.md](docs/MONITORING.md))
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 - A guided start, guides for the usual tasks, a Python reference made from the docstrings, more

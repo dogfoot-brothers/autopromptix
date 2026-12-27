@@ -91,7 +91,7 @@ failure_analysis = FailureAnalysis(storage)
 prompt_comparison = PromptComparison(storage, test_runner)
 refactoring = Refactoring(storage, test_runner)
 monitor = Monitor(storage, webhooks.send)
-call_watcher = CallWatcher(storage, monitor)
+call_watcher = CallWatcher(storage, monitor, usage.budgets)
 
 __all__ = [
     # Decorators

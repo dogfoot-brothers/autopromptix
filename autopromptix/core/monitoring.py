@@ -1,4 +1,4 @@
-"""Watches the ordinary calls of decorated functions for failures, slowness and odd answers.
+"""Watches the ordinary calls of decorated functions for failures, slowness, odd answers and cost.
 
 The calls are read from the storage, where the decorators record them. So the functions can run
 in any process or on any computer that uses the same database, and nothing here can slow them
@@ -13,6 +13,7 @@ import logging
 import math
 import re
 import threading
+import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,7 @@ from statistics import median
 from typing import Any, Callable, Optional, Sequence
 
 from .. import config
+from .budgets import Budgets
 from .diagnosis import is_empty, is_refusal
 from .evidence import chance_of_share
 from .storage import StorageManager, timestamp
@@ -39,6 +41,10 @@ MIN_HITS = 3
 MIN_RISE = 0.1
 SLOWDOWN = 1.5
 MIN_SLOWDOWN_SECONDS = 0.2
+MORE_TOKENS = 1.5
+MIN_MORE_TOKENS = 100
+# How often the budgets for ordinary calls are looked at. That adds up a month of usage.
+BUDGET_SECONDS = 30
 # An answer is unusual if it is this many times longer or shorter than usual.
 LENGTH_FACTOR = 4
 MIN_LENGTH_DIFFERENCE = 20
@@ -57,6 +63,8 @@ SHARES = {
     "shorter_answers": "shorter",
 }
 KINDS = (*SHARES, "slower")
+# Judged by the LLM calls inside the calls, which are recorded on their own.
+TOKENS = "more_tokens"
 _TITLES = {
     "failures": "fails more often than before",
     "empty_answers": "returns more empty answers than before",
@@ -64,6 +72,7 @@ _TITLES = {
     "longer_answers": "gives much longer answers than usual",
     "shorter_answers": "gives much shorter answers than usual",
     "slower": "became slower",
+    TOKENS: "uses more tokens than before",
 }
 _TITLES_OVER = {
     "failures": "fails unusually often",
@@ -72,6 +81,7 @@ _TITLES_OVER = {
     "longer_answers": "gives unusually long answers",
     "shorter_answers": "gives unusually short answers",
     "slower": "is slower than usual",
+    TOKENS: "uses more tokens than usual",
 }
 
 
@@ -86,6 +96,14 @@ class Call:
     outcome: Optional[str]  # "failed", "empty", "refusal" or None
     length: int
     error: Optional[str] = None  # only its type
+
+
+@dataclass(frozen=True)
+class Spending:
+    """The tokens of one LLM call, input and output together."""
+
+    id: int
+    tokens: int
 
 
 def read_call(row: dict[str, Any]) -> Call:
@@ -197,20 +215,9 @@ def find_problem(
         now, before = _seconds(recent), _seconds(past)
         if not enough or len(now) < RECENT / 2 or len(before) < MIN_PAST:
             return None
-        value, reference = median(now), median(before)
-        # At least half of the calls have to take longer than nine of ten did before.
-        slow = _quantile(before, 0.9)
-        chance = chance_of_share(
-            sum(s > slow for s in now), len(now), sum(s > slow for s in before), len(before)
-        )
-        if (
-            value <= slow
-            or chance > ALERT_LIMIT
-            or value < SLOWDOWN * reference
-            or value - reference < MIN_SLOWDOWN_SECONDS
-        ):
+        if not _is_rise(now, before, SLOWDOWN, MIN_SLOWDOWN_SECONDS):
             return None
-        return _problem(value, reference, recent, past)
+        return _problem(median(now), median(before), recent, past)
 
     what, lengths = SHARES[kind], usual_length(past)
     hits = sum(_is(call, what, lengths) for call in recent)
@@ -234,6 +241,35 @@ def find_problem(
     return problem
 
 
+def _is_rise(
+    now: Sequence[float], before: Sequence[float], factor: float, least: float
+) -> bool:
+    """Whether the usual value rose: by ``factor`` and ``least``, and not by chance."""
+    value, reference = median(now), median(before)
+    # At least half of the calls have to be higher than nine of ten were before.
+    high = _quantile(before, 0.9)
+    chance = chance_of_share(
+        sum(v > high for v in now), len(now), sum(v > high for v in before), len(before)
+    )
+    return (
+        value > high
+        and chance <= ALERT_LIMIT
+        and value >= factor * reference
+        and value - reference >= least
+    )
+
+
+def find_token_problem(spent: Sequence[Spending]) -> Optional[dict[str, Any]]:
+    """Like :func:`find_problem`, for the tokens of LLM calls. ``spent``: newest first."""
+    recent, past = spent[:RECENT], spent[RECENT : RECENT + PAST]
+    if len(recent) < RECENT or len(past) < MIN_PAST:
+        return None
+    now, before = ([entry.tokens for entry in part] for part in (recent, past))
+    if not _is_rise(now, before, MORE_TOKENS, MIN_MORE_TOKENS):
+        return None
+    return _problem(median(now), median(before), recent, past)
+
+
 def _problem(value: float, reference: float, recent: Sequence, past: Sequence) -> dict[str, Any]:
     return {
         "value": value,
@@ -244,12 +280,14 @@ def _problem(value: float, reference: float, recent: Sequence, past: Sequence) -
     }
 
 
-def _is_over(kind: str, problem: dict[str, Any], calls: Sequence[Call]) -> bool:
+def _is_over(kind: str, problem: dict[str, Any], calls: Sequence[Any]) -> bool:
     """Whether the newest calls are back to normal, by the numbers when the alert was opened.
 
     Not by today's past: that fills up with the problem, which would then look normal.
     """
     recent = calls[:RECENT]
+    if kind == TOKENS:
+        return bool(recent) and median(entry.tokens for entry in recent) <= problem["limit"]
     if kind == "slower":
         now = _seconds(recent)
         return len(now) >= RECENT / 2 and median(now) <= problem["limit"]
@@ -263,6 +301,11 @@ def _message(function_id: str, kind: str, problem: dict[str, Any]) -> str:
         numbers = (
             f"half of the last {recent} calls took {problem['value']:.1f} s or more, "
             f"{problem['reference']:.1f} s in the {past} before"
+        )
+    elif kind == TOKENS:
+        numbers = (
+            f"half of the last {recent} LLM calls used {problem['value']:,.0f} tokens or more, "
+            f"{problem['reference']:,.0f} in the {past} before"
         )
     else:
         numbers = f"{round(problem['value'] * recent)} of the last {recent} calls"
@@ -286,6 +329,11 @@ class Monitor:
         rows = self._storage.get_calls(function_id, RECENT + PAST, _COLUMNS)
         return [read_call(row) for row in rows]
 
+    def _spent(self, function_id: str) -> list[Spending]:
+        """The tokens of its newest LLM calls. They have ids of their own."""
+        rows = self._storage.get_call_tokens(function_id, RECENT + PAST)
+        return [Spending(row["id"], row["input_tokens"] + row["output_tokens"]) for row in rows]
+
     def check(self, function_id: str, calls: Optional[Sequence[Call]] = None):
         """Open and close the function's alerts. ``calls`` come newest first."""
         calls = self.calls(function_id) if calls is None else calls
@@ -293,11 +341,14 @@ class Monitor:
             return
         alerts = self._storage.get_alerts(function_id=function_id)
         still_open = {a["kind"]: a for a in alerts if a["status"] == "open"}
-        for kind in KINDS:
+        for kind in (*KINDS, TOKENS):
+            judged: Sequence[Any] = self._spent(function_id) if kind == TOKENS else calls
+            if not judged:
+                continue
             alert = still_open.get(kind)
             if alert:
-                if _is_over(kind, alert["data"], calls) and self._storage.close_alert(
-                    alert, "resolved", calls[0].id
+                if _is_over(kind, alert["data"], judged) and self._storage.close_alert(
+                    alert, "resolved", judged[0].id
                 ):
                     text = f"Back to normal: {function_id} no longer {_TITLES_OVER[kind]}."
                     self._tell("alert.resolved", function_id, kind, text, alert["data"])
@@ -306,9 +357,11 @@ class Monitor:
             accepted = [a["last_call"] for a in alerts
                         if a["kind"] == kind and a["status"] == "accepted"]  # fmt: skip
             since = max(accepted, default=0)
-            problem = find_problem(
-                kind, [call for call in calls if call.id > since], in_a_row=not accepted
-            )
+            judged = [entry for entry in judged if entry.id > since]
+            if kind == TOKENS:
+                problem = find_token_problem(judged)
+            else:
+                problem = find_problem(kind, judged, in_a_row=not accepted)
             if problem:
                 message = _message(function_id, kind, problem)
                 if self._storage.open_alert(function_id, kind, message, problem):
@@ -323,7 +376,11 @@ class Monitor:
         found = self._storage.get_alerts(id=alert_id, status="open")
         if not found:
             return False
-        newest = self._storage.get_calls(found[0]["function_id"], 1, ("id",))
+        name = found[0]["function_id"]
+        if found[0]["kind"] == TOKENS:
+            newest = self._storage.get_call_tokens(name, 1)
+        else:
+            newest = self._storage.get_calls(name, 1, ("id",))
         last = newest[0]["id"] if newest else 0
         return self._storage.close_alert(found[0], "accepted", last, username)
 
@@ -414,9 +471,13 @@ class CallWatcher:
     # How far back to look for calls that were saved late. More at once are not shown one by one.
     WINDOW = 500
 
-    def __init__(self, storage: StorageManager, monitor: Monitor):
+    def __init__(
+        self, storage: StorageManager, monitor: Monitor, budgets: Optional[Budgets] = None
+    ):
         self._storage = storage
         self._monitor = monitor
+        self._budgets = budgets
+        self._budgets_checked = -math.inf
         self._listeners: list[Callable[[list[dict[str, Any]], bool], None]] = []
         self._seen: Optional[set[int]] = None
         self._history: dict[str, list[Call]] = {}
@@ -470,6 +531,9 @@ class CallWatcher:
         """Look once and return the number of new calls. The first time only marks the place."""
         try:
             count = self._poll()
+            if self._budgets and time.monotonic() - self._budgets_checked >= BUDGET_SECONDS:
+                self._budgets_checked = time.monotonic()
+                self._budgets.check_calls()
             self._broken = False
             return count
         except Exception as error:
