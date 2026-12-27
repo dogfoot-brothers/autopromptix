@@ -121,10 +121,6 @@ export const Budgets: React.FC = () => {
               label: 'Unknown usage',
               value: (budget) => (budget.unknown_usage === 'allow' ? 'goes on' : 'stops'),
             },
-            {
-              label: 'When used up',
-              value: (budget) => (budget.covers === 'calls' ? 'warns' : 'stops'),
-            },
             ...(can('admin')
               ? [
                   {
