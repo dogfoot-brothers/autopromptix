@@ -210,10 +210,14 @@ class StorageManager:
         return self._full_report(rows[0]) if rows else None
 
     def get_run_reports(
-        self, function_id: Optional[str] = None, limit: int = 50
+        self,
+        function_id: Optional[str] = None,
+        limit: int = 50,
+        pool_name: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Newest runs first, with their full reports."""
-        rows = self.backend.find("test_runs", _given(function_id=function_id), limit=limit)
+        where = _given(function_id=function_id, pool_name=pool_name)
+        rows = self.backend.find("test_runs", where, limit=limit)
         return [self._full_report(row) for row in rows]
 
     @staticmethod

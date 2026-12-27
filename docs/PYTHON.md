@@ -369,7 +369,7 @@ Stores and reads everything. Nothing is created until the first use.
 - `save_run(report: dict[str, Any])`: Save a finished run and its individual results together.
 - `get_runs(function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]`: Newest runs first, without the full report.
 - `get_run(run_id: str) -> Optional[dict[str, Any]]`: The full report of a run, or None if there is none with this id.
-- `get_run_reports(function_id: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]`: Newest runs first, with their full reports.
+- `get_run_reports(function_id: Optional[str] = None, limit: int = 50, pool_name: Optional[str] = None) -> list[dict[str, Any]]`: Newest runs first, with their full reports.
 - `get_latest_run(function_id: str) -> Optional[dict[str, Any]]`: The newest run with its full report.
 - `get_test_results(function_id: Optional[str] = None, limit: int = 1000, offset: int = 0) -> list[dict[str, Any]]`: Single results of all versions, newest first.
 - `count_test_results(function_id: Optional[str] = None) -> int`: How many results get_test_results() could return without a limit.
@@ -672,6 +672,14 @@ Reads functions through the test runner and asks the LLM.
 - `classify(pool: TestDataPool, method: str = 'auto', overwrite: bool = False) -> dict[str, Any]`: Propose a category and more tags for the cases of a pool.
 
     `auto` asks the LLM if there is one and follows fixed rules otherwise. Existing tags always stay. Cases that have a category are skipped unless `overwrite` is set.
+
+- `prioritize(pool: TestDataPool, overwrite: bool = False) -> dict[str, Any]`: Propose which cases matter most, from the recorded test runs with this pool.
+
+    No LLM is asked. Priorities other than `normal` stay unless `overwrite` is set.
+
+- `check_outputs(pool: TestDataPool, function_id: Optional[str] = None) -> dict[str, Any]`: Let the LLM look for wrong expected outputs, and for cases that test the same.
+
+    `issues` have the form of `check_pool()`. They are doubts, not facts.
 
 
 ### `PoolConflictError`

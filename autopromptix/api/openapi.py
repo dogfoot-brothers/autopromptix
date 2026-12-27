@@ -124,6 +124,8 @@ BODIES = {
         function_id=STRING,
         instructions=STRING,
     ),
+    "check_outputs": _object(function_id=STRING),
+    "prioritize_cases": _object(overwrite={"type": "boolean"}),
     "classify_cases": _object(method={"enum": list(METHODS)}, overwrite={"type": "boolean"}),
     "restore_pool_version": _object(base_version=INTEGER),
     "optimize": OPTIMIZATION,

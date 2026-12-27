@@ -9,7 +9,7 @@ import { useLoad } from '../hooks'
 import { useSession } from '../session'
 import PoolCases from './PoolCases'
 import { ExportButton, ImportDialog, PoolDetailsForm } from './PoolFileDialogs'
-import { ClassifyCases, GenerateCases } from './PoolProposals'
+import { ClassifyCases, GenerateCases, PrioritizeCases } from './PoolProposals'
 import PoolQuality from './PoolQuality'
 import PoolVersions from './PoolVersions'
 import { ErrorAlert, Loading, PageHeader } from './ui'
@@ -68,14 +68,18 @@ const PoolPage: React.FC = () => {
           <Tab value="quality" label="Quality" />
           {editable && <Tab value="generate" label="Generate" />}
           {editable && <Tab value="classify" label="Classify" />}
+          {editable && <Tab value="priorities" label="Priorities" />}
           <Tab value="versions" label="Versions" />
         </Tabs>
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
           {tab === 'cases' && <PoolCases pool={pool} editable={editable} reload={reload} />}
           {/* The key makes them load again for every version. */}
-          {tab === 'quality' && <PoolQuality key={pool.version} pool={pool} />}
+          {tab === 'quality' && (
+            <PoolQuality key={pool.version} pool={pool} editable={editable} />
+          )}
           {tab === 'generate' && <GenerateCases pool={pool} reload={reload} />}
           {tab === 'classify' && <ClassifyCases pool={pool} reload={reload} />}
+          {tab === 'priorities' && <PrioritizeCases pool={pool} reload={reload} />}
           {tab === 'versions' && (
             <PoolVersions key={pool.version} pool={pool} editable={editable} reload={reload} />
           )}
