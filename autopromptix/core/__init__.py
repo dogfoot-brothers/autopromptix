@@ -36,6 +36,7 @@ from .llm_integration import (
     set_provider,
 )
 from .monitoring import CallWatcher, Monitor
+from .period_report import PeriodReport
 from .plugins import plugins
 from .pool_assistant import PoolAssistant
 from .pool_quality import check_pool
@@ -88,6 +89,7 @@ webhooks = Webhooks(storage)
 test_runner.add_run_callback(webhooks.run_finished)
 usage.budgets.add_alert_callback(webhooks.send)
 failure_analysis = FailureAnalysis(storage)
+period_report = PeriodReport(storage, insights, failure_analysis)
 prompt_comparison = PromptComparison(storage, test_runner)
 refactoring = Refactoring(storage, test_runner)
 monitor = Monitor(storage, webhooks.send)
@@ -122,6 +124,7 @@ __all__ = [
     "test_data_manager",
     "pool_assistant",
     "insights",
+    "period_report",
     "webhooks",
     "failure_analysis",
     "prompt_comparison",

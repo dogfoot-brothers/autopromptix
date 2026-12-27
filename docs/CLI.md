@@ -100,7 +100,8 @@ autopromptix report --function my_app.classify_review --limit 5 --output report.
 |---|---|---|
 | `--function ID` | all | Only this function, by its full id |
 | `--limit N` | `20` | How many runs |
-| `--output FILE` | the screen, as Markdown | The ending chooses the format, as for `test --report` |
+| `--days N` | none | [Sum up](RUN_REPORTS.md#one-report-for-a-period) the last N days instead of showing single runs |
+| `--output FILE` | the screen, as Markdown | The ending chooses the format, as for `test --report`. With `--days`: `.html`, `.md` or `.json` |
 
 ## autopromptix insights
 

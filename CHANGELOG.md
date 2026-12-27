@@ -26,6 +26,8 @@ incompatible changes.
 - Test cases from files and functions, `concurrency`, optimization of several prompts at once
 - Test data pools: edit cases, versions, import and export, templates, quality check for CI, and
   priorities. Cases proposed by an LLM enter a pool only when somebody accepts them
+- One report for a period, without inputs, outputs or prompts: scores, changed prompts, failures, calls and cost
+  (`autopromptix report --days 30`)
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications

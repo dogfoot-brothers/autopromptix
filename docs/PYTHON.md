@@ -210,6 +210,11 @@ Ready to use, with the settings in the [configuration](CONFIGURATION.md). They t
 - `test_data_manager`: [`TestDataPoolManager`](#testdatapoolmanager)
 - `pool_assistant`: [`PoolAssistant`](#poolassistant)
 - `insights`: [`Insights`](#insights)
+
+`period_report` offers:
+
+- `collect(days: int = 30, function_id: Optional[str] = None) -> Period`: The last `days` days, today included, in UTC. Usage also of as many days before.
+
 - `webhooks`: [`Webhooks`](#webhooks)
 - `failure_analysis`: [`FailureAnalysis`](#failureanalysis)
 - `prompt_comparison`: [`PromptComparison`](#promptcomparison)
@@ -282,6 +287,8 @@ FailureAnalysis(storage: StorageManager)
 Finds what failing cases have in common. Nothing here calls an LLM.
 
 - `patterns(function_id: Optional[str] = None, runs: int = 10) -> dict[str, Any]`: Group the failures of the newest runs and say where they concentrate.
+- `label(kind: str) -> str`: What people call a kind of failure.
+- `cases(reports: Iterable[dict[str, Any]]) -> list[dict[str, Any]]`: Every case of the `reports` (newest first) with the `kinds` of its failures.
 
     A case that ran several times counts once, as failed if it failed at least every second time. So ten runs of the same case do not look like ten pieces of evidence.
 
