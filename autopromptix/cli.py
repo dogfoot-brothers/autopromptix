@@ -47,6 +47,7 @@ from .core.reports import (
 from .core.runtime import run_sync
 from .core.test_data_pool import PRIORITIES, load_cases
 from .core.test_runner import BASELINE, NoMatchingCasesError, better_prompt
+from .core.tokens import format_money
 from .core.values import to_json
 from .version import __version__
 
@@ -340,6 +341,7 @@ def compare(args) -> int:
             f"[{number}] {variant['label']}: score {variant['score']:.2f}, "
             f"{variant['passed_cases']} of {result['case_count']} passed, "
             f"{variant['average_seconds']:.1f} s per call"
+            + ("" if variant["cost"] is None else f", {format_money(variant['cost'])}")
         )
     print()
     for scenario in result["scenarios"]:

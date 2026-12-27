@@ -33,6 +33,8 @@ incompatible changes.
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
+- Suggestions from ordinary calls and comparisons: repeated inputs, long prompts without prompt cache, time lost
+  outside the LLM, requests one after the other, and models that do as well for less
 - Scorers by name: `exact`, `contains` and `json`. `autopromptix improve` chooses one that fits the expected
   outputs
 - [Benchmarks](benchmarks/README.md): how often the search adopts a prompt that is no better, and what a better
