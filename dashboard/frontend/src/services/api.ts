@@ -266,7 +266,7 @@ export interface PoolIssue {
 export interface GeneratedCases {
   cases: Partial<CaseFields>[]
   message: string
-  is_mock: boolean
+  is_mock?: boolean
   function_id: string | null
 }
 
@@ -622,6 +622,21 @@ export const getPoolQuality = async (name: string) =>
 
 export const generateCases = async (name: string, count: number, instructions: string) =>
   (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
+
+/** Without a function: the one that uses the pool. */
+export const casesFromCalls = async (
+  name: string,
+  count: number,
+  functionId: string,
+  onlyFailed: boolean,
+) =>
+  (
+    await api.post<GeneratedCases>(`${poolPath(name)}/from-calls`, {
+      count,
+      only_failed: onlyFailed,
+      ...(functionId && { function_id: functionId }),
+    })
+  ).data
 
 export const classifyCases = async (name: string, method: 'auto' | 'rules', overwrite: boolean) =>
   (await api.post<Classification>(`${poolPath(name)}/classify`, { method, overwrite })).data

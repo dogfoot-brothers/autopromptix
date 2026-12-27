@@ -9,7 +9,7 @@ import { useLoad } from '../hooks'
 import { useSession } from '../session'
 import PoolCases from './PoolCases'
 import { ExportButton, ImportDialog, PoolDetailsForm } from './PoolFileDialogs'
-import { ClassifyCases, GenerateCases } from './PoolProposals'
+import { CasesFromCalls, ClassifyCases, GenerateCases } from './PoolProposals'
 import PoolQuality from './PoolQuality'
 import PoolVersions from './PoolVersions'
 import { ErrorAlert, Loading, PageHeader } from './ui'
@@ -67,6 +67,7 @@ const PoolPage: React.FC = () => {
           <Tab value="cases" label="Cases" />
           <Tab value="quality" label="Quality" />
           {editable && <Tab value="generate" label="Generate" />}
+          {editable && <Tab value="calls" label="From calls" />}
           {editable && <Tab value="classify" label="Classify" />}
           <Tab value="versions" label="Versions" />
         </Tabs>
@@ -75,6 +76,7 @@ const PoolPage: React.FC = () => {
           {/* The key makes them load again for every version. */}
           {tab === 'quality' && <PoolQuality key={pool.version} pool={pool} />}
           {tab === 'generate' && <GenerateCases pool={pool} reload={reload} />}
+          {tab === 'calls' && <CasesFromCalls pool={pool} reload={reload} />}
           {tab === 'classify' && <ClassifyCases pool={pool} reload={reload} />}
           {tab === 'versions' && (
             <PoolVersions key={pool.version} pool={pool} editable={editable} reload={reload} />

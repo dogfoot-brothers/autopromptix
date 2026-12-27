@@ -669,6 +669,10 @@ Reads functions through the test runner and asks the LLM.
 
     They come from the description, the prompt and the arguments of a function (by default the loaded one that uses the pool) and from the cases that exist. `is_mock` means that there is no LLM and no case.
 
+- `from_calls(pool: TestDataPool, count: int = 10, function_id: Optional[str] = None, only_failed: bool = False) -> dict[str, Any]`: Propose `cases` from what a function was really asked, without an LLM.
+
+    They are taken from the newest recorded calls of the function (by default the one that uses the pool). Calls that raised an error come first, up to half of the cases, then different kinds of input in turn. The expected output is what the function answered, so it is only right if that answer was.
+
 - `classify(pool: TestDataPool, method: str = 'auto', overwrite: bool = False) -> dict[str, Any]`: Propose a category and more tags for the cases of a pool.
 
     `auto` asks the LLM if there is one and follows fixed rules otherwise. Existing tags always stay. Cases that have a category are skipped unless `overwrite` is set.

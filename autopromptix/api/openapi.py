@@ -124,6 +124,11 @@ BODIES = {
         function_id=STRING,
         instructions=STRING,
     ),
+    "cases_from_calls": _object(
+        count={"type": "integer", "minimum": 1, "maximum": MAX_GENERATED},
+        function_id=STRING,
+        only_failed={"type": "boolean"},
+    ),
     "classify_cases": _object(method={"enum": list(METHODS)}, overwrite={"type": "boolean"}),
     "restore_pool_version": _object(base_version=INTEGER),
     "optimize": OPTIMIZATION,
