@@ -1,7 +1,7 @@
 """Claude Code and Codex as LLM providers, through the commands that are installed.
 
 They use the login of the command, so no API key is needed. Each request is a new, short session in
-an empty folder, without tools, that is not saved.
+an empty folder, without tools, that is not saved. Only the tasks of agent_tasks.py get tools.
 """
 
 import asyncio
@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,6 +27,15 @@ _SESSION_VARIABLES = (
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_SIMPLE",
+)
+
+_KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
+# What a session with tools gets of the environment: no keys but those for the model itself.
+_KEPT_VARIABLES = re.compile(
+    r"HOME|PATH|USER|LOGNAME|LANG|LC_\w+|SHELL|TERM|TMPDIR|TEMP|TMP|SYSTEMROOT|USERPROFILE|APPDATA"
+    r"|LOCALAPPDATA|COMSPEC|PATHEXT|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR"
+    r"|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)",
+    re.IGNORECASE,
 )
 
 
@@ -117,6 +127,66 @@ class ClaudeCodeProvider(CodingAgentProvider):
             arguments += ["--system-prompt-file", str(prompt_file)]
         return arguments + (["--model", self.model] if self.model else [])
 
+    def work(
+        self, request: str, folder: Path, variables: dict[str, str]
+    ) -> tuple[list[str], str]:
+        """Do a job in ``folder`` with real tools. Returns the commands that ran and the answer.
+
+        Files can be changed only in the folder. Commands run in the sandbox of Claude Code, which
+        must be available. They reach no network and cannot read the home folder. Raises
+        RuntimeError if the session did not end by itself.
+        """
+        environment = {k: v for k, v in os.environ.items() if _KEPT_VARIABLES.fullmatch(k)}
+        environment.update(variables, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+        settings = {
+            "sandbox": {
+                "enabled": True,
+                "failIfUnavailable": True,
+                "autoAllowBashIfSandboxed": True,
+                "allowUnsandboxedCommands": False,
+                "network": {"allowedDomains": [], "strictAllowlist": True},
+                "filesystem": {"denyRead": ["~/"], "allowRead": [str(folder.parent)]},
+                "credentials": {
+                    "envVars": [{"name": name, "mode": "deny"} for name in _KEYS],
+                },
+            },
+            # Every command, since the sandbox holds them all. A question that nobody answers
+            # would stop the work.
+            "permissions": {"allow": ["Bash"]},
+            # The agent could write hooks into the project, and those run outside the sandbox.
+            "disableAllHooks": True,
+            "autoMemoryEnabled": False,
+        }
+        arguments = [
+            self._program, "-p", "--output-format", "stream-json", "--verbose",
+            "--tools", "Bash,Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits",
+            "--setting-sources", "project", "--settings", json.dumps(settings),
+            "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
+            *(["--model", self.model] if self.model else []),
+        ]  # fmt: skip
+        output, errors, code = _run_to_end(arguments, request, folder, environment, self.label)
+        commands, denied, last = {}, set(), None
+        for line in output.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("type") == "assistant":
+                for block in event["message"].get("content") or []:
+                    if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                        commands[block["id"]] = str(block["input"].get("command", ""))
+            elif event.get("type") == "result":
+                last = line
+                denied = {entry.get("tool_use_id") for entry in event.get("permission_denials", [])}
+            elif event.get("subtype") == "init" and event.get("permissionMode") != "acceptEdits":
+                # Then it may change nothing, and that would look like bad instructions.
+                raise RuntimeError(
+                    f"{self.label} does not let the agent edit files here: its permission mode is "
+                    f"{event.get('permissionMode')}"
+                )
+        answer = self._answer(last or "", code, errors or output)
+        return [text for key, text in commands.items() if key not in denied], answer
+
     def _answer(self, output: str, code: int, errors: str) -> str:
         try:
             reply = json.loads(output)
@@ -134,6 +204,54 @@ class ClaudeCodeProvider(CodingAgentProvider):
         if reply.get("is_error") or not isinstance(reply.get("result"), str):
             raise self._failure(reply.get("result") or reply.get("subtype"), code)
         return reply["result"]
+
+
+def _end_all_in(folder: Path):
+    """End the programs that the agent started there and left running."""
+    if Path("/proc/self/cwd").exists():
+        found = []
+        for entry in Path("/proc").glob("[0-9]*/cwd"):
+            try:
+                if Path(os.readlink(entry)).is_relative_to(folder):
+                    found.append(entry.parent.name)
+            except OSError:  # It has ended, or belongs to somebody else.
+                continue
+    elif shutil.which("lsof"):
+        arguments = ["lsof", "-a", "-d", "cwd", "-t", "+D", str(folder)]
+        found = subprocess.run(arguments, capture_output=True, text=True).stdout.split()
+    else:
+        return
+    for number in {int(number) for number in found} - {os.getpid()}:
+        try:
+            os.kill(number, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def _run_to_end(
+    arguments: list[str], text: str, folder: Path, environment: dict[str, str], label: str
+) -> tuple[str, str, int]:
+    """Run a program, and afterwards end everything that it started and left running."""
+    process = subprocess.Popen(
+        arguments,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        cwd=folder,
+        env=environment,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        output, errors = process.communicate(text, timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{label} did not finish within {TIMEOUT_SECONDS} seconds") from None
+    finally:
+        process.kill()
+        process.wait()
+        _end_all_in(folder)
+    return output, errors, process.returncode
 
 
 class CodexProvider(CodingAgentProvider):
