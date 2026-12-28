@@ -20,6 +20,7 @@ import {
 import { formatScore, formatTime, formatValue } from '../format'
 import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
+import { formatMoney } from '../usageFormat'
 import { Column, DataTable, ErrorAlert, Section } from './ui'
 
 type Scenario = Comparison['scenarios'][number]
@@ -67,6 +68,14 @@ const ComparisonView: React.FC<{ comparison: Comparison }> = ({ comparison }) =>
         Seconds per call:{' '}
         {variants.map((v) => `${v.label} ${v.average_seconds.toFixed(1)}`).join('; ')}
       </Typography>
+      {variants.some((v) => v.cost != null) && (
+        <Typography variant="body2" color="text.secondary">
+          Cost of all cases:{' '}
+          {variants
+            .map((v) => `${v.label} ${v.cost == null ? 'unknown' : formatMoney(v.cost)}`)
+            .join('; ')}
+        </Typography>
+      )}
       {cases.length > 0 && (
         <Box component="details">
           <Box component="summary" sx={{ cursor: 'pointer', mb: 1 }}>

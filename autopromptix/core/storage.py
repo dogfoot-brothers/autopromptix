@@ -14,7 +14,7 @@ from typing import Any, Iterable, Optional
 from .. import config
 from .backends import Backend, DuplicateError, SQLiteBackend, open_backend
 from .tokens import COUNTED
-from .values import to_json, to_text
+from .values import is_json, to_json, to_text
 
 # Columns that hold the report's and the results' fields of the same name.
 _RUN_COLUMNS = (
@@ -86,11 +86,22 @@ class StorageManager:
         success: bool = True,
     ):
         """Record one ordinary call of a decorated function."""
+        unknown = []
+
+        def describe(value: Any) -> str:
+            unknown.append(value)
+            return str(value)
+
+        row = {
+            "args": to_json(args, default=describe), "kwargs": to_json(kwargs, default=describe),
+        }  # fmt: skip
+        # Usually there are none, and nothing has to be looked at twice.
+        named = (*enumerate(args), *kwargs.items()) if unknown else ()
         self._insert(
             "test_executions",
             function_id=function_id,
-            args=to_json(args),
-            kwargs=to_json(kwargs),
+            **row,
+            converted=to_json([name for name, value in named if not is_json(value)]),
             result=to_json(result),
             execution_time=execution_time,
             success=success,
@@ -210,10 +221,14 @@ class StorageManager:
         return self._full_report(rows[0]) if rows else None
 
     def get_run_reports(
-        self, function_id: Optional[str] = None, limit: int = 50
+        self,
+        function_id: Optional[str] = None,
+        limit: int = 50,
+        pool_name: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Newest runs first, with their full reports."""
-        rows = self.backend.find("test_runs", _given(function_id=function_id), limit=limit)
+        where = _given(function_id=function_id, pool_name=pool_name)
+        rows = self.backend.find("test_runs", where, limit=limit)
         return [self._full_report(row) for row in rows]
 
     @staticmethod
@@ -451,6 +466,12 @@ class StorageManager:
         """The recorded usage since a time, added up by the columns in ``by``."""
         where = _given(function_id=function_id)
         return self.backend.totals("llm_usage", by, COUNTED, where, since)
+
+    def get_call_tokens(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """The tokens of the newest LLM calls inside ordinary calls, as far as they are known."""
+        where = {"function_id": function_id, "purpose": "call", "status": "ok", "unknown": 0}
+        columns = ("id", "input_tokens", "output_tokens")
+        return self.backend.find("llm_usage", where, columns, limit)
 
     def set_price(self, model: str, price: dict[str, Optional[float]]):
         for _ in range(2):

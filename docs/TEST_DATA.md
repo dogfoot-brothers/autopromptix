@@ -44,6 +44,23 @@ autopromptix test my_app.py                      # all, for example every night
 A score from fewer cases is another score; the report has a note about it. Functions without any
 such case are skipped, and if that is true for all of them, the exit code is 2.
 
+AutoPromptix can propose priorities, without an LLM, from the last 20 test runs with the pool:
+
+```bash
+autopromptix pool prioritize greet --review
+```
+
+| Proposal | Why |
+|---|---|
+| `high` | It failed in one of these runs, or it tries to change the instructions |
+| `high` | It stands for its category and type, if no other case of them is high |
+| `low` | It has almost the same input as another case and the same expected output. One of them is never lowered for this |
+| `low` | It passed in all of at least 10 runs, and is not the only one of its kind |
+
+Nothing changes until you accept it, here or on the tab "Priorities". Priorities that somebody chose
+stay unless you add `--overwrite`. A case that always passed can still fail tomorrow, so run the low
+ones too, for example every night.
+
 Priorities also work in `test_cases` of the decorator: `{"input": "...", "priority": "high"}`.
 
 ## Editing
@@ -128,7 +145,17 @@ The exit code is 1 if there is something at least as serious as `--fail-on` (def
 ```
 
 These are fixed rules. They cannot tell whether an expected output is right, and "almost equal"
-compares letters, not meaning.
+compares letters, not meaning. An LLM can look for both:
+
+```bash
+autopromptix pool check greet --ask-llm --load my_app.py
+```
+
+It adds the warning that an expected output may be wrong, and the info that cases may test the same
+in other words. In the dashboard, this is a button on the tab "Quality". **These are doubts, not
+facts**: look at the case before you change it, since a wrong correction is worse than none. The LLM
+sees up to 200 cases, 40 at a time, so it only finds cases with the same meaning among those 40.
+Without an LLM the exit code is 2.
 
 ## Generating cases
 
@@ -147,6 +174,32 @@ expectation makes a good prompt look bad. So nothing enters the pool until a per
 dashboard. Accepted cases have the tag `generated`.
 
 Without a key nothing is generated, and AutoPromptix says so.
+
+## Cases from real calls
+
+What users really send is the best source of cases. AutoPromptix records the calls of decorated
+functions, and proposes the newest 1000 as cases, without an LLM:
+
+```bash
+autopromptix pool from-calls greet --review
+autopromptix pool from-calls greet --load my_app.py --failed --output failed.jsonl
+```
+
+In the dashboard this is the tab "From calls". Calls that raised an error come first and fill up to
+half of the cases, as edge cases without an expected output. Then different kinds of input take
+turns, so that the usual kind does not crowd out the rest. Inputs that the pool has are left out.
+Accepted cases have the tag `from-calls`.
+
+**The expected output is what the function answered.** It is right only if that answer was, so
+correct it before you accept it. Otherwise the pool only checks that nothing changes.
+
+**Calls can hold personal data.** AutoPromptix says how many of the cases seem to have an e-mail
+address or a long number, in the input or in the answer. It does not recognize names or addresses, and it removes nothing.
+
+Not every call can become a case: not one with an argument that JSON cannot store, such as a date or
+an object of your own, and not one with several unnamed arguments while the function is not loaded.
+Calls that were recorded before this version do not say whether a text was a date. Such a case fails
+when it runs, so remove it.
 
 ## Classifying cases
 
@@ -203,7 +256,10 @@ As everywhere, reading needs the role `viewer` and everything else `member`. See
 | `GET /api/test-pools/{name}/export?format=csv` | A file: `json`, `jsonl`, `yaml` or `csv` |
 | `POST /api/test-pools/{name}/import` | `{"format", "content", "replace"}`. Answers how many were `added`, `updated`, `unchanged` |
 | `GET /api/test-pools/{name}/quality?min_cases=5` | `issues` with `kind`, `severity`, `message`, `case_ids` |
+| `POST /api/test-pools/{name}/quality` | Asks the LLM. `{"function_id"}` is optional. Answers with `issues` of the same form |
+| `POST /api/test-pools/{name}/prioritize` | `{"overwrite"}`, optional. Answers with `changes` (`id`, `before`, `priority`, `why`) and stores nothing |
 | `POST /api/test-pools/{name}/generate` | `{"count", "function_id", "instructions"}`, all optional. Answers with `cases` and stores nothing; `is_mock` means that there is no LLM. Send the good ones to `/changes` |
+| `POST /api/test-pools/{name}/from-calls` | `{"count", "function_id", "only_failed"}`, all optional. Answers like `generate`, with cases from recorded calls |
 | `POST /api/test-pools/{name}/classify` | `{"method", "overwrite"}`, both optional. Answers with `changes` and stores nothing |
 | `GET /api/test-pools/{name}/versions` | `versions`, newest first, `current`, and `modified` if the file was edited by hand |
 | `GET /api/test-pools/{name}/versions/{number}` | One version with its cases |

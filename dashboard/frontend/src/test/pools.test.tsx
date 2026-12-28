@@ -267,6 +267,16 @@ describe('Pool', () => {
     await open('Quality')
     expect(await screen.findByText('1, 2 contradict')).toBeTruthy()
     expect(mocks.getPoolQuality).toHaveBeenCalledTimes(1)
+    mocks.checkOutputs.mockResolvedValue({
+      issues: [
+        { kind: 'wrong_output', severity: 'warning', message: '2 may be wrong', case_ids: ['2'] },
+      ],
+      message: 'The LLM looked at 2 of 2 cases.',
+      is_mock: false,
+    })
+    await userEvent.click(screen.getByRole('button', { name: /Ask the LLM/ }))
+    expect(await screen.findByText('2 may be wrong')).toBeTruthy()
+    expect(screen.getByText('1, 2 contradict')).toBeTruthy()
   })
 })
 
@@ -319,6 +329,23 @@ describe('Proposals', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
+  it('takes cases from recorded calls', async () => {
+    mocks.casesFromCalls.mockResolvedValue({
+      cases: [{ input: 'Eve', expected_output: 'Hi Eve', type: 'test_cases', tags: ['from-calls'] }],
+      message: '1 proposed from 5 recorded calls of app.greet.',
+      function_id: 'app.greet',
+    })
+    await open('From calls')
+    await userEvent.click(screen.getByRole('checkbox', { name: /Only calls that raised/ }))
+    await userEvent.type(screen.getByLabelText(/^Function/), 'app.greet')
+    await userEvent.click(screen.getByRole('button', { name: 'Look at calls' }))
+    expect(mocks.casesFromCalls).toHaveBeenCalledWith('greet', 10, 'app.greet', true)
+    expect(await screen.findByText(/1 proposed from 5/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Accept proposal 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 accepted' }))
+    expect(mocks.changePoolCases.mock.calls[0][1].note).toBe('Cases from calls accepted: 1')
+  })
+
   it('changes only the categories that are accepted', async () => {
     const change = (id: string) => ({
       id,
@@ -342,6 +369,29 @@ describe('Proposals', () => {
     expect(mocks.changePoolCases).toHaveBeenCalledWith('greet', {
       update: [{ id: '2', category: 'question', tags: ['short'] }],
       note: 'Cases classified: 1',
+      base_version: 3,
+    })
+  })
+})
+
+describe('Priorities', () => {
+  it('changes only the accepted ones', async () => {
+    const change = { input: 'x', before: 'normal', priority: 'high' as const, why: 'It failed' }
+    mocks.prioritizeCases.mockResolvedValue({
+      changes: [
+        { ...change, id: '1' },
+        { ...change, id: '2' },
+      ],
+      message: '2 of 2 cases would change, from 5 runs.',
+    })
+    await open('Priorities')
+    await userEvent.click(screen.getByRole('button', { name: 'Propose priorities' }))
+    expect(await screen.findByText(/from 5 runs/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Accept proposal 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Change 1 accepted' }))
+    expect(mocks.changePoolCases).toHaveBeenCalledWith('greet', {
+      update: [{ id: '2', priority: 'high' }],
+      note: 'Priorities changed: 1',
       base_version: 3,
     })
   })

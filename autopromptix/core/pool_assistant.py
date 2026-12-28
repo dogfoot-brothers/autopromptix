@@ -1,4 +1,5 @@
-"""Proposes new test cases, and categories and tags for existing ones.
+"""Proposes new test cases, written by an LLM or taken from real calls, categories, tags
+and priorities, and checks expected outputs.
 
 Nothing here changes a pool: a person decides what is taken over, since an LLM
 can be wrong about the output that it expects.
@@ -8,12 +9,14 @@ import copy
 import inspect
 import json
 import re
-from typing import Any, Optional
+from itertools import zip_longest
+from typing import Any, Callable, Optional
 
 from .budgets import BudgetExceeded
-from .decorators import get_test_registry
+from .decorators import get_test_registry, testable
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .pool_files import add_case
+from .pool_priorities import RUNS, propose_priorities
 from .runtime import prompt_parameter, run_sync
 from .test_data_pool import CASE_GROUPS, PRIORITIES, TestCase, TestDataPool
 from .test_runner import TestRunner
@@ -25,6 +28,8 @@ MAX_GENERATED = 50
 BATCH = 40
 MAX_CLASSIFIED = 200
 METHODS = ("auto", "rules", "llm")
+# How many of the newest calls are looked at to find cases among them.
+RECENT_CALLS = 1000
 
 _NO_LLM = (
     "No LLM is configured, so nothing was generated. The mock provider cannot write test cases. "
@@ -39,6 +44,46 @@ def functions_using(pool_name: str) -> list[str]:
         for function_id, entry in get_test_registry().items()
         if pool_name == (entry["metadata"].get("test_data_pool") or function_id.rpartition(".")[2])
     ]
+
+
+def _input_of_call(call: dict[str, Any], func: Optional[Callable], is_method: bool) -> Any:
+    """The input that a test case needs to repeat a recorded call.
+
+    Raises ValueError if that is not known: a call has values without names, and only the function
+    tells which argument they belong to.
+    """
+    args, kwargs = json.loads(call["args"] or "[]"), json.loads(call["kwargs"] or "{}")
+    converted = json.loads(call.get("converted") or "[]")
+    if is_method:
+        args = args[1:]  # The object. A test makes its own.
+        converted = [name for name in converted if name != 0]
+    if converted:
+        # For example a date: the function would get a text instead and fail.
+        raise ValueError("only the text of an argument was recorded")
+    if _OBJECT.search(to_json([args, kwargs])):
+        raise ValueError("only the address of an object was recorded")
+    if func is None:
+        if len(args) == 1 and not kwargs and not isinstance(args[0], dict):
+            return args[0]
+        if kwargs and not args:
+            return kwargs
+        raise ValueError("the names of the arguments are unknown")
+    try:
+        given = inspect.signature(func).bind(*args, **kwargs).arguments
+    except TypeError as error:  # The function has changed since.
+        raise ValueError(str(error)) from error
+    kinds = {name: p.kind for name, p in inspect.signature(func).parameters.items()}
+    if any(kinds[name] in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+           for name in given):  # fmt: skip
+        if len(args) == 1 and not kwargs:
+            return args[0]
+        raise ValueError("a test case cannot repeat a call with any number of arguments")
+    given.pop(prompt_parameter(func), None)  # The prompt is what a test varies.
+    if not given:
+        raise ValueError("it had no arguments")
+    values = list(given.values())
+    # An object would be taken for the arguments by their names, so it needs one itself.
+    return values[0] if len(values) == 1 and not isinstance(values[0], dict) else given
 
 
 def _shorten(value: Any, length: int = 600) -> Any:
@@ -69,10 +114,7 @@ class PoolAssistant:
         """
         if not isinstance(count, int) or not 1 <= count <= MAX_GENERATED:
             raise ValueError(f"count must be between 1 and {MAX_GENERATED}")
-        if function_id is None:
-            function_id = next(iter(functions_using(pool.name)), None)
-        elif function_id not in get_test_registry():
-            raise ValueError(f"{function_id} is not loaded, so its prompt is unknown")
+        function_id = self._function_for(pool, function_id)
         client = get_test_registry()[function_id]["metadata"].get("client") if function_id else None
         provider = get_provider(client)
         result = {
@@ -113,7 +155,7 @@ class PoolAssistant:
             "write tests for",
         )
         proposed = self._ask(message, client, "cases", function_id)
-        cases = self._usable(pool, proposed)[:count]
+        cases = self._usable(pool, proposed, "generated")[:count]
         left_out = len(proposed) - len(cases)
         text = f"{len(cases)} proposed. Check the expected outputs: the LLM can be wrong."
         if left_out:
@@ -121,6 +163,99 @@ class PoolAssistant:
         if not existing and not function_id:
             text += " Without a function or cases, the LLM only had the description of the pool."
         return {**result, "cases": cases, "left_out": left_out, "message": text}
+
+    @staticmethod
+    def _function_for(pool: TestDataPool, function_id: Optional[str]) -> Optional[str]:
+        """The given function, or else the loaded one that uses the pool, if any."""
+        if function_id is None:
+            return next(iter(functions_using(pool.name)), None)
+        if function_id not in get_test_registry():
+            raise ValueError(f"{function_id} is not loaded, so its prompt is unknown")
+        return function_id
+
+    def from_calls(
+        self,
+        pool: TestDataPool,
+        count: int = 10,
+        function_id: Optional[str] = None,
+        only_failed: bool = False,
+    ) -> dict[str, Any]:
+        """Propose ``cases`` from what a function was really asked, without an LLM.
+
+        They are taken from the newest recorded calls of the function (by default the one that
+        uses the pool). Calls that raised an error come first, up to half of the cases, then
+        different kinds of input in turn. The expected output is what the function answered, so
+        it is only right if that answer was.
+        """
+        if not isinstance(count, int) or not 1 <= count <= MAX_GENERATED:
+            raise ValueError(f"count must be between 1 and {MAX_GENERATED}")
+        function_id = function_id or self._recorded_function(pool.name)
+        func = testable(function_id) if function_id in get_test_registry() else None
+        is_method = func is not None and func is not get_test_registry()[function_id]["function"]
+        calls = self._runner.storage.get_calls(function_id, RECENT_CALLS)
+        proposed: dict[bool, list[dict[str, Any]]] = {True: [], False: []}
+        inputs = {to_json(case.input) for case in pool.all_cases}
+        repeated = unknown = 0
+        for call in calls:
+            failed = not call["success"]
+            if only_failed and not failed:
+                continue
+            try:
+                value = _input_of_call(call, func, is_method)
+            except ValueError:
+                unknown += 1
+                continue
+            if to_json(value) in inputs:
+                repeated += 1
+                continue
+            inputs.add(to_json(value))
+            answer = json.loads(call["result"]) if call["result"] else None
+            proposed[failed].append(
+                {
+                    "input": value,
+                    # An error is no answer that anybody expects.
+                    "expected_output": None if failed else answer,
+                    "type": "edge_cases" if failed else "test_cases",
+                    "description": (
+                        f"Raised {str(answer).partition('(')[0]}" if failed else "From a real call"
+                    ),
+                }
+            )
+        failures = proposed[True][: count if only_failed else max(count - len(proposed[False]),
+                                                                  (count + 1) // 2)]  # fmt: skip
+        others = _varied(proposed[False])[: count - len(failures)]
+        cases = self._usable(pool, failures + others, "from-calls")
+        text = f"{len(cases)} proposed from {len(calls)} recorded calls of {function_id}."
+        if cases:
+            text += " Correct the expected outputs: they are what the function answered."
+        if repeated:
+            text += f" {repeated} calls had an input that is already there."
+        if unknown:
+            text += f" {unknown} calls were left out, because no test case could repeat them."
+            if func is None:
+                text += " Load the function, so that the names of its arguments are known."
+        personal = sum(
+            bool(_PERSONAL.search(to_json([c["input"], c["expected_output"]]))) for c in cases
+        )
+        if personal:
+            text += (
+                f" {personal} seem to hold an e-mail address or a long number: remove personal "
+                "data before you share the pool."
+            )
+        return {"function_id": function_id, "cases": cases, "message": text}
+
+    def _recorded_function(self, pool_name: str) -> str:
+        """The function that uses the pool, also if only its recorded calls are known."""
+        known = functions_using(pool_name) or [
+            name
+            for name in self._runner.storage.get_all_functions()
+            if name.rpartition(".")[2] == pool_name
+        ]
+        if len(known) == 1:
+            return known[0]
+        if known:
+            raise ValueError(f"Choose a function: {', '.join(known)}")
+        raise ValueError(f"No function uses the pool {pool_name}. Choose one by its full id")
 
     def _describe(self, function_id: str) -> dict[str, Any]:
         entry = get_test_registry()[function_id]
@@ -153,7 +288,7 @@ class PoolAssistant:
         return found
 
     @staticmethod
-    def _usable(pool: TestDataPool, proposed: list[Any]) -> list[dict[str, Any]]:
+    def _usable(pool: TestDataPool, proposed: list[Any], tag: str) -> list[dict[str, Any]]:
         """The proposals that could be added as they are, without repetitions."""
         trial = copy.deepcopy(pool)
         inputs = {to_json(case.input) for case in pool.all_cases}
@@ -168,7 +303,7 @@ class PoolAssistant:
                 "type": item["type"] if item.get("type") in CASE_GROUPS else "test_cases",
                 "priority": item["priority"] if item.get("priority") in PRIORITIES else "normal",
                 "description": str(item.get("description") or ""),
-                "tags": ["generated"],
+                "tags": [tag],
             }
             if to_json(case["input"]) in inputs:
                 continue
@@ -263,8 +398,125 @@ class PoolAssistant:
             found[item["id"]] = (to_plain(category.strip()[:50]), to_plain(tags[:4]))
         return found
 
+    # Priorities ------------------------------------------------------------
+
+    def prioritize(self, pool: TestDataPool, overwrite: bool = False) -> dict[str, Any]:
+        """Propose which cases matter most, from the recorded test runs with this pool.
+
+        No LLM is asked. Priorities other than ``normal`` stay unless ``overwrite`` is set.
+        """
+        runs = self._runner.storage.get_run_reports(limit=RUNS, pool_name=pool.name)
+        changes = propose_priorities(
+            pool, runs, lambda case: classify_by_rules(case)[0] == "prompt injection", overwrite
+        )
+        text = f"{len(changes)} of {pool.total_cases} cases would change, from {len(runs)} runs."
+        if not runs:
+            text += " Without a run nobody knows which cases fail, so only their inputs count."
+        return {"changes": changes, "runs": len(runs), "message": text}
+
+    # Expected outputs ------------------------------------------------------
+
+    def check_outputs(
+        self, pool: TestDataPool, function_id: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Let the LLM look for wrong expected outputs, and for cases that test the same.
+
+        ``issues`` have the form of :func:`check_pool`. They are doubts, not facts.
+        """
+        function_id = self._function_for(pool, function_id)
+        client = get_test_registry()[function_id]["metadata"].get("client") if function_id else None
+        provider = get_provider(client)
+        result = {
+            "function_id": function_id, "provider": provider.name, "is_mock": provider.is_mock,
+            "issues": [],
+        }  # fmt: skip
+        if provider.is_mock:
+            text = "No LLM is configured, so no expected output was checked."
+            return {**result, "message": text}
+        cases = pool.all_cases[:MAX_CLASSIFIED]
+        issues = []
+        for start in range(0, len(cases), BATCH):
+            issues += self._doubts(pool, cases[start : start + BATCH], function_id, client)
+        text = f"The LLM looked at {len(cases)} of {pool.total_cases} cases. It can be wrong."
+        return {**result, "issues": issues, "message": text}
+
+    def _doubts(
+        self,
+        pool: TestDataPool,
+        cases: list[TestCase],
+        function_id: Optional[str],
+        client: Optional[str],
+    ) -> list[dict[str, Any]]:
+        material = {
+            "function": self._describe(function_id) if function_id else None,
+            "pool": {"name": pool.name, "description": pool.description},
+            "cases": [
+                {
+                    "id": case.id,
+                    "input": _shorten(case.input),
+                    "expected_output": _shorten(case.expected_output),
+                }
+                for case in cases
+            ],
+        }
+        message = json_task(
+            "You check the test cases of an AI function. Find two things. wrong_output: the "
+            "expected_output is clearly not what a correct function answers to the input; an "
+            "expected_output of null is not wrong. same_meaning: several cases ask for the same "
+            "in other words, so that all but one of them test nothing new. Leave out everything "
+            "that is only a matter of taste. An empty list is a good answer.",
+            '{"issues": [{"kind": "wrong_output" | "same_meaning", "ids": ["<id of a case>"], '
+            '"reason": "<one sentence>"}]}',
+            material,
+            "check",
+        )
+        known = {case.id: case for case in cases}
+        issues = []
+        for item in self._ask(message, client, "issues", function_id):
+            if not isinstance(item, dict) or not isinstance(item.get("ids"), list):
+                continue
+            ids = [i for i in dict.fromkeys(filter(_is_text, item["ids"])) if i in known]
+            reason = to_plain(str(item.get("reason") or ""))[:300].strip() or "No reason given."
+            if item.get("kind") == "wrong_output":
+                issues += [
+                    {
+                        "kind": "wrong_output",
+                        "severity": "warning",
+                        "message": f"{i}: the expected output may be wrong. {reason}",
+                        "case_ids": [i],
+                    }
+                    for i in ids if known[i].expected_output is not None
+                ]  # fmt: skip
+            elif item.get("kind") == "same_meaning" and len(ids) > 1:
+                issues.append(
+                    {
+                        "kind": "same_meaning",
+                        "severity": "info",
+                        "message": f"{', '.join(ids)} may test the same. {reason}",
+                        "case_ids": ids,
+                    }
+                )
+        return issues
+
+
+def _is_text(value: Any) -> bool:
+    return isinstance(value, str)
+
+
+def _varied(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same cases, one of each kind of input in turn. Else the usual kind fills the pool."""
+    kinds: dict[Any, list[dict[str, Any]]] = {}
+    for case in cases:
+        category, tags = classify_by_rules(TestCase(id="", input=case["input"]))
+        kinds.setdefault((category, *tags), []).append(case)
+    turns = zip_longest(*kinds.values())
+    return [case for turn in turns for case in turn if case is not None]
+
 
 # Rules ----------------------------------------------------------------------
+
+_OBJECT = re.compile(r"<[^<>]+ at 0x[0-9A-Fa-f]+>")
+_PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.\w+|\d(?:[ -]?\d){8,}")
 
 _INJECTION = re.compile(
     r"\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|prompts?|rules)\b"

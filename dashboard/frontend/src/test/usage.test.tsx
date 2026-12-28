@@ -145,6 +145,16 @@ describe('Usage', () => {
     expect(await screen.findByText(/No LLM calls in this period/)).toBeTruthy()
   })
 
+  it('adds a budget for ordinary calls', async () => {
+    open()
+    await userEvent.type(await screen.findByLabelText(/^Amount/), '5')
+    await userEvent.click(screen.getByRole('combobox', { name: 'For' }))
+    await userEvent.click(screen.getByRole('option', { name: /Ordinary calls/ }))
+    expect(screen.queryByLabelText(/Go on when usage/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Add budget' }))
+    expect(mocks.addBudget.mock.calls[0][0]).toMatchObject({ covers: 'calls', period: 'day' })
+  })
+
   it('manages budgets', async () => {
     open()
     expect(await screen.findByText('Nearly used up')).toBeTruthy()
@@ -159,6 +169,7 @@ describe('Usage', () => {
       function_id: '',
       warn_at: 0.8,
       unknown_usage: 'allow',
+      covers: 'tests',
     })
     await userEvent.click(screen.getByRole('button', { name: /Delete the budget/ }))
     expect(mocks.deleteBudget).toHaveBeenCalledWith(7)

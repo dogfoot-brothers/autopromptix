@@ -134,7 +134,7 @@ autopromptix failures --function my_app.classify_review
 ## autopromptix monitor
 
 Shows the calls of decorated functions in daily use, see [Monitoring](MONITORING.md#monitoring). The exit
-code is 1 if there are open alerts.
+code is 1 if there are open alerts or a budget for ordinary calls is used up.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -240,9 +240,11 @@ autopromptix pool check greet --fail-on never
 | `autopromptix pool remove-case NAME CASE_ID ...` | Remove cases |
 | `autopromptix pool import NAME FILE` | Add and update cases from a file. `--replace` deletes those that are not in it |
 | `autopromptix pool export NAME` | Write the cases to `--output FILE` or the screen. `--format` is `json`, `jsonl`, `yaml` or `csv` |
-| `autopromptix pool check [NAME ...]` | Look for mistakes and gaps. Exit code 1 from the level `--fail-on`: `error` (default), `warning`, `info` or `never`. `--min-cases N` is the number of cases to expect, `--json` prints everything |
+| `autopromptix pool check [NAME ...]` | Look for mistakes and gaps. Exit code 1 from the level `--fail-on`: `error` (default), `warning`, `info` or `never`. `--min-cases N` is the number of cases to expect, `--json` prints everything. `--ask-llm` also looks for wrong expected outputs; `--load FILE_OR_MODULE` shows the LLM the prompt of the function |
 | `autopromptix pool generate NAME` | Have the LLM write cases, see below |
+| `autopromptix pool from-calls NAME` | Propose cases from recorded calls, without an LLM, see below |
 | `autopromptix pool classify NAME` | Give each case a category. `--method` is `auto`, `rules` or `llm`; `--overwrite` includes cases that have one; `--review` asks about each |
+| `autopromptix pool prioritize NAME` | Propose priorities from recorded runs. `--overwrite` includes cases with another priority than `normal`; `--review` asks about each |
 | `autopromptix pool versions NAME` | Earlier states, the newest `--limit N` |
 | `autopromptix pool diff NAME OLD [NEW]` | What changed between two versions, or since one |
 | `autopromptix pool restore NAME VERSION` | Bring a version back, as a new one |
@@ -271,6 +273,17 @@ Commands that change a pool take `--note TEXT`, the reason for the list of versi
 | `--load FILE_OR_MODULE` | none | Import the function that is tested, so that the LLM sees its prompt |
 | `--function ID` | the loaded one that uses the pool | Which function that is |
 | `--instructions TEXT` | none | What the cases should be about |
+| `--review` | | Ask about each case, then add it |
+| `--output FILE` | none | Write the cases to a file for editing and do not add them |
+
+### Options of autopromptix pool from-calls
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--count N` | `10` | How many cases to propose |
+| `--function ID` | the one that uses the pool | Whose calls to look at |
+| `--load FILE_OR_MODULE` | none | Import that function. Needed if it has several arguments or is a method |
+| `--failed` | | Only calls that raised an error |
 | `--review` | | Ask about each case, then add it |
 | `--output FILE` | none | Write the cases to a file for editing and do not add them |
 
@@ -317,8 +330,8 @@ autopromptix budget list
 | Command | Meaning |
 |---|---|
 | `autopromptix budget list` | All budgets, with what is used |
-| `autopromptix budget check` | Exit code 3 if a budget for the day or the month allows no more calls |
-| `autopromptix budget add AMOUNT` | `--unit` is `tokens` (default) or `cost` in US dollars, `--per` is `run` (default), `day` or `month`. `--function ID` limits it to one function, `--warn-at SHARE` warns earlier or later than at 0.8, `--allow-unknown` goes on when tokens or prices are unknown |
+| `autopromptix budget check` | Exit code 3 if a budget for the day or the month allows no more calls. Those for ordinary calls do not matter here |
+| `autopromptix budget add AMOUNT` | `--unit` is `tokens` (default) or `cost` in US dollars, `--per` is `run` (default), `day` or `month`. `--for calls` is for the ordinary calls of your functions instead of tests and only warns. `--function ID` limits it to one function, `--warn-at SHARE` warns earlier or later than at 0.8, `--allow-unknown` goes on when tokens or prices are unknown |
 | `autopromptix budget change ID` | Change `--amount`, `--warn-at`, or with `--unknown stop` or `--unknown allow` what happens when usage is unknown |
 | `autopromptix budget remove ID` | Remove it |
 

@@ -268,6 +268,26 @@ def pool_quality(name):
     return jsonify({"issues": issues, "version": pool.version})
 
 
+@api.post("/test-pools/<name>/quality")
+def check_outputs(name):
+    """Let the LLM look for wrong expected outputs, and for cases that test the same."""
+    data = body(required=False)
+    check_known(data, ("function_id",), "settings")
+    pool = test_data_manager.require_pool(name)
+    return _propose(pool_assistant.check_outputs, pool, _text(data, "function_id") or None)
+
+
+@api.post("/test-pools/<name>/prioritize")
+def prioritize_cases(name):
+    """Propose priorities from recorded runs. Nothing is stored: send the good ones to /changes."""
+    data = body(required=False)
+    check_known(data, ("overwrite",), "settings")
+    if not isinstance(data.get("overwrite", False), bool):
+        abort(400, "overwrite must be true or false")
+    pool = test_data_manager.require_pool(name)
+    return _propose(pool_assistant.prioritize, pool, data.get("overwrite", False))
+
+
 @api.post("/test-pools/<name>/generate")
 def generate_cases(name):
     """Let the LLM propose new cases. Nothing is stored: send the good ones to /changes."""
@@ -283,6 +303,22 @@ def generate_cases(name):
         count,
         _text(data, "function_id") or None,
         _text(data, "instructions"),
+    )
+
+
+@api.post("/test-pools/<name>/from-calls")
+def cases_from_calls(name):
+    """Propose cases from recorded calls. Nothing is stored: send the good ones to /changes."""
+    data = body(required=False)
+    check_known(data, ("count", "function_id", "only_failed"), "settings")
+    count, only_failed = data.get("count", 10), data.get("only_failed", False)
+    if not isinstance(count, int) or isinstance(count, bool):
+        abort(400, "count must be a whole number")
+    if not isinstance(only_failed, bool):
+        abort(400, "only_failed must be true or false")
+    pool = test_data_manager.require_pool(name)
+    return _propose(
+        pool_assistant.from_calls, pool, count, _text(data, "function_id") or None, only_failed
     )
 
 

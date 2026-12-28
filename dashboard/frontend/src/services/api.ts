@@ -172,7 +172,8 @@ export interface UsageStatistics {
 
 export interface UsageSuggestion {
   function_id: string
-  run_id: string
+  /** null: it comes from calls or a comparison. */
+  run_id: string | null
   kind: string
   message: string
 }
@@ -193,6 +194,8 @@ export interface NewBudget {
   function_id: string
   warn_at: number
   unknown_usage: string
+  /** "calls": for the ordinary calls of functions. Only warns. */
+  covers?: 'tests' | 'calls'
 }
 
 export interface Budget extends NewBudget {
@@ -266,7 +269,7 @@ export interface PoolIssue {
 export interface GeneratedCases {
   cases: Partial<CaseFields>[]
   message: string
-  is_mock: boolean
+  is_mock?: boolean
   function_id: string | null
 }
 
@@ -280,6 +283,17 @@ export interface Classification {
   }[]
   message: string
   method: 'llm' | 'rules' | 'none'
+}
+
+export interface Priorities {
+  changes: {
+    id: string
+    input: unknown
+    before: string
+    priority: 'high' | 'normal' | 'low'
+    why: string
+  }[]
+  message: string
 }
 
 export interface PoolVersion {
@@ -458,6 +472,8 @@ export interface Comparison {
     passed_cases: number
     errors: number
     average_seconds: number
+    /** US dollars for all cases. null: unknown. Missing in old comparisons. */
+    cost?: number | null
   }[]
   scenarios: {
     name: string
@@ -554,6 +570,8 @@ export interface MonitoringOverview {
   timeline: (Figures & { start: string })[]
   recent_calls: MonitoredCall[]
   alerts: MonitoringAlert[]
+  /** Those for ordinary calls. */
+  budgets?: Budget[]
   limits: { recent: number; past: number; failures_in_a_row: number }
 }
 
@@ -622,6 +640,33 @@ export const getPoolQuality = async (name: string) =>
 
 export const generateCases = async (name: string, count: number, instructions: string) =>
   (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
+
+/** Asks the LLM about the expected outputs. */
+export const checkOutputs = async (name: string) =>
+  (
+    await api.post<{ issues: PoolIssue[]; message: string; is_mock: boolean }>(
+      `${poolPath(name)}/quality`,
+      {},
+    )
+  ).data
+
+export const prioritizeCases = async (name: string, overwrite: boolean) =>
+  (await api.post<Priorities>(`${poolPath(name)}/prioritize`, { overwrite })).data
+
+/** Without a function: the one that uses the pool. */
+export const casesFromCalls = async (
+  name: string,
+  count: number,
+  functionId: string,
+  onlyFailed: boolean,
+) =>
+  (
+    await api.post<GeneratedCases>(`${poolPath(name)}/from-calls`, {
+      count,
+      only_failed: onlyFailed,
+      ...(functionId && { function_id: functionId }),
+    })
+  ).data
 
 export const classifyCases = async (name: string, method: 'auto' | 'rules', overwrite: boolean) =>
   (await api.post<Classification>(`${poolPath(name)}/classify`, { method, overwrite })).data

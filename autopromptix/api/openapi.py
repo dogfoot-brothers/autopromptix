@@ -11,7 +11,7 @@ from typing import Any
 from flask import Flask
 
 from ..core.accounts import ROLES
-from ..core.budgets import PERIODS, UNITS, UNKNOWN
+from ..core.budgets import COVERS, PERIODS, UNITS, UNKNOWN
 from ..core.comparison import GROUPINGS
 from ..core.prompt_improver import IMPROVEMENT_TYPES
 from ..core.pool_assistant import MAX_GENERATED, METHODS
@@ -124,6 +124,13 @@ BODIES = {
         function_id=STRING,
         instructions=STRING,
     ),
+    "check_outputs": _object(function_id=STRING),
+    "prioritize_cases": _object(overwrite={"type": "boolean"}),
+    "cases_from_calls": _object(
+        count={"type": "integer", "minimum": 1, "maximum": MAX_GENERATED},
+        function_id=STRING,
+        only_failed={"type": "boolean"},
+    ),
     "classify_cases": _object(method={"enum": list(METHODS)}, overwrite={"type": "boolean"}),
     "restore_pool_version": _object(base_version=INTEGER),
     "optimize": OPTIMIZATION,
@@ -157,6 +164,7 @@ BODIES = {
         function_id=STRING,
         warn_at=WARN_AT,
         unknown_usage={"enum": list(UNKNOWN)},
+        covers={"enum": list(COVERS)},
     ),
     "change_budget": _object(
         amount=AMOUNT, warn_at=WARN_AT, unknown_usage={"enum": list(UNKNOWN)}
