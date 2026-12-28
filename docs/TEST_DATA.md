@@ -148,6 +148,32 @@ dashboard. Accepted cases have the tag `generated`.
 
 Without a key nothing is generated, and AutoPromptix says so.
 
+## Cases from real calls
+
+What users really send is the best source of cases. AutoPromptix records the calls of decorated
+functions, and proposes the newest 1000 as cases, without an LLM:
+
+```bash
+autopromptix pool from-calls greet --review
+autopromptix pool from-calls greet --load my_app.py --failed --output failed.jsonl
+```
+
+In the dashboard this is the tab "From calls". Calls that raised an error come first and fill up to
+half of the cases, as edge cases without an expected output. Then different kinds of input take
+turns, so that the usual kind does not crowd out the rest. Inputs that the pool has are left out.
+Accepted cases have the tag `from-calls`.
+
+**The expected output is what the function answered.** It is right only if that answer was, so
+correct it before you accept it. Otherwise the pool only checks that nothing changes.
+
+**Calls can hold personal data.** AutoPromptix says how many of the cases seem to have an e-mail
+address or a long number, in the input or in the answer. It does not recognize names or addresses, and it removes nothing.
+
+Not every call can become a case: not one with an argument that JSON cannot store, such as a date or
+an object of your own, and not one with several unnamed arguments while the function is not loaded.
+Calls that were recorded before this version do not say whether a text was a date. Such a case fails
+when it runs, so remove it.
+
 ## Classifying cases
 
 ```bash
@@ -204,6 +230,7 @@ As everywhere, reading needs the role `viewer` and everything else `member`. See
 | `POST /api/test-pools/{name}/import` | `{"format", "content", "replace"}`. Answers how many were `added`, `updated`, `unchanged` |
 | `GET /api/test-pools/{name}/quality?min_cases=5` | `issues` with `kind`, `severity`, `message`, `case_ids` |
 | `POST /api/test-pools/{name}/generate` | `{"count", "function_id", "instructions"}`, all optional. Answers with `cases` and stores nothing; `is_mock` means that there is no LLM. Send the good ones to `/changes` |
+| `POST /api/test-pools/{name}/from-calls` | `{"count", "function_id", "only_failed"}`, all optional. Answers like `generate`, with cases from recorded calls |
 | `POST /api/test-pools/{name}/classify` | `{"method", "overwrite"}`, both optional. Answers with `changes` and stores nothing |
 | `GET /api/test-pools/{name}/versions` | `versions`, newest first, `current`, and `modified` if the file was edited by hand |
 | `GET /api/test-pools/{name}/versions/{number}` | One version with its cases |

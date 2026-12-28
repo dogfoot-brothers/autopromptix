@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Alert, Box, Button, Checkbox, FormControlLabel, TextField, Typography } from '@mui/material'
 import {
   CaseFields,
+  casesFromCalls,
   changePoolCases,
   Classification,
   classifyCases,
+  GeneratedCases,
   generateCases,
   PoolDetails,
 } from '../services/api'
@@ -92,10 +94,21 @@ const useWork = () => {
   return { busy, error, work }
 }
 
-/** The LLM writes new cases. They enter the pool only when a person accepts them. */
-export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
+interface NewCasesProps extends Props {
+  explanation: string
+  /** What the button says. */
+  action: string
+  /** What the version of the pool is called afterwards. */
+  what: string
+  find: (count: number) => Promise<GeneratedCases>
+  /** The settings that only this kind of proposal has. */
+  children: React.ReactNode
+}
+
+/** Proposes new cases. They enter the pool only when a person accepts them. */
+const NewCases: React.FC<NewCasesProps> = (props) => {
+  const { pool, reload, explanation, action, what, find, children } = props
   const [count, setCount] = useState('10')
-  const [instructions, setInstructions] = useState('')
   const [cases, setCases] = useState<Partial<CaseFields>[]>([])
   const [accepted, setAccepted] = useState(new Set<number>())
   const [message, setMessage] = useState<{ text: string; warning: boolean } | null>(null)
@@ -105,17 +118,17 @@ export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
   const generate = (event: React.FormEvent) => {
     event.preventDefault()
     work(async () => {
-      const found = await generateCases(pool.name, Number(count), instructions)
+      const found = await find(Number(count))
       setCases(found.cases)
       setAccepted(new Set())
-      setMessage({ text: found.message, warning: found.is_mock })
+      setMessage({ text: found.message, warning: Boolean(found.is_mock) })
     })
   }
 
   const accept = () =>
     work(async () => {
       const add = cases.filter((_, index) => accepted.has(index))
-      await changePoolCases(pool.name, { add, note: `Generated cases accepted: ${add.length}` })
+      await changePoolCases(pool.name, { add, note: `${what} accepted: ${add.length}` })
       setCases(cases.filter((_, index) => !accepted.has(index)))
       setAccepted(new Set())
       setMessage({ text: `Cases added: ${add.length}`, warning: false })
@@ -125,9 +138,7 @@ export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        The LLM writes cases from the description and the prompt of the function that uses this
-        pool, and from the cases that exist. Its expected outputs can be wrong, so nothing is added
-        before you accept it.
+        {explanation}
       </Typography>
       <Box
         component="form"
@@ -143,16 +154,9 @@ export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
           onChange={(event) => setCount(event.target.value)}
           sx={{ width: 140 }}
         />
-        <TextField
-          size="small"
-          label="What they should be about (optional)"
-          multiline
-          value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
-          sx={{ flexGrow: 1, minWidth: 240 }}
-        />
+        {children}
         <Button type="submit" variant="contained" disabled={busy}>
-          {busy ? 'Please wait' : 'Generate'}
+          {busy ? 'Please wait' : action}
         </Button>
       </Box>
       <ErrorAlert message={error} />
@@ -202,6 +206,61 @@ export const GenerateCases: React.FC<Props> = ({ pool, reload }) => {
         />
       )}
     </Box>
+  )
+}
+
+/** The LLM writes new cases. */
+export const GenerateCases: React.FC<Props> = (props) => {
+  const [instructions, setInstructions] = useState('')
+  return (
+    <NewCases
+      {...props}
+      explanation="The LLM writes cases from the description and the prompt of the function that uses this pool, and from the cases that exist. Its expected outputs can be wrong, so nothing is added before you accept it."
+      action="Generate"
+      what="Generated cases"
+      find={(count) => generateCases(props.pool.name, count, instructions)}
+    >
+      <TextField
+        size="small"
+        label="What they should be about (optional)"
+        multiline
+        value={instructions}
+        onChange={(event) => setInstructions(event.target.value)}
+        sx={{ flexGrow: 1, minWidth: 240 }}
+      />
+    </NewCases>
+  )
+}
+
+/** Takes new cases from what the function was really asked. */
+export const CasesFromCalls: React.FC<Props> = (props) => {
+  const [functionId, setFunctionId] = useState('')
+  const [onlyFailed, setOnlyFailed] = useState(false)
+  return (
+    <NewCases
+      {...props}
+      explanation="Proposes inputs that the function was really called with, without an LLM: calls that raised an error first, then different kinds of input. The expected output is what the function answered, so correct it where the answer was wrong."
+      action="Look at calls"
+      what="Cases from calls"
+      find={(count) => casesFromCalls(props.pool.name, count, functionId.trim(), onlyFailed)}
+    >
+      <TextField
+        size="small"
+        label="Function (default: the one that uses the pool)"
+        value={functionId}
+        onChange={(event) => setFunctionId(event.target.value)}
+        sx={{ flexGrow: 1, minWidth: 240 }}
+      />
+      <FormControlLabel
+        control={
+          <Checkbox
+            checked={onlyFailed}
+            onChange={(event) => setOnlyFailed(event.target.checked)}
+          />
+        }
+        label="Only calls that raised an error"
+      />
+    </NewCases>
   )
 }
 

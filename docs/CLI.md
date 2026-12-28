@@ -241,6 +241,7 @@ autopromptix pool check greet --fail-on never
 | `autopromptix pool export NAME` | Write the cases to `--output FILE` or the screen. `--format` is `json`, `jsonl`, `yaml` or `csv` |
 | `autopromptix pool check [NAME ...]` | Look for mistakes and gaps. Exit code 1 from the level `--fail-on`: `error` (default), `warning`, `info` or `never`. `--min-cases N` is the number of cases to expect, `--json` prints everything |
 | `autopromptix pool generate NAME` | Have the LLM write cases, see below |
+| `autopromptix pool from-calls NAME` | Propose cases from recorded calls, without an LLM, see below |
 | `autopromptix pool classify NAME` | Give each case a category. `--method` is `auto`, `rules` or `llm`; `--overwrite` includes cases that have one; `--review` asks about each |
 | `autopromptix pool versions NAME` | Earlier states, the newest `--limit N` |
 | `autopromptix pool diff NAME OLD [NEW]` | What changed between two versions, or since one |
@@ -270,6 +271,17 @@ Commands that change a pool take `--note TEXT`, the reason for the list of versi
 | `--load FILE_OR_MODULE` | none | Import the function that is tested, so that the LLM sees its prompt |
 | `--function ID` | the loaded one that uses the pool | Which function that is |
 | `--instructions TEXT` | none | What the cases should be about |
+| `--review` | | Ask about each case, then add it |
+| `--output FILE` | none | Write the cases to a file for editing and do not add them |
+
+### Options of autopromptix pool from-calls
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--count N` | `10` | How many cases to propose |
+| `--function ID` | the one that uses the pool | Whose calls to look at |
+| `--load FILE_OR_MODULE` | none | Import that function. Needed if it has several arguments or is a method |
+| `--failed` | | Only calls that raised an error |
 | `--review` | | Ask about each case, then add it |
 | `--output FILE` | none | Write the cases to a file for editing and do not add them |
 
