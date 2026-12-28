@@ -345,6 +345,7 @@ Looks for new calls in the background, reports them and has them judged.
 
     `missed`: there were too many to report all of them.
 
+- `remove_listener(listener: Callable[[list[dict[str, Any]], bool], None])`: Stop calling a listener that was added.
 - `start()`: Start watching. Several servers in one process share one thread.
 - `stop()`
 - `poll() -> int`: Look once and return the number of new calls. The first time only marks the place.
@@ -544,6 +545,7 @@ Webhooks(storage: StorageManager)
 Registers receivers and sends events to them in the background.
 
 - `add_listener(listener: Callable[[str, str, dict[str, Any]], None])`: Call `listener(event, text, data)` in this process for every event.
+- `remove_listener(listener: Callable[[str, str, dict[str, Any]], None])`: Stop calling a listener that was added.
 - `add(url: Any, events: Any = None) -> dict[str, Any]`: Register a receiver, by default for all events. The result has the secret.
 - `send(event: str, text: str, data: dict[str, Any])`: Queue an event for everybody who wants it. Never raises.
 - `ping(hook: dict[str, Any]) -> str`: Send a test event now and return what happened.

@@ -59,6 +59,10 @@ class Webhooks:
         """Call ``listener(event, text, data)`` in this process for every event."""
         self._listeners.append(listener)
 
+    def remove_listener(self, listener: Callable[[str, str, dict[str, Any]], None]):
+        """Stop calling a listener that was added."""
+        self._listeners.remove(listener)
+
     def add(self, url: Any, events: Any = None) -> dict[str, Any]:
         """Register a receiver, by default for all events. The result has the secret."""
         parts = urlsplit(url) if isinstance(url, str) else None
@@ -73,7 +77,7 @@ class Webhooks:
     def send(self, event: str, text: str, data: dict[str, Any]):
         """Queue an event for everybody who wants it. Never raises."""
         try:
-            for listener in self._listeners:
+            for listener in tuple(self._listeners):
                 listener(event, text, data)
             for hook in self._storage.get_webhooks():
                 if event in hook["events"]:

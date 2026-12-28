@@ -508,6 +508,10 @@ class CallWatcher:
         self._listeners.append(listener)
         return listener
 
+    def remove_listener(self, listener: Callable[[list[dict[str, Any]], bool], None]):
+        """Stop calling a listener that was added."""
+        self._listeners.remove(listener)
+
     def start(self):
         """Start watching. Several servers in one process share one thread."""
         if not config.monitor_seconds():
@@ -585,7 +589,7 @@ class CallWatcher:
                 describe_call(call, merged[position[call.id] + 1 :][:PAST]) for call in added
             ]
         described.sort(key=lambda call: call["id"])
-        for listener in self._listeners:
+        for listener in tuple(self._listeners):
             try:
                 listener(described, missed)
             except Exception:

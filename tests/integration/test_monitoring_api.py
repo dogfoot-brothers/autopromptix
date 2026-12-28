@@ -228,7 +228,6 @@ def test_monitor_command(run, monkeypatch):
 
     monkeypatch.setattr(call_watcher, "_seen", None)
     monkeypatch.setattr(call_watcher, "_history", {})
-    monkeypatch.setattr(call_watcher, "_listeners", [])
     rounds = []
 
     def wait(seconds):
