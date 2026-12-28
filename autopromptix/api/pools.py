@@ -306,6 +306,22 @@ def generate_cases(name):
     )
 
 
+@api.post("/test-pools/<name>/from-calls")
+def cases_from_calls(name):
+    """Propose cases from recorded calls. Nothing is stored: send the good ones to /changes."""
+    data = body(required=False)
+    check_known(data, ("count", "function_id", "only_failed"), "settings")
+    count, only_failed = data.get("count", 10), data.get("only_failed", False)
+    if not isinstance(count, int) or isinstance(count, bool):
+        abort(400, "count must be a whole number")
+    if not isinstance(only_failed, bool):
+        abort(400, "only_failed must be true or false")
+    pool = test_data_manager.require_pool(name)
+    return _propose(
+        pool_assistant.from_calls, pool, count, _text(data, "function_id") or None, only_failed
+    )
+
+
 @api.post("/test-pools/<name>/classify")
 def classify_cases(name):
     """Propose categories and tags. Nothing is stored: send the good ones to /changes."""

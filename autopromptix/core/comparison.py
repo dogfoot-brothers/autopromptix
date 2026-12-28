@@ -125,6 +125,10 @@ def _variant(
         "errors": sum(not r.success for r in results),
         "scoring_errors": entry["scoring_errors"],
         "average_seconds": mean(r.duration for r in results),
+        # Whether the cache answered, so that the seconds say little.
+        "cached": any(r.cached for r in results),
+        # What all cases together needed, as if nothing came from the cache. None: unknown.
+        **{name: entry[name] for name in ("input_tokens", "output_tokens", "cost")},
         "results": results,
     }
 

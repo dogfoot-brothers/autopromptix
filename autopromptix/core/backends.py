@@ -22,6 +22,8 @@ TABLES: dict[str, dict[str, str]] = {
     "test_executions": {
         "function_id": "TEXT", "args": "TEXT", "kwargs": "TEXT", "result": "TEXT",
         "execution_time": "REAL", "success": "INTEGER",
+        # Positions and names of arguments that JSON does not know. Only their text is stored.
+        "converted": "TEXT",
     },
     "test_runs": {
         "run_id": "TEXT", "function_id": "TEXT", "initial_score": "REAL", "best_score": "REAL",
@@ -78,6 +80,8 @@ TABLES: dict[str, dict[str, str]] = {
         "function_id": "TEXT", "period": "TEXT", "unit": "TEXT", "amount": "DOUBLE PRECISION",
         "warn_at": "DOUBLE PRECISION", "unknown_usage": "TEXT", "warned_for": "TEXT",
         "exceeded_for": "TEXT",
+        # NULL: for testing.
+        "covers": "TEXT",
     },
 }  # fmt: skip
 
@@ -289,6 +293,10 @@ class SQLiteBackend(_SQLBackend):
             if not self._ready or not self.path.exists():
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self._open() as connection:
+                    # One transaction for a new file. Else SQLite writes every table and index to
+                    # the disk on its own, and on a slow disk a client gives up waiting for that.
+                    if not connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                        connection.execute("BEGIN IMMEDIATE")
                     self._create_schema(connection)
                 self._ready = True
         with self._open() as connection:

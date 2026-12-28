@@ -88,6 +88,32 @@ describe('Monitoring', () => {
     mocks.getFunctions.mockResolvedValue([{ id: 'app.greet' } as api.FunctionInfo])
   })
 
+  it('shows what is used of the budgets for ordinary calls', async () => {
+    const budget: api.Budget = {
+      id: 3,
+      amount: 100,
+      unit: 'tokens',
+      period: 'day',
+      function_id: '',
+      warn_at: 0.8,
+      unknown_usage: 'allow',
+      covers: 'calls',
+      description: '100 tokens per day for ordinary calls of all functions',
+      spent: 90,
+      unknown: false,
+      state: 'warning',
+    }
+    mocks.getMonitoring.mockResolvedValue({ ...overview, budgets: [budget] })
+    open('/monitoring')
+    expect(await screen.findByText(/90 tokens \(90%\)/)).toBeTruthy()
+    expect(screen.getByText('Nearly used up')).toBeTruthy()
+  })
+
+  it('says how to set a limit for the cost', async () => {
+    open('/monitoring')
+    expect(await screen.findByText(/No limit is set/)).toBeTruthy()
+  })
+
   it('shows problems, numbers and what is missing to judge', async () => {
     open('/monitoring')
     expect(await screen.findByText(/fails more often than before/)).toBeTruthy()
@@ -175,7 +201,7 @@ describe('A function', () => {
     is_mock: false,
     variants: [
       { ...variant, label: 'Prompt in the code', score: 0.4 },
-      { ...variant, label: 'Version 2', score: 0.9 },
+      { ...variant, label: 'Version 2', score: 0.9, cost: 0.5 },
     ],
     scenarios: [
       {
@@ -286,6 +312,7 @@ describe('A function', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Models/ }), 'openai, gemini')
     mocks.getComparisons.mockResolvedValue([comparison])
     await userEvent.click(compare)
+    expect(await screen.findByText(/Prompt in the code unknown; Version 2 \$0.50/)).toBeTruthy()
     expect(mocks.compareVersions).toHaveBeenCalledWith('app.greet', {
       versions: [2],
       models: ['openai', 'gemini'],

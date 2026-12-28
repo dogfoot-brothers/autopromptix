@@ -95,7 +95,8 @@ Every test run has its own usage, in the dashboard, on the command line and in i
 versions show the tokens that the function alone needed, as if nothing came from the cache, so that
 they can be compared.
 
-**Suggestions** come from the newest complete run of each function, and name the numbers behind them:
+**Suggestions** name the numbers behind them. They need no LLM. From the newest complete run of each
+function:
 
 | Suggestion | When |
 |---|---|
@@ -106,6 +107,19 @@ they can be compared.
 | Costly scoring | At least half of the tokens went into scoring |
 
 Times are only compared for at least three cases (five for slow cases) that did not come from the cache.
+
+From the newest 1000 ordinary calls of the last 30 days, if there are at least 50 and they used an LLM:
+
+| Suggestion | When |
+|---|---|
+| Repeated calls | At least 20% had the same input as another call within `AUTOPROMPTIX_CACHE_SECONDS`, and the cache is off |
+| Long input | An LLM call reads at least 2000 tokens on average, less than 10% of them from the provider's prompt cache |
+| Slow code | A call takes at least a second, and less than half of it is spent waiting for the LLM |
+| Calls in turn | A call takes at least a second and asks the LLM several times, one after the other |
+
+From the newest [comparison](MONITORING.md#comparing-prompts-and-models) with at least five cases: a
+prompt or model that scores at most 0.02 less than the best one and costs at least 20% less, or is at
+least 20% and half a second faster. The cost needs [prices](#prices).
 
 ## Budgets
 
@@ -125,7 +139,8 @@ In the dashboard, admins manage them on the page **Usage**.
 
 **What counts:** tests, scoring, improving, optimizing, writing or sorting test cases, and explaining
 failures. Ordinary calls (`call`) are neither counted nor stopped, so that a budget for testing cannot
-break your application. For budgets per run, one optimization, one comparison and one refactoring
+break your application. [A budget of their own](MONITORING.md#cost-of-ordinary-calls), added with
+`--for calls`, warns and stops nothing. For budgets per run, one optimization, one comparison and one refactoring
 are a run each. Writing test cases and explaining failures belong to no run, so only budgets per day
 and month limit them.
 
@@ -189,7 +204,7 @@ Reading needs the role `viewer`, changing `admin`.
 | `POST /api/usage/prices` | `{"model", "input_price", "output_price", "cached_input_price", "cache_write_price"}`, the last two optional (201). Replaces an earlier price |
 | `DELETE /api/usage/prices/{model}` | |
 | `GET /api/budgets` | `budgets` with `spent` and `state`: `ok`, `warning`, `exceeded` or `unknown` |
-| `POST /api/budgets` | `{"amount", "unit", "period", "function_id", "warn_at", "unknown_usage"}`, all but `amount` optional (201) |
+| `POST /api/budgets` | `{"amount", "unit", "period", "function_id", "warn_at", "unknown_usage", "covers"}`, all but `amount` optional (201). `covers` is `tests` or `calls` |
 | `PATCH /api/budgets/{id}` | `amount`, `warn_at`, `unknown_usage` |
 | `DELETE /api/budgets/{id}` | |
 

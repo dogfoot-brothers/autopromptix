@@ -30,7 +30,7 @@ from .core import (
     webhooks,
 )
 from .core.accounts import ROLES
-from .core.budgets import BudgetExceeded
+from .core.budgets import CALLS, BudgetExceeded, format_amount
 from .core.comparison import GROUPINGS
 from .core.diagnosis import diagnose_run, explain_failures
 from .core.prompt_files import PromptFile, fitting_scorer
@@ -47,6 +47,7 @@ from .core.reports import (
 from .core.runtime import run_sync
 from .core.test_data_pool import PRIORITIES, load_cases
 from .core.test_runner import BASELINE, NoMatchingCasesError, better_prompt
+from .core.tokens import format_money
 from .core.values import to_json
 from .version import __version__
 
@@ -340,6 +341,7 @@ def compare(args) -> int:
             f"[{number}] {variant['label']}: score {variant['score']:.2f}, "
             f"{variant['passed_cases']} of {result['case_count']} passed, "
             f"{variant['average_seconds']:.1f} s per call"
+            + ("" if variant["cost"] is None else f", {format_money(variant['cost'])}")
         )
     print()
     for scenario in result["scenarios"]:
@@ -396,7 +398,7 @@ def _seconds(value: Optional[float]) -> str:
 
 
 def show_monitoring(args) -> int:
-    """Exit code 1 if there are open alerts, for use in scripts."""
+    """Exit code 1 for open alerts and used up budgets of ordinary calls, for use in scripts."""
     found = monitor.overview(args.minutes, args.function)
     for f in found["functions"]:
         print(
@@ -408,8 +410,14 @@ def show_monitoring(args) -> int:
         print(f"No calls in the last {args.minutes} minutes.")
     for alert in found["alerts"]:
         print(f"ALERT  since {alert['timestamp']} UTC: {alert['message']}")
+    budgets = usage.budgets.status_of_calls(args.function)
+    for budget in budgets:
+        used = format_amount(budget["spent"], budget["unit"])
+        state = "" if budget["state"] == "ok" else f"  {budget['state'].upper()}"
+        more = " or more, some usage is unknown" if budget["unknown"] else ""
+        print(f"BUDGET  {budget['description']}, used: {used}{more}{state}")
     if not args.watch:
-        return 1 if found["alerts"] else 0
+        return int(bool(found["alerts"]) or any(b["state"] == "exceeded" for b in budgets))
 
     @call_watcher.add_listener
     def show(calls, missed):
@@ -424,7 +432,8 @@ def show_monitoring(args) -> int:
                 )
 
     def show_alert(event, text, data):
-        if event.startswith("alert.") and args.function in (None, data["function_id"]):
+        about_calls = event.startswith("alert.") or data.get("covers") == CALLS
+        if about_calls and args.function in (None, data["function_id"]):
             print(f"ALERT  {text}", flush=True)
 
     webhooks.add_listener(show_alert)

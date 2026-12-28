@@ -14,11 +14,13 @@ from uuid import uuid4
 import pytest
 
 from autopromptix.core import StorageManager, plugins, storage as shared_storage
+from autopromptix.core import backends
 from autopromptix.core.backends import (
     Backend,
     DuplicateError,
     MongoBackend,
     PostgresBackend,
+    SQLiteBackend,
     open_backend,
 )
 from autopromptix.core.storage import timestamp
@@ -90,6 +92,28 @@ def test_nothing_is_created_before_first_use(sqlite_storage):
     assert not storage.storage_dir.exists()
     storage.get_summary()
     assert storage.db_path.exists()
+
+
+def test_a_new_database_is_written_at_once(tmp_path, monkeypatch):
+    # Table by table took ten times as long, on a slow disk more than a client waits.
+    path = tmp_path / "new.db"
+    with monkeypatch.context() as patched:
+        patched.setitem(backends.INDEXES, "comments", "no_such_column")
+        with pytest.raises(sqlite3.OperationalError):
+            SQLiteBackend(path).count("users")
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT COUNT(*) FROM sqlite_master").fetchone() == (0,)
+    connection.close()
+    assert SQLiteBackend(path).count("users") == 0
+
+
+def test_programs_that_start_together_share_a_new_database(tmp_path):
+    def start(number):
+        SQLiteBackend(tmp_path / "new.db").insert({"users": [{"username": str(number)}]})
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(start, range(8)))
+    assert SQLiteBackend(tmp_path / "new.db").count("users") == 8
 
 
 def test_the_database_is_recreated_when_it_was_deleted(sqlite_storage):
