@@ -58,6 +58,7 @@ incompatible changes.
 - The improver replaced prompts with unrelated ones
 - Creating test pools over the API, and the Anthropic provider, always failed
 - The server did not run on Python 3.12
+- Creating the SQLite database took so long on a slow disk that the first live connection failed
 - The Docker image lacked the package and the dashboard, and the API port was not published
 - CI referred to missing tests, scripts and files
 - Methods of the same name in two classes were mixed up

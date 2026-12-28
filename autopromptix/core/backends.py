@@ -289,6 +289,10 @@ class SQLiteBackend(_SQLBackend):
             if not self._ready or not self.path.exists():
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self._open() as connection:
+                    # One transaction for a new file. Else SQLite writes every table and index to
+                    # the disk on its own, and on a slow disk a client gives up waiting for that.
+                    if not connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                        connection.execute("BEGIN IMMEDIATE")
                     self._create_schema(connection)
                 self._ready = True
         with self._open() as connection:
