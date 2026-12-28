@@ -11,7 +11,7 @@ from autopromptix.core.usage_advice import suggest
 SPENT = {
     "function_id": "f", "purpose": "call", "status": "ok", "model": "m", "calls": 60, "unknown": 0,
     "timed": 60, "duration": 60.0, "input_tokens": 6000, "output_tokens": 600, "cached_tokens": 0,
-    "cache_write_tokens": 0,
+    "cache_write_tokens": 0, "provider": "openai",
 }  # fmt: skip
 
 
@@ -72,16 +72,61 @@ def test_time_that_is_not_spent_on_the_llm():
 def test_requests_one_after_the_other():
     calls(seconds=3)
     message = advice(calls=180, timed=180, duration=170.0)["calls_in_turn"]
-    assert "3.0 times on average" in message and "2.8 of 3.0 s" in message
+    assert "3.0 times on average" in message and "2.8 of its 3.0 s" in message
 
 
 @pytest.mark.parametrize("used", [
     {"calls": 180, "timed": 180, "duration": 400.0},  # At the same time already.
     {"timed": 30},  # Not every request was timed.
+    # Half of the time goes elsewhere, so the requests may well run at the same time.
+    {"calls": 120, "timed": 120, "duration": 120.0},
+    # The rest of its time was spent in requests that belong to the function that called it.
+    {"calls": 12, "timed": 12, "duration": 12.0},
 ])  # fmt: skip
 def test_no_advice_about_the_time(used):
     calls(seconds=3)
     assert advice(**used) == {}
+
+
+def test_the_time_of_failed_requests_is_unknown():
+    calls(seconds=11)
+    storage.add_usage({**SPENT, "status": "error", "timed": 0, "duration": None})
+    assert advice() == {}
+
+
+def test_different_objects_with_the_same_text_are_not_repeated():
+    class Document:
+        def __repr__(self):
+            return "<Document>"
+
+    for _ in range(60):
+        storage.log_execution("f", (Document(),), {}, "x", 1.0)
+    assert advice() == {}
+
+
+def test_the_cache_does_not_help_a_function_that_uses_an_sdk():
+    calls(text=lambda _: "same")
+    assert advice(provider=None) == {}
+
+
+def test_a_provider_that_does_not_tell_what_it_had_cached():
+    calls()
+    assert advice(input_tokens=180_000, cached_tokens=None) == {}
+
+
+def test_runs_with_the_mock_give_no_advice():
+    report = {
+        "run_id": "r", "function_id": "f", "initial_score": 0.5, "best_score": 1, "case_count": 3,
+        "target_score": 1, "is_mock": True, "results": [], "versions": [
+            {"version": version, "score": score, "scoring_errors": 0, "parameters": {},
+             "input_tokens": tokens, "output_tokens": 0}
+            for version, score, tokens in (("v0", 0.5, 1000), ("v1", 1, 100))
+        ],
+    }  # fmt: skip
+    storage.save_run(report)
+    assert suggest(storage, "f") == []
+    storage.save_run({**report, "run_id": "r2", "is_mock": False})
+    assert [entry["kind"] for entry in suggest(storage, "f")] == ["fewer_tokens"]
 
 
 def test_few_calls_or_none_with_an_llm_say_nothing():
@@ -118,6 +163,8 @@ def test_a_model_that_is_as_good_for_less():
     ({"score": 0.9, "cost": None, "cached": True}, {}),
     ({"score": 0.9}, {"is_mock": True}),
     ({"score": 0.9}, {"case_count": 4}),
+    # Nothing to change: this is what the code does.
+    ({"score": 0.9, "in_code": True, "model": None}, {}),
 ])  # fmt: skip
 def test_comparisons_that_do_not_show_it(other, values):
     cheap = {"cost": 0.2, "average_seconds": 0.3}
@@ -126,8 +173,10 @@ def test_comparisons_that_do_not_show_it(other, values):
 
 def test_a_comparison_from_before_this_version():
     old = {"label": "a", "score": 1, "errors": 0, "scoring_errors": 0, "average_seconds": 1}
+    # Nobody knows whether the cache answered the second one.
+    fast = {**old, "label": "b", "average_seconds": 0}
     storage.save_comparison({"comparison_id": "c", "function_id": "g", "is_mock": False,
-                             "case_count": 9, "variants": [old, old]})  # fmt: skip
+                             "case_count": 9, "variants": [old, fast]})  # fmt: skip
     assert suggest(storage) == []
 
 

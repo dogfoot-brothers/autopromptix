@@ -435,7 +435,9 @@ def show_monitoring(args) -> int:
 
     def show_alert(event, text, data):
         about_calls = event.startswith("alert.") or data.get("covers") == CALLS
-        if about_calls and args.function in (None, data["function_id"]):
+        # A budget for all functions has no function_id.
+        concerned = not args.function or data["function_id"] in (None, args.function)
+        if about_calls and concerned:
             print(f"ALERT  {text}", flush=True)
 
     webhooks.add_listener(show_alert)
@@ -453,6 +455,7 @@ def report(args) -> int:
         ending = Path(args.output).suffix.lstrip(".").lower() if args.output else "md"
         text = render_period(period_report.collect(args.days, args.function), ending)
         if args.output:
+            Path(args.output).parent.mkdir(parents=True, exist_ok=True)
             Path(args.output).write_text(text, encoding="utf-8")
         else:
             print(text, end="")

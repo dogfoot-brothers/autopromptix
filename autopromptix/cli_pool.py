@@ -223,11 +223,13 @@ def check(args) -> int:
     found = {
         name: check_pool(test_data_manager.require_pool(name), args.min_cases) for name in names
     }
+    no_llm = False
     for name in names if args.ask_llm else ():
         answer = pool_assistant.check_outputs(test_data_manager.require_pool(name))
         print(f"{name}: {answer['message']}", file=sys.stderr)
         if answer["is_mock"]:
-            return 2
+            no_llm = True  # What the rules found is still worth reading.
+            break
         found[name] += answer["issues"]
     if args.json:
         print(to_json(found, indent=2))
@@ -237,6 +239,8 @@ def check(args) -> int:
                 print(f"{issue['severity'].upper():7}  {name}: {issue['message']}")
             if not issues:
                 print(f"OK       {name}")
+    if no_llm:
+        return 2
     serious = SEVERITIES[: SEVERITIES.index(args.fail_on) + 1] if args.fail_on != "never" else ()
     return int(any(i["severity"] in serious for issues in found.values() for i in issues))
 

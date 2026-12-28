@@ -151,6 +151,7 @@ the dashboard, it is on the page **Insights**, and in the API at `GET /api/repor
   chance.
 - A case counts as failed if it failed in at least half of the runs with it.
 - Runs with the mock provider and runs that were stopped early do not count. The report says how many.
+- The first run of the period is compared with the last one before it, to see whether the prompt changed.
 - It reads at most the newest 100 runs of a function and 10,000 calls, and says so if there were more.
 
 ## Over time
@@ -161,5 +162,5 @@ autopromptix insights
 
 This compares the last ten runs of each function: a score that fell, calls that became slower, cases that
 always fail, and cases that pass and fail with the same prompt. It looks only at runs with the same
-cases, and says something only once there are at least three or four of them.
+cases, and says something only once there are at least three or four of them. Runs with the mock do not count.
 No LLM is involved. The dashboard shows the scores as a chart.

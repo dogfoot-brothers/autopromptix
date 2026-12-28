@@ -14,12 +14,24 @@ def to_json(
 
 
 def is_json(value: Any) -> bool:
-    """Whether JSON knows ``value`` and everything in it."""
+    """Whether ``value`` comes back from JSON as it was, apart from tuples, which become lists."""
     try:
-        json.dumps(value)
-    except (TypeError, ValueError):
+        return _is_json(value)
+    except RecursionError:  # Nested too deeply to tell.
         return False
-    return True
+
+
+def _is_json(value: Any) -> bool:
+    if value is None or isinstance(value, (str, int)):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(isinstance(k, str) and _is_json(v) for k, v in value.items())
+    # A named tuple loses its names.
+    if isinstance(value, (list, tuple)) and not hasattr(value, "_fields"):
+        return all(map(_is_json, value))
+    return False
 
 
 def to_plain(value: Any) -> Any:

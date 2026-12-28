@@ -191,13 +191,15 @@ turns, so that the usual kind does not crowd out the rest. Inputs that the pool 
 Accepted cases have the tag `from-calls`.
 
 **The expected output is what the function answered.** It is right only if that answer was, so
-correct it before you accept it. Otherwise the pool only checks that nothing changes.
+correct it before you accept it. Otherwise the pool only checks that nothing changes. If the function
+returned an object without a text of its own, the case expects nothing.
 
 **Calls can hold personal data.** AutoPromptix says how many of the cases seem to have an e-mail
 address or a long number, in the input or in the answer. It does not recognize names or addresses, and it removes nothing.
 
-Not every call can become a case: not one with an argument that JSON cannot store, such as a date or
-an object of your own, and not one with several unnamed arguments while the function is not loaded.
+Not every call can become a case: not one with an argument that JSON cannot store as it is, such as a
+date, an object of your own or a dict with numbers as keys, and not one with several unnamed arguments
+if the function is not loaded or does not take them by name.
 Calls that were recorded before this version do not say whether a text was a date. Such a case fails
 when it runs, so remove it.
 

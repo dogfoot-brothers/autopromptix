@@ -43,6 +43,8 @@ SLOWDOWN = 1.5
 MIN_SLOWDOWN_SECONDS = 0.2
 MORE_TOKENS = 1.5
 MIN_MORE_TOKENS = 100
+# A call can ask the LLM several times. So many of these requests are read at most.
+MAX_REQUESTS = 2000
 # How often the budgets for ordinary calls are looked at. That adds up a month of usage.
 BUDGET_SECONDS = 30
 # An answer is unusual if it is this many times longer or shorter than usual.
@@ -63,7 +65,7 @@ SHARES = {
     "shorter_answers": "shorter",
 }
 KINDS = (*SHARES, "slower")
-# Judged by the LLM calls inside the calls, which are recorded on their own.
+# Judged by what the LLM calls inside each call add up to. They are recorded on their own.
 TOKENS = "more_tokens"
 _TITLES = {
     "failures": "fails more often than before",
@@ -100,9 +102,9 @@ class Call:
 
 @dataclass(frozen=True)
 class Spending:
-    """The tokens of one LLM call, input and output together."""
+    """The tokens of all LLM calls inside one call, input and output together."""
 
-    id: int
+    id: int  # of the newest of these LLM calls
     tokens: int
 
 
@@ -260,7 +262,7 @@ def _is_rise(
 
 
 def find_token_problem(spent: Sequence[Spending]) -> Optional[dict[str, Any]]:
-    """Like :func:`find_problem`, for the tokens of LLM calls. ``spent``: newest first."""
+    """Like :func:`find_problem`, for the tokens of each call. ``spent``: newest first."""
     recent, past = spent[:RECENT], spent[RECENT : RECENT + PAST]
     if len(recent) < RECENT or len(past) < MIN_PAST:
         return None
@@ -304,8 +306,8 @@ def _message(function_id: str, kind: str, problem: dict[str, Any]) -> str:
         )
     elif kind == TOKENS:
         numbers = (
-            f"half of the last {recent} LLM calls used {problem['value']:,.0f} tokens or more, "
-            f"{problem['reference']:,.0f} in the {past} before"
+            f"half of the last {recent} calls with an LLM used {problem['value']:,.0f} tokens "
+            f"or more, {problem['reference']:,.0f} in the {past} before"
         )
     else:
         numbers = f"{round(problem['value'] * recent)} of the last {recent} calls"
@@ -330,9 +332,20 @@ class Monitor:
         return [read_call(row) for row in rows]
 
     def _spent(self, function_id: str) -> list[Spending]:
-        """The tokens of its newest LLM calls. They have ids of their own."""
-        rows = self._storage.get_call_tokens(function_id, RECENT + PAST)
-        return [Spending(row["id"], row["input_tokens"] + row["output_tokens"]) for row in rows]
+        """The tokens of its newest calls that asked an LLM and know what that used."""
+        rows = self._storage.get_call_tokens(function_id, MAX_REQUESTS)
+        by_call: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            if row["call_id"]:
+                by_call.setdefault(row["call_id"], []).append(row)
+        if len(rows) == MAX_REQUESTS and rows[-1]["call_id"]:
+            del by_call[rows[-1]["call_id"]]  # The rest of it may be missing.
+        spent = [
+            Spending(some[0]["id"], sum(r["input_tokens"] + r["output_tokens"] for r in some))
+            for some in by_call.values()
+            if not any(r["unknown"] for r in some)
+        ]
+        return spent[: RECENT + PAST]
 
     def check(self, function_id: str, calls: Optional[Sequence[Call]] = None):
         """Open and close the function's alerts. ``calls`` come newest first."""

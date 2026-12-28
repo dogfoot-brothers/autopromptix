@@ -35,6 +35,8 @@ class Scope:
     run_id: Optional[str] = None
     prompt_version: Optional[str] = None
     test_name: Optional[str] = None
+    # The ordinary call of a decorated function that is running.
+    call_id: Optional[str] = None
     # Count along with the storage. The first is the run's.
     ledgers: tuple[Ledger, ...] = ()
     # Where to record. None: in the shared storage.
@@ -70,10 +72,12 @@ def working_as(purpose: str, function_id: Optional[str] = None):
     return working(replace(scope, purpose=purpose, function_id=scope.function_id or function_id))
 
 
-def calling(function_id: str):
+def calling(function_id: str, call_id: str):
     """An ordinary call of a decorated function. One that another one makes belongs to that."""
     scope = current_scope()
-    return working(replace(scope, function_id=scope.function_id or function_id))
+    if scope.function_id:
+        return working(scope)
+    return working(replace(scope, function_id=function_id, call_id=call_id))
 
 
 def active_usage() -> "Usage":
@@ -198,6 +202,7 @@ class Usage:
                 "function_id": scope.function_id,
                 "prompt_version": scope.prompt_version,
                 "test_name": scope.test_name,
+                "call_id": scope.call_id,
                 "purpose": scope.purpose,
                 "provider": attempt["provider"],
                 "model": attempt["model"],

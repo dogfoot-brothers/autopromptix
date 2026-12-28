@@ -365,7 +365,10 @@ Stores and reads everything. Nothing is created until the first use.
 - `db_path`: The SQLite file, if no other database is configured.
 - `backend`: The database that is configured now.
 - `close()`: Close the connections to a database server. The next use opens them again.
-- `log_execution(function_id: str, args: tuple, kwargs: dict, result: Any, execution_time: Optional[float] = None, success: bool = True)`: Record one ordinary call of a decorated function.
+- `log_execution(function_id: str, args: tuple, kwargs: dict, result: Any, execution_time: Optional[float] = None, success: bool = True, arguments: Optional[dict[str, str]] = None)`: Record one ordinary call of a decorated function.
+
+    `arguments`: what `describe_arguments()` said before the call, in case the function changes them.
+
 - `get_execution_history(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: Recorded calls of a function, newest first.
 - `get_calls(function_id: Optional[str] = None, limit: int = 100, columns: Optional[Iterable[str]] = None) -> list[dict[str, Any]]`: The newest calls first, of one function or of all.
 - `open_alert(function_id: str, kind: str, message: str, data: dict[str, Any]) -> bool`: Record a problem. False if it is already open, also if another server was faster.
@@ -413,7 +416,7 @@ Stores and reads everything. Nothing is created until the first use.
 - `delete_webhook(webhook_id: int) -> int`: Delete a receiver. Returns 0 if there is none with this id.
 - `add_usage(row: dict[str, Any])`
 - `get_usage(by: tuple[str, ...], since: str, function_id: Optional[str] = None) -> list[dict[str, Any]]`: The recorded usage since a time, added up by the columns in `by`.
-- `get_call_tokens(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: The tokens of the newest LLM calls inside ordinary calls, as far as they are known.
+- `get_call_tokens(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: The tokens of the newest LLM calls inside ordinary calls. None: not reported.
 - `set_price(model: str, price: dict[str, Optional[float]])`
 - `get_prices() -> dict[str, dict[str, Any]]`: Model -> its prices, see tokens.PRICES.
 - `delete_price(model: str) -> int`
@@ -525,6 +528,8 @@ Insights(storage: StorageManager, improver: PromptImprover)
 ```
 
 Reads the runs in the storage. Nothing here calls an LLM.
+
+Runs with the mock provider say nothing about a prompt, so `find()` leaves them out.
 
 - `timeline(function_id: Optional[str] = None, days: int = 30) -> list[dict[str, Any]]`: Runs and scores per day (UTC), oldest first. Days without runs are left out.
 - `find(function_id: Optional[str] = None) -> list[dict[str, Any]]`: What deserves attention, warnings first.

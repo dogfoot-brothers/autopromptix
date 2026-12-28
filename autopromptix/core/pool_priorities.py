@@ -3,7 +3,7 @@
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
-from .pool_quality import check_pool, nearly_repeated
+from .pool_quality import nearly_repeated, same_inputs
 from .test_data_pool import CASE_GROUPS, PRIORITIES, TestCase, TestDataPool
 from .test_runner import BASELINE
 from .values import to_json, to_plain
@@ -17,17 +17,18 @@ ALWAYS_PASSED = 10
 def outcomes(pool: TestDataPool, runs: Iterable[dict[str, Any]]) -> dict[str, list[bool]]:
     """Whether each case passed with the unchanged function, in the runs that had it.
 
-    A case whose input or expected output has changed since is another case.
+    A case whose input or expected output has changed since is another case. If it has no
+    expected output, the function's own counted in the run.
     """
-    known = {case.id: (to_json(case.input), to_json(case.expected_output))
-             for case in pool.all_cases}  # fmt: skip
+    known = pool.cases_by_id()
     found: dict[str, list[bool]] = defaultdict(list)
     for run in runs:
-        if run.get("is_mock"):  # Its answers say nothing about the cases.
-            continue
         for result in run["results"]:
-            tested = (to_json(result["input"]), to_json(result["expected_output"]))
-            if result["prompt_version"] == BASELINE and known.get(result["test_name"]) == tested:
+            case = known.get(result["test_name"])
+            if case is None or result["prompt_version"] != BASELINE:
+                continue
+            names = ["input"] if case["expected_output"] is None else ["input", "expected_output"]
+            if all(to_json(case[name]) == to_json(result[name]) for name in names):
                 found[result["test_name"]].append(bool(result["passed"]))
     return found
 
@@ -38,11 +39,11 @@ def _repetitions(pool: TestDataPool) -> Iterable[list[str]]:
     "satisfied" and "dissatisfied" look alike, but a function can confuse them, so that
     neither of them is a repetition.
     """
-    yield from (i["case_ids"] for i in check_pool(pool) if i["kind"] == "duplicate")
     by_answer: dict[str, list[TestCase]] = defaultdict(list)
     for case in pool.all_cases:
         by_answer[to_json(case.expected_output)].append(case)
     for cases in by_answer.values():
+        yield from ([case.id for case in same] for same in same_inputs(cases))
         yield from (ids for *_, ids in nearly_repeated(cases))
 
 

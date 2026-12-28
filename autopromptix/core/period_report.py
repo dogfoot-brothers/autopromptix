@@ -22,8 +22,13 @@ from .values import to_json
 # So many runs of a function, and calls of all, are read at most. The newest ones.
 MAX_RUNS = 100
 MAX_CALLS = 10_000
+MAX_DAYS = 3650
 
 Period = dict[str, Any]
+
+
+def _counts(run: dict[str, Any]) -> bool:
+    return not run.get("incomplete") and not run.get("is_mock")
 
 
 class PeriodReport:
@@ -36,8 +41,8 @@ class PeriodReport:
 
     def collect(self, days: int = 30, function_id: Optional[str] = None) -> Period:
         """The last ``days`` days, today included, in UTC. Usage also of as many days before."""
-        if not isinstance(days, int) or days < 1:
-            raise ValueError("days must be at least 1")
+        if not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
+            raise ValueError(f"days must be between 1 and {MAX_DAYS}")
         today = date.fromisoformat(timestamp()[:10])
         since = (today - timedelta(days=days - 1)).isoformat()
         before = (today - timedelta(days=2 * days - 1)).isoformat()
@@ -76,19 +81,20 @@ class PeriodReport:
             ],
             "suggestions": [
                 {name: s[name] for name in ("function_id", "message")}
-                for s in suggest(self._storage, function_id) if s["function_id"] in active
+                for s in suggest(self._storage, function_id)
+                if s["function_id"] in (tested if s["run_id"] else active)
             ],
             "notes": notes,
         }  # fmt: skip
 
     def _calls(self, since: str, function_id: Optional[str], notes: list[str]) -> dict[str, Any]:
         columns = ("timestamp", "function_id", "execution_time", "success")
-        rows = self._storage.get_calls(function_id, MAX_CALLS, columns)
+        rows = self._storage.get_calls(function_id, MAX_CALLS + 1, columns)
+        rows = [row for row in rows if row["timestamp"] >= since]
         found = defaultdict(list)
-        for row in rows:
-            if row["timestamp"] >= since:
-                found[row["function_id"]].append(row)
-        if len(rows) == MAX_CALLS and rows[-1]["timestamp"] >= since:
+        for row in rows[:MAX_CALLS]:
+            found[row["function_id"]].append(row)
+        if len(rows) > MAX_CALLS:
             notes.append(f"Only the newest {MAX_CALLS:,} calls were read. There were more.")
         return {
             name: {
@@ -100,11 +106,14 @@ class PeriodReport:
         }
 
     def _tested(self, function_id: str, since: str, notes: list[str]) -> dict[str, Any]:
-        reports = self._storage.get_run_reports(function_id, MAX_RUNS)
+        reports = self._storage.get_run_reports(function_id, MAX_RUNS + 1)
         recent = [r for r in reports if r["timestamp"] >= since]
-        if len(recent) == MAX_RUNS:
+        if len(recent) > MAX_RUNS:
             notes.append(f"{function_id}: only the newest {MAX_RUNS} runs were read.")
-        runs = [r for r in recent if not r.get("incomplete") and not r.get("is_mock")]
+            recent = recent[:MAX_RUNS]
+        runs = [r for r in recent if _counts(r)]
+        # The last one before the period tells whether its first run had a new prompt.
+        earlier = next(([r] for r in reports if r["timestamp"] < since and _counts(r)), [])
         if len(runs) < len(recent):
             notes.append(
                 f"{function_id}: {len(recent) - len(runs)} runs with the mock provider or stopped "
@@ -132,7 +141,7 @@ class PeriodReport:
             better_score=latest["best_score"] if better_prompt(latest) else None,
             failures=self._failures_of(runs),
         )
-        for old, new in zip(runs, runs[1:]):
+        for old, new in zip([*earlier, *runs], runs if earlier else runs[1:]):
             if old["initial_prompt"] != new["initial_prompt"]:
                 found["prompt_changes"].append(
                     {
@@ -181,11 +190,19 @@ def _headline(period: Period) -> list[str]:
             f"{sum(c['failed'] for c in calls):,} of them failed."
         )
     if usage["calls"] or before["calls"]:
-        lines.append(
+        text = (
             f"{format_tokens(usage['tokens'])} tokens in {usage['calls']:,} LLM calls, "
-            f"{format_cost(usage)}. The {period['days']} days before: "
-            f"{format_tokens(before['tokens'])} tokens, {format_cost(before)}."
+            f"{format_cost(usage)}."
         )
+        if usage["unknown_calls"]:
+            text += f" {usage['unknown_calls']:,} calls did not tell their tokens."
+        # Nothing recorded is not the same as nothing used: old data may have been deleted.
+        text += f" The {period['days']} days before: " + (
+            f"{format_tokens(before['tokens'])} tokens, {format_cost(before)}."
+            if before["calls"]
+            else "nothing is recorded."
+        )
+        lines.append(text)
     return lines
 
 

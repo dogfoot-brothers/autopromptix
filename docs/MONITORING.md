@@ -129,7 +129,7 @@ takes more in a row, up to 14.
 | More empty answers, more refusals | The same rule |
 | Much longer or shorter answers | The same rule for answers that are at least four times as long or short as usual |
 | Slower | Half of the calls take longer than nine of ten did before, at least 1.5 times and 0.2 s more than usual |
-| More tokens | The same rule for the tokens of each LLM call, input and output together: at least 1.5 times and 100 tokens more than usual |
+| More tokens | The same rule for the tokens of all LLM calls inside a call, input and output together: at least 1.5 times and 100 tokens more than usual |
 
 What is normal for a function is no problem: one that usually returns nothing is not reported for
 empty answers. In a simulation of 120,000 calls of steady functions that fail in 0 to 50% of the
@@ -167,8 +167,8 @@ as nothing: the page then says "at least", but there is no warning.
 
 - Tokens are known for calls through `ask_llm()` and those reported with `report_usage()`. Others are
   not seen, neither by "More tokens" nor by a budget.
-- "More tokens" looks at each LLM call. A function that makes more LLM calls than before, each as
-  large as usual, is only noticed by a budget.
+- "More tokens" only looks at calls whose LLM calls all told their tokens, among the newest 2000 LLM
+  calls of the function. It starts with the calls that this version records.
 - Alerts need a running server, or `autopromptix monitor --watch`.
 - An alert is only looked at again when new calls come. If nobody calls the function, it stays open.
 - Problems from before the server started are reported with the next call.
