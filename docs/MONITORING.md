@@ -75,6 +75,9 @@ This runs all cases with the prompt in the code and with each saved version, for
 12 combinations. The table shows the score per **scenario**: a tag of the cases, or their type. A
 case with several tags counts in each.
 
+It also shows the seconds per call and, if the [prices](USAGE_AND_BUDGETS.md#prices) are known, the cost of
+all cases. The page **Usage** says so if a cheaper or faster one did as well as the best.
+
 A lead is only called clear if it is unlikely to be chance (5%). That takes at least five cases that
 all favour the same side.
 

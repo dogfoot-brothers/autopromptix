@@ -175,7 +175,7 @@ describe('A function', () => {
     is_mock: false,
     variants: [
       { ...variant, label: 'Prompt in the code', score: 0.4 },
-      { ...variant, label: 'Version 2', score: 0.9 },
+      { ...variant, label: 'Version 2', score: 0.9, cost: 0.5 },
     ],
     scenarios: [
       {
@@ -286,6 +286,7 @@ describe('A function', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /Models/ }), 'openai, gemini')
     mocks.getComparisons.mockResolvedValue([comparison])
     await userEvent.click(compare)
+    expect(await screen.findByText(/Prompt in the code unknown; Version 2 \$0.50/)).toBeTruthy()
     expect(mocks.compareVersions).toHaveBeenCalledWith('app.greet', {
       versions: [2],
       models: ['openai', 'gemini'],

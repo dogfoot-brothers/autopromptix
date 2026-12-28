@@ -172,7 +172,8 @@ export interface UsageStatistics {
 
 export interface UsageSuggestion {
   function_id: string
-  run_id: string
+  /** null: it comes from calls or a comparison. */
+  run_id: string | null
   kind: string
   message: string
 }
@@ -458,6 +459,8 @@ export interface Comparison {
     passed_cases: number
     errors: number
     average_seconds: number
+    /** US dollars for all cases. null: unknown. Missing in old comparisons. */
+    cost?: number | null
   }[]
   scenarios: {
     name: string
