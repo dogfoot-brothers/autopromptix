@@ -54,7 +54,7 @@ autopromptix pool prioritize greet --review
 |---|---|
 | `high` | It failed in one of these runs, or it tries to change the instructions |
 | `high` | It stands for its category and type, if no other case of them is high |
-| `low` | It has almost the same input as another case |
+| `low` | It has almost the same input as another case and the same expected output. One of them is never lowered for this |
 | `low` | It passed in all of at least 10 runs, and is not the only one of its kind |
 
 Nothing changes until you accept it, here or on the tab "Priorities". Priorities that somebody chose

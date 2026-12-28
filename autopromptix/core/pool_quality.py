@@ -30,7 +30,7 @@ def check_pool(pool: TestDataPool, min_cases: int = MIN_CASES) -> list[dict[str,
     """What deserves attention: ``kind``, ``severity``, ``message`` and ``case_ids``."""
     issues = [
         {"kind": kind, "severity": severity, "message": message, "case_ids": ids}
-        for check in (_ids, _repeated, _nearly_repeated, _missing, _one_sided)
+        for check in (_ids, _repeated, nearly_repeated, _missing, _one_sided)
         for kind, severity, message, ids in check(pool.all_cases)
     ]
     if not pool.total_cases:
@@ -88,7 +88,8 @@ def _repeated(cases: list[TestCase]):
             )
 
 
-def _nearly_repeated(cases: list[TestCase]):
+def nearly_repeated(cases: list[TestCase]):
+    """Groups of cases whose inputs differ in a few letters only."""
     texts = {}
     for case in cases:
         text = " ".join((to_text(case.input) or "").lower().split())

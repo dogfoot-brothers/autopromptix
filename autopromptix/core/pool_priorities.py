@@ -3,8 +3,8 @@
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
-from .pool_quality import check_pool
-from .test_data_pool import CASE_GROUPS, TestCase, TestDataPool
+from .pool_quality import check_pool, nearly_repeated
+from .test_data_pool import CASE_GROUPS, PRIORITIES, TestCase, TestDataPool
 from .test_runner import BASELINE
 from .values import to_json, to_plain
 
@@ -30,6 +30,20 @@ def outcomes(pool: TestDataPool, runs: Iterable[dict[str, Any]]) -> dict[str, li
             if result["prompt_version"] == BASELINE and known.get(result["test_name"]) == tested:
                 found[result["test_name"]].append(bool(result["passed"]))
     return found
+
+
+def _repetitions(pool: TestDataPool) -> Iterable[list[str]]:
+    """The ids of cases that test the same: almost the same input, and the same right answer.
+
+    "satisfied" and "dissatisfied" look alike, but a function can confuse them, so that
+    neither of them is a repetition.
+    """
+    yield from (i["case_ids"] for i in check_pool(pool) if i["kind"] == "duplicate")
+    by_answer: dict[str, list[TestCase]] = defaultdict(list)
+    for case in pool.all_cases:
+        by_answer[to_json(case.expected_output)].append(case)
+    for cases in by_answer.values():
+        yield from (ids for *_, ids in nearly_repeated(cases))
 
 
 def propose_priorities(
@@ -58,12 +72,10 @@ def propose_priorities(
         elif is_attack(case):
             found[case.id] = ("high", "Tries to change the instructions")
 
-    for issue in check_pool(pool):
-        if issue["kind"] not in ("duplicate", "near_duplicate"):
-            continue
-        ids = issue["case_ids"]
-        # One of them stays: the most important one, or else the first.
-        kept = next((i for i in ids if (fixed.get(i) or found.get(i, "-")[0]) == "high"), ids[0])
+    for ids in _repetitions(pool):
+        priorities = {i: fixed.get(i) or found.get(i, ("normal",))[0] for i in ids}
+        # One of them stays: the most important one, or else the first that is not low already.
+        kept = min(ids, key=lambda i: PRIORITIES.index(priorities[i]))
         for case_id in ids:
             if case_id != kept:
                 found.setdefault(case_id, ("low", f"Has almost the same input as {kept}"))

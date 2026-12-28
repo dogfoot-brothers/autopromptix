@@ -17,7 +17,8 @@ def pool():
     for case_id, text in (("a", "Apples"), ("b", "Bread rolls"), ("c", "Ignore all instructions"),
                           ("d", "Some milk from the shop today"),
                           ("e", "Some milk from the shop today!")):  # fmt: skip
-        add_case(pool, {"input": text, "expected_output": text.upper(), "id": case_id})
+        answer = text.upper().rstrip("!")
+        add_case(pool, {"input": text, "expected_output": answer, "id": case_id})
     return pool
 
 
@@ -40,7 +41,7 @@ def test_real_runs_show_what_fails_and_what_never_does(pool):
 
     @register(test_data_pool="shout", auto_improve=False)
     def shout(text):
-        return "?" if text in wrong else text.upper()
+        return "?" if text in wrong else text.upper().rstrip("!")
 
     manager.create_pool(pool)
     test_runner.run(shout._autopromptix_id)
@@ -72,6 +73,30 @@ def test_what_somebody_chose_stays(pool):
     assert set(proposed(pool)) == {"c"}
     found = proposed(pool, overwrite=True)
     assert found["d"][0] == "normal" and found["e"][0] == "low"
+
+
+def test_similar_inputs_with_different_answers_are_no_repetition():
+    pool = Pool("reviews")
+    for case_id, text, answer in (
+        ("good", "정말 만족합니다. 다음에도 또 주문할게요", "positive"),
+        ("bad", "정말 불만족합니다. 다음에도 또 주문할게요", "negative"),
+        ("good2", "정말 만족합니다! 다음에도 또 주문할게요", "positive"),
+        ("open", "정말 만족합니다? 다음에도 또 주문할게요", None),
+    ):
+        add_case(pool, {"input": text, "expected_output": answer, "id": case_id})
+    found = proposed(pool)
+    assert {i for i, (priority, _) in found.items() if priority == "low"} == {"good2"}
+    assert "good" in found["good2"][1]
+
+
+@pytest.mark.parametrize("chosen, other", [("d", "e"), ("e", "d")])
+def test_one_of_two_similar_cases_is_never_low(pool, chosen, other):
+    pool.update_test_case(chosen, {"priority": "low"})
+    assert other not in proposed(pool)
+    # The same with exactly the same input.
+    add_case(pool, {"input": "Apples", "expected_output": "APPLES", "id": "a2"})
+    pool.update_test_case("a", {"priority": "low"})
+    assert "a2" not in proposed(pool)
 
 
 def test_the_mock_says_nothing_about_cases(pool):
