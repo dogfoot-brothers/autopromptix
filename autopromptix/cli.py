@@ -22,6 +22,7 @@ from .core import (
     get_test_registry,
     insights,
     monitor,
+    period_report,
     prompt_comparison,
     refactoring,
     storage,
@@ -33,6 +34,7 @@ from .core.accounts import ROLES
 from .core.budgets import CALLS, BudgetExceeded, format_amount
 from .core.comparison import GROUPINGS
 from .core.diagnosis import diagnose_run, explain_failures
+from .core.period_report import render_period
 from .core.prompt_files import PromptFile, fitting_scorer
 from .core.prompt_optimizer import PromptOptimizer, build_request, optimize_many
 from .core.quality import assess
@@ -447,6 +449,14 @@ def show_monitoring(args) -> int:
 
 
 def report(args) -> int:
+    if args.days is not None:
+        ending = Path(args.output).suffix.lstrip(".").lower() if args.output else "md"
+        text = render_period(period_report.collect(args.days, args.function), ending)
+        if args.output:
+            Path(args.output).write_text(text, encoding="utf-8")
+        else:
+            print(text, end="")
+        return 0
     reports = storage.get_run_reports(args.function, args.limit)
     if not reports:
         raise ValueError("There are no recorded test runs")
@@ -668,6 +678,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = commands.add_parser("report", help="write a report about recorded test runs")
     p.add_argument("--function", help="only this function (full id)")
     p.add_argument("--limit", type=int, default=20, help="newest runs to include (default: 20)")
+    p.add_argument("--days", type=int, metavar="N",
+                   help="sum up the last N days instead: scores, failures, cost")  # fmt: skip
     p.add_argument("--output", metavar="FILE", help="default: Markdown on the screen")
     p.set_defaults(run=report)
 

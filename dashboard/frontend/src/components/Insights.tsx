@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material'
 import DownloadIcon from '@mui/icons-material/Download'
-import { getInsights, getTimeline, reportUrl } from '../services/api'
+import { getInsights, getTimeline, periodReportUrl, reportUrl } from '../services/api'
 import { formatPercent, formatScore } from '../format'
 import { useLoad } from '../hooks'
 import FailurePatterns from './FailurePatterns'
@@ -58,20 +58,25 @@ const Insights: React.FC = () => {
       <Section
         title="Average score per day"
         action={
-          <TextField
-            select
-            size="small"
-            label="Period"
-            value={days}
-            onChange={(event) => setDays(Number(event.target.value))}
-            sx={{ minWidth: 140 }}
-          >
-            {PERIODS.map((period) => (
-              <MenuItem key={period} value={period}>
-                Last {period} days
-              </MenuItem>
-            ))}
-          </TextField>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+            <TextField
+              select
+              size="small"
+              label="Period"
+              value={days}
+              onChange={(event) => setDays(Number(event.target.value))}
+              sx={{ minWidth: 140 }}
+            >
+              {PERIODS.map((period) => (
+                <MenuItem key={period} value={period}>
+                  Last {period} days
+                </MenuItem>
+              ))}
+            </TextField>
+            <Button href={periodReportUrl(days)} startIcon={<DownloadIcon />}>
+              Report of the period
+            </Button>
+          </Box>
         }
       >
         {data.timeline.length === 0 ? (

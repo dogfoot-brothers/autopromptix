@@ -29,6 +29,8 @@ incompatible changes.
 - Priorities proposed from recorded runs (`autopromptix pool prioritize`), and an LLM that looks for wrong
   expected outputs (`autopromptix pool check --ask-llm`)
 - Test cases from recorded calls, with errors and unusual inputs first: `autopromptix pool from-calls`
+- One report for a period, without inputs, outputs or prompts: scores, changed prompts, failures, calls and cost
+  (`autopromptix report --days 30`)
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications

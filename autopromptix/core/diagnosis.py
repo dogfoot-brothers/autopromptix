@@ -438,37 +438,9 @@ class FailureAnalysis:
         self._storage = storage
 
     def patterns(self, function_id: Optional[str] = None, runs: int = 10) -> dict[str, Any]:
-        """Group the failures of the newest runs and say where they concentrate.
-
-        A case that ran several times counts once, as failed if it failed at least every second
-        time. So ten runs of the same case do not look like ten pieces of evidence.
-        """
+        """Group the failures of the newest runs and say where they concentrate."""
         reports = self._storage.get_run_reports(function_id, limit=runs)
-        cases: dict[tuple, dict[str, Any]] = {}
-        for report in reports:  # Newest first, so the newest answer is the example.
-            diagnoses = {d["test_name"]: d for d in diagnose_run(report)}
-            for result in _baseline(report):
-                key = (report["function_id"], result["test_name"], repr(result["input"]))
-                metadata = result.get("metadata") or {}
-                case = cases.setdefault(
-                    key,
-                    {
-                        "function_id": report["function_id"],
-                        "test_name": result["test_name"],
-                        "tags": metadata.get("tags") or [],
-                        "type": metadata.get("type"),
-                        "expected": _label(result["expected_output"]),
-                        "ran": 0,
-                        "kinds": Counter(),
-                    },
-                )
-                case["ran"] += 1
-                if result["test_name"] in diagnoses:
-                    case["kinds"][diagnoses[result["test_name"]]["kind"]] += 1
-
-        for case in cases.values():
-            case["failed"] = 2 * sum(case["kinds"].values()) >= case["ran"]
-        found = list(cases.values())
+        found = self.cases(reports)
         groups = [
             *(self._groups(found, "function", lambda c: [c["function_id"]])
               if function_id is None else []),
@@ -494,6 +466,44 @@ class FailureAnalysis:
                 if group["concentrated"]
             ],
         }
+
+    @staticmethod
+    def label(kind: str) -> str:
+        """What people call a kind of failure."""
+        return DIAGNOSES[kind]
+
+    @staticmethod
+    def cases(reports: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Every case of the ``reports`` (newest first) with the ``kinds`` of its failures.
+
+        A case that ran several times counts once, as failed if it failed at least every second
+        time. So ten runs of the same case do not look like ten pieces of evidence.
+        """
+        cases: dict[tuple, dict[str, Any]] = {}
+        for report in reports:  # Newest first, so the newest answer is the example.
+            diagnoses = {d["test_name"]: d for d in diagnose_run(report)}
+            for result in _baseline(report):
+                key = (report["function_id"], result["test_name"], repr(result["input"]))
+                metadata = result.get("metadata") or {}
+                case = cases.setdefault(
+                    key,
+                    {
+                        "function_id": report["function_id"],
+                        "test_name": result["test_name"],
+                        "tags": metadata.get("tags") or [],
+                        "type": metadata.get("type"),
+                        "expected": _label(result["expected_output"]),
+                        "ran": 0,
+                        "kinds": Counter(),
+                    },
+                )
+                case["ran"] += 1
+                if result["test_name"] in diagnoses:
+                    case["kinds"][diagnoses[result["test_name"]]["kind"]] += 1
+
+        for case in cases.values():
+            case["failed"] = 2 * sum(case["kinds"].values()) >= case["ran"]
+        return list(cases.values())
 
     @staticmethod
     def _diagnoses(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -855,6 +855,7 @@ export const deleteBudget = async (id: number) => {
 
 /** Files to download. The browser sends the session along. */
 export const reportUrl = () => '/api/v1/reports?format=html'
+export const periodReportUrl = (days: number) => `/api/v1/reports/period?format=html&days=${days}`
 export const poolExportUrl = (name: string, format: string) =>
   `/api/v1${poolPath(name)}/export?format=${format}`
 export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`
