@@ -5,12 +5,14 @@ an empty folder, without tools, that is not saved. Only the tasks of agent_tasks
 """
 
 import asyncio
+import ctypes
 import json
 import os
 import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Optional
@@ -33,10 +35,41 @@ _KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 # What a session with tools gets of the environment: no keys but those for the model itself.
 _KEPT_VARIABLES = re.compile(
     r"HOME|PATH|USER|LOGNAME|LANG|LC_\w+|SHELL|TERM|TMPDIR|TEMP|TMP|SYSTEMROOT|USERPROFILE|APPDATA"
-    r"|LOCALAPPDATA|COMSPEC|PATHEXT|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS|CLAUDE_CONFIG_DIR"
-    r"|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)",
+    r"|LOCALAPPDATA|COMSPEC|PATHEXT|HTTPS?_PROXY|NO_PROXY|NODE_EXTRA_CA_CERTS",
     re.IGNORECASE,
 )
+# How Claude Code reaches the model. The commands of the agent do not get these.
+_ACCESS = (
+    r"ANTHROPIC_\w+|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(OAUTH_TOKEN|USE_(?!POWERSHELL)\w+|SKIP_\w+_AUTH"
+    r"|CLIENT_(CERT|KEY\w*))|CLAUDE_GATEWAY_KEY_EXCHANGES"
+)
+# The accounts of a cloud, only for who uses Claude there.
+_CLOUDS = {
+    r"BEDROCK|MANTLE|ANTHROPIC_AWS": r"AWS_\w+",
+    r"VERTEX|ANTHROPIC_GOOGLE_CLOUD": (
+        r"GOOGLE_\w+|GCLOUD_PROJECT|CLOUD_ML_REGION|VERTEX_REGION_\w+"
+    ),
+    r"FOUNDRY": r"AZURE_\w+",
+}
+# Where other disks are, on WSL also those of Windows.
+_DISKS = ("/mnt", "/media", "/Volumes")
+
+
+def _access() -> dict[str, str]:
+    """The variables that Claude Code needs to reach the model."""
+    wanted = [_ACCESS]
+    for cloud, account in _CLOUDS.items():
+        used = (v for k, v in os.environ.items() if re.fullmatch(f"CLAUDE_CODE_USE_({cloud})", k))
+        if any(value.lower() not in ("", "0", "false", "no", "off") for value in used):
+            wanted.append(account)
+    return {k: v for k, v in os.environ.items() if re.fullmatch("|".join(wanted), k)}
+
+
+def _private_places(access: dict[str, str]) -> list[str]:
+    """What the agent must not read: the home folder, other disks, and files with a login."""
+    named = [value for value in access.values() if os.path.isabs(value) and os.path.exists(value)]
+    disks = [disk for disk in _DISKS if os.path.isdir(disk)]
+    return ["~/", *disks, *sorted({place for n in named for place in (n, os.path.realpath(n))})]
 
 
 class CodingAgentProvider(LLMProvider):
@@ -133,11 +166,12 @@ class ClaudeCodeProvider(CodingAgentProvider):
         """Do a job in ``folder`` with real tools. Returns the commands that ran and the answer.
 
         Files can be changed only in the folder. Commands run in the sandbox of Claude Code, which
-        must be available. They reach no network and cannot read the home folder. Raises
-        RuntimeError if the session did not end by itself.
+        must be available. They reach no network and cannot read the home folder, other disks or
+        the login. Raises RuntimeError if the session did not end by itself.
         """
         environment = {k: v for k, v in os.environ.items() if _KEPT_VARIABLES.fullmatch(k)}
-        environment.update(variables, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+        access = _access()
+        environment.update(access, **variables, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
         settings = {
             "sandbox": {
                 "enabled": True,
@@ -145,9 +179,13 @@ class ClaudeCodeProvider(CodingAgentProvider):
                 "autoAllowBashIfSandboxed": True,
                 "allowUnsandboxedCommands": False,
                 "network": {"allowedDomains": [], "strictAllowlist": True},
-                "filesystem": {"denyRead": ["~/"], "allowRead": [str(folder.parent)]},
+                "filesystem": {
+                    "denyRead": _private_places(access), "allowRead": [str(folder.parent)],
+                },
                 "credentials": {
-                    "envVars": [{"name": name, "mode": "deny"} for name in _KEYS],
+                    "envVars": [
+                        {"name": name, "mode": "deny"} for name in sorted({*_KEYS, *access})
+                    ],
                 },
             },
             # Every command, since the sandbox holds them all. A question that nobody answers
@@ -220,12 +258,36 @@ def _end_all_in(folder: Path):
         arguments = ["lsof", "-a", "-d", "cwd", "-t", "+D", str(folder)]
         found = subprocess.run(arguments, capture_output=True, text=True).stdout.split()
     else:
-        return
-    for number in {int(number) for number in found} - {os.getpid()}:
+        found = []
+    for number in {*map(int, found), *_sandboxed_for(folder)} - {os.getpid()}:
         try:
             os.kill(number, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
+
+
+def _sandboxed_for(folder: Path) -> list[int]:
+    """The programs of macOS whose sandbox lets them write in the folder, but not beside it.
+
+    That holds for what the agent started, also if it went to another folder or left its process
+    group. On Linux the sandbox ends with everything in it.
+    """
+    check = getattr(ctypes.CDLL(None), "sandbox_check", None) if sys.platform == "darwin" else None
+    if check is None:
+        return []
+    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]  # And more, as in printf().
+    by_path = 1 | 0x40000000  # The second part: do not log it.
+
+    def may_write(number: int, path: Path) -> bool:
+        name = ctypes.c_char_p(os.fsencode(path))
+        return check(number, b"file-write-data", by_path, name) == 0
+
+    listed = subprocess.run(["ps", "-Ao", "pid="], capture_output=True, text=True).stdout.split()
+    return [
+        number for number in map(int, listed)
+        if check(number, None, 0) == 1 and may_write(number, folder)
+        and not may_write(number, folder.parent)
+    ]  # fmt: skip
 
 
 def _run_to_end(

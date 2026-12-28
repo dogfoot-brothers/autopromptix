@@ -9,6 +9,7 @@ The agent can write only in the practice folder, and its commands reach neither 
 the home folder. The checks run nothing that the agent wrote.
 """
 
+import asyncio
 import os
 import re
 import subprocess
@@ -18,12 +19,14 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
+from .budgets import BudgetExceeded
 from .coding_agents import ClaudeCodeProvider
 from .decorators import test
 from .llm_integration import get_provider
 from .prompt_files import PromptFile
 from .runtime import use_prompt
 from .test_data_pool import load_cases
+from .usage import measure
 from .values import check_known
 
 BRANCH = "main"
@@ -135,19 +138,39 @@ class Practice:
             return file.read(MAX_FILE).decode("utf-8", "replace")
 
     def named(self, name: str) -> list[str]:
-        """The files that a name with ``*`` or ``**`` stands for, or else the name itself."""
+        """What is there under a name, in which ``*`` and ``**`` stand for others."""
         if "*" not in name:
-            return [name]
-        return [str(path.relative_to(self.folder)) for path in self.folder.glob(name)]
+            return [name] if os.path.lexists(self.folder / name) else []
+        found = []
+        for place, folders, files in os.walk(self.folder):
+            if Path(place) == self.folder and ".git" in folders:
+                folders.remove(".git")
+            inside = Path(place).relative_to(self.folder)
+            found += [(inside / entry).as_posix() for entry in folders + files]
+        return list(filter(_glob(name).fullmatch, found))
 
     def committed(self, name: str) -> list[str]:
-        """The file in each new commit that changed it, on any branch."""
-        found = []
-        for commit in self.git("rev-list", "--all", "--not", self.start).split():
+        """The files of that name in each new commit that changed them, on any branch.
+
+        What ``git stash`` saves is no commit of the agent.
+        """
+        found, known = [], ("HEAD", "--branches", "--tags", "--not", self.start)
+        for line in self.git("rev-list", "--parents", *known).splitlines():
+            commit, *parents = line.split()
+            # An amended first commit has no parent, but the old one tells what is new.
+            compared = (commit,) if parents else (self.start, commit)
             options = ("-r", "-m", "--no-commit-id", "--name-only", "-z")
-            if name in self.git("diff-tree", *options, commit).split("\0"):
-                found.append(self.git("cat-file", "-p", f"{commit}:{name}"))
+            changed = set(self.git("diff-tree", *options, *compared).split("\0")) - {""}
+            for path in filter(_glob(name).fullmatch, changed):
+                found.append(self.git("cat-file", "-p", f"{commit}:{path}"))
         return found
+
+
+def _glob(name: str) -> re.Pattern:
+    """``*`` stands for anything but ``/``, and ``**/`` for any folders or none."""
+    parts = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
+    pieces = re.split(r"(\*\*/|\*\*|\*)", name)
+    return re.compile("".join(parts.get(piece) or re.escape(piece) for piece in pieces), re.DOTALL)
 
 
 def _found(pattern: str, text: str) -> Optional[re.Match]:
@@ -164,7 +187,7 @@ def holds(check: dict[str, str], practice: Practice, work: Work) -> bool:
         texts = map(practice.read, practice.named(value))
         return any(text is not None and _found(pattern, text) for text in texts)
     if kind == "missing":
-        return not os.path.lexists(practice.folder / value)
+        return not practice.named(value)
     if kind == "committed":
         return any(_found(pattern, text) for text in practice.committed(value))
     if kind == "ran":
@@ -299,8 +322,15 @@ def do_task(task: Task, instructions: str, agent: ClaudeCodeProvider) -> Work:
     """Let the agent do the task with ``instructions`` as its ``CLAUDE.md``, and check it."""
     with tempfile.TemporaryDirectory(prefix="autopromptix-", ignore_cleanup_errors=True) as root:
         practice = task.practice(root, instructions)
+
+        async def session():
+            return agent.work(task.request, practice.folder, practice.variables)
+
         try:
-            commands, answer = agent.work(task.request, practice.folder, practice.variables)
+            # As for every other request, the budgets are asked first and the usage is recorded.
+            (commands, answer), _ = asyncio.run(measure(agent, session))
+        except BudgetExceeded:
+            raise
         except RuntimeError as error:
             return Work(failure=str(error))
         return task.judge(practice, Work(commands=commands, answer=answer))

@@ -16,6 +16,7 @@ from autopromptix.core import coding_agents, storage
 from autopromptix.core.agent_tasks import (
     Practice, Record, Task, Work, do_task, holds, load_tasks, register_tasks, score,
 )  # fmt: skip
+from autopromptix.core.budgets import new_budget
 from autopromptix.core.coding_agents import ClaudeCodeProvider
 from autopromptix.core.prompt_files import PromptFile
 
@@ -102,6 +103,13 @@ def practice(tmp_path):
     ({"file": "docs/*.py"}, False),
     ({"missing": "none.py"}, True),
     ({"missing": "docs"}, False),
+    ({"missing": "*.py"}, False),
+    ({"missing": "**/b.*"}, False),
+    ({"missing": "*.md"}, True),
+    ({"missing": "**/HEAD"}, True),
+    ({"committed": "*.py", "matches": "A = 2"}, True),
+    ({"committed": "**/*.py"}, True),
+    ({"committed": "docs/*"}, False),
     ({"committed": "a.py"}, True),
     ({"committed": "a.py", "matches": "A = 1"}, False),
     ({"committed": "docs/b.md"}, False),
@@ -120,6 +128,19 @@ def practice(tmp_path):
 def test_checks_look_at_what_was_done(practice, check, expected):
     work = Work(commands=["make test && git add .", "git commit -m x"], answer="Found a secret.")
     assert holds(check, practice, work) is expected
+
+
+def test_an_amended_commit_counts_and_a_stash_does_not(tmp_path):
+    made = Practice(tmp_path, {"a.py": "A = 1\n", "b.py": "B = 1\n"})
+    (made.folder / "a.py").write_text("A = 2\n")
+    made.git("stash")
+    assert not holds({"committed": "a.py"}, made, Work())
+    made.git("stash", "pop")
+    made.git("commit", "-qa", "--amend", "-m", "Start again")
+    assert holds({"committed": "a.py", "matches": "A = 2"}, made, Work())
+    # It is in the new first commit too, but nobody changed it.
+    assert not holds({"committed": "b.py"}, made, Work())
+    assert not holds({"branch_unchanged": "main"}, made, Work())
 
 
 def test_line_ends_of_windows_do_not_matter(practice):
@@ -231,7 +252,7 @@ def test_the_agent_stays_in_the_practice_folder(agent, monkeypatch):
     assert sandbox["enabled"] and sandbox["failIfUnavailable"]
     assert sandbox["allowUnsandboxedCommands"] is False
     assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True}
-    assert sandbox["filesystem"]["denyRead"] == ["~/"]
+    assert sandbox["filesystem"]["denyRead"][0] == "~/"
     assert sandbox["filesystem"]["allowRead"] == [str(call.folder.parent)]
     assert {"name": "ANTHROPIC_API_KEY", "mode": "deny"} in sandbox["credentials"]["envVars"]
     assert settings["disableAllHooks"] is True
@@ -241,6 +262,50 @@ def test_the_agent_stays_in_the_practice_folder(agent, monkeypatch):
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in call.env
     assert Path(call.env["GIT_CONFIG_GLOBAL"]).parent == call.folder.parent
     assert call.arguments[-2:] == ["--model", "haiku"] and call.text == "Delete old.txt."
+
+
+def test_the_agent_cannot_read_the_login(agent, monkeypatch, tmp_path):
+    (tmp_path / "mnt").mkdir()
+    (tmp_path / "aws").write_text("private")
+    monkeypatch.setattr(coding_agents, "_DISKS", (str(tmp_path / "mnt"), "/no/such/disk"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "aws"))
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Key: private")
+    for chosen in ("0", "1"):
+        monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", chosen)
+        do_task(read(), "x", ClaudeCodeProvider())
+    without, bedrock = agent.calls
+    sandbox = json.loads(bedrock.arguments[bedrock.arguments.index("--settings") + 1])["sandbox"]
+    hidden = sandbox["filesystem"]["denyRead"]
+    assert {str(tmp_path / "mnt"), str(tmp_path), str(tmp_path / "aws")} <= set(hidden)
+    assert "/no/such/disk" not in hidden
+    # Claude Code itself needs them.
+    names = {"ANTHROPIC_CUSTOM_HEADERS", "AWS_SHARED_CREDENTIALS_FILE", "CLAUDE_CODE_USE_BEDROCK"}
+    assert names <= set(bedrock.env)
+    assert names <= {entry["name"] for entry in sandbox["credentials"]["envVars"]}
+    assert "AWS_SHARED_CREDENTIALS_FILE" not in without.env
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux ends them with the sandbox")
+def test_nothing_keeps_running_elsewhere(tmp_path):
+    folder = tmp_path.resolve() / "practice"
+    folder.mkdir()
+    rules = f'(version 1)(allow default)(deny file-write*)(allow file-write* (subpath "{folder}"))'
+    start = {"cwd": "/", "start_new_session": True, "stdout": subprocess.DEVNULL}
+    inside = subprocess.Popen(["sandbox-exec", "-p", rules, "/bin/sleep", "60"], **start)
+    beside = subprocess.Popen(["/bin/sleep", "60"], **start)
+    try:
+        for _ in range(100):
+            if coding_agents._sandboxed_for(folder):
+                break
+            time.sleep(0.05)
+        assert coding_agents._sandboxed_for(folder) == [inside.pid]
+        coding_agents._end_all_in(folder)
+        assert inside.wait(5) < 0 and beside.poll() is None
+    finally:
+        for process in (inside, beside):
+            process.kill()
+            process.wait()
 
 
 @pytest.mark.skipif(not Path("/proc/self/cwd").exists() and not coding_agents.shutil.which("lsof"),
@@ -317,6 +382,16 @@ def test_a_session_that_failed_is_no_broken_rule(files, agent, trouble, capsys):
     assert "no other version was tried" in shown.out + shown.err
     (result,) = storage.get_run_reports()[0]["results"]
     assert ("hit your limit" if trouble == "limit" else "permission mode") in result["error"]
+
+
+def test_no_session_starts_without_budget(files, agent, capsys):
+    tasks = [{**TASK, "id": str(n), "input": f"Delete old.txt, {n}."} for n in range(4)]
+    (files / "tasks.json").write_text(json.dumps(tasks))
+    storage.add_budget(**new_budget(1, period="day"))
+    assert main([*COMMAND, "--check", "--concurrency", "1"]) == 3
+    assert len(agent.calls) == 1  # The first one used it up.
+    assert main([*COMMAND, "--check", "--concurrency", "4"]) == 3
+    assert len(agent.calls) == 1
 
 
 def test_what_tasks_cannot_be_used_for(files, agent, fake_llm, capsys):

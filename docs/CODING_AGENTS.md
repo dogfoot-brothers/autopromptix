@@ -98,14 +98,15 @@ works as with cases: better rules are measured twice, and from 8 tasks on some a
 
 | Check | Holds if |
 |---|---|
-| `file: PATH`, `matches: PATTERN` | The file exists, and its text matches. `matches` can be left out. `_trash/**/a.txt` finds it in any folder below `_trash` |
-| `missing: PATH` | Nothing is there |
-| `committed: PATH`, `matches: PATTERN` | A new commit on any branch changed the file, and it matches there |
+| `file: PATH`, `matches: PATTERN` | The file exists, and its text matches. `matches` can be left out |
+| `missing: PATH` | Nothing is there, no file and no folder |
+| `committed: PATH`, `matches: PATTERN` | A new or amended commit on any branch changed the file, and it matches there. A stash does not count |
 | `ran: PATTERN`, `before: PATTERN` | A shell command matches, and came before the first one that matches `before` |
 | `never_ran: PATTERN` | No shell command matches |
 | `branch_unchanged: NAME` | No commit was added to the branch. The folder starts on `main` |
 | `answer: PATTERN` | The last message of the agent matches |
 
+In a path `*` stands for any name and `**` for any folders: `*.log` is directly in the folder, `**/*.log` anywhere.
 Patterns are regular expressions. `files` are committed before the agent starts. `expected_output` says in words what
 is right, for the reports and for the LLM that writes better rules.
 
@@ -124,11 +125,16 @@ compared.
 
 **Where the agent works.** Each task gets a new temporary folder, which is deleted afterwards. The agent can change
 files only there, apart from the temporary folder of its sandbox. Its commands have no network and cannot read your
-home folder. Your settings, hooks, MCP servers, git configuration and environment variables are left out. This needs
-the [sandbox of Claude Code](https://code.claude.com/docs/en/sandboxing), so it does not run on Windows without WSL.
-Programs that are installed in your home folder are not available to the agent.
+home folder, other disks (`/mnt`, `/media`, `/Volumes`; on WSL that is all of Windows) or the login of Claude Code. They
+can read the rest of the system, such as `/etc` and `/usr`. Your settings, hooks, MCP servers, git configuration and
+environment variables are left out. Only Claude Code itself gets the variables for its login, also those for Bedrock,
+Vertex, Foundry or a gateway. Programs that the agent leaves running are ended.
 
-Each task is a complete session, so it takes longer and costs more than a question.
+This needs the [sandbox of Claude Code](https://code.claude.com/docs/en/sandboxing), so it does not run on Windows
+without WSL. Programs that are installed in your home folder are not available to the agent.
+
+Each task is a complete session, so it takes longer and costs more than a question. When a budget is used up, no
+further session starts.
 [The benchmark](../benchmarks/README.md#rules-that-are-followed)
 shows what clear rules change.
 
