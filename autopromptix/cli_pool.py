@@ -261,9 +261,24 @@ def generate(args) -> int:
     pool = test_data_manager.require_pool(args.name)
     proposal = pool_assistant.generate(pool, args.count, args.function, args.instructions)
     print(proposal["message"], file=sys.stderr)
-    cases = proposal["cases"]
     if proposal["is_mock"]:
         return 2
+    return _offer(args, pool, proposal["cases"], "Generated cases")
+
+
+def from_calls(args) -> int:
+    from .cli import load_target  # It imports this module.
+
+    for target in args.load:
+        load_target(target)
+    pool = test_data_manager.require_pool(args.name)
+    proposal = pool_assistant.from_calls(pool, args.count, args.function, args.failed)
+    print(proposal["message"], file=sys.stderr)
+    return _offer(args, pool, proposal["cases"], "Cases from calls")
+
+
+def _offer(args, pool: TestDataPool, cases: list[dict[str, Any]], what: str) -> int:
+    """Write the proposed cases to a file, ask about each one, or only show them."""
     if args.output:
         lines = "".join(to_json(case) + "\n" for case in cases)
         Path(args.output).write_text(lines, encoding="utf-8")
@@ -282,7 +297,7 @@ def generate(args) -> int:
     if not accepted:
         print("Nothing was accepted")
         return 0
-    with _edit(args, f"Generated cases accepted: {len(accepted)}", pool.version) as pool:
+    with _edit(args, f"{what} accepted: {len(accepted)}", pool.version) as pool:
         for case in accepted:
             add_case(pool, case)
     return _saved(pool, f"Added {len(accepted)} cases")
@@ -432,14 +447,22 @@ def add_commands(commands):
     p.add_argument("--min-cases", type=int, default=MIN_CASES, help="default: %(default)s")
     p.add_argument("--json", action="store_true")
 
-    p = action("generate", generate, "let the LLM propose new cases", changes=True)
-    p.add_argument("--count", type=int, default=10, help="default: %(default)s")
-    p.add_argument("--load", action="append", default=[], metavar="FILE_OR_MODULE",
-                   help="import the function that is tested, for its prompt")  # fmt: skip
-    p.add_argument("--function", metavar="ID", help="default: the loaded one that uses the pool")
-    p.add_argument("--instructions", default="", help="what the cases should be about")
-    p.add_argument("--review", action="store_true", help="ask about each case, then add it")
-    p.add_argument("--output", metavar="FILE", help="write them as JSON Lines, to be edited")
+    for name, run, text, why in (
+        ("generate", generate, "let the LLM propose new cases", "for its prompt"),
+        ("from-calls", from_calls, "propose cases from recorded calls, without an LLM",
+         "for the names of its arguments"),
+    ):  # fmt: skip
+        p = action(name, run, text, changes=True)
+        p.add_argument("--count", type=int, default=10, help="default: %(default)s")
+        p.add_argument("--load", action="append", default=[], metavar="FILE_OR_MODULE",
+                       help=f"import the function that is tested, {why}")  # fmt: skip
+        p.add_argument("--function", metavar="ID", help="default: the one that uses the pool")
+        if name == "generate":
+            p.add_argument("--instructions", default="", help="what the cases should be about")
+        else:
+            p.add_argument("--failed", action="store_true", help="only calls that raised an error")
+        p.add_argument("--review", action="store_true", help="ask about each case, then add it")
+        p.add_argument("--output", metavar="FILE", help="write them as JSON Lines, to be edited")
 
     p = action("classify", classify, "propose categories and tags", changes=True)
     p.add_argument("--method", choices=METHODS, default="auto",

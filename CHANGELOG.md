@@ -26,6 +26,7 @@ incompatible changes.
 - Test cases from files and functions, `concurrency`, optimization of several prompts at once
 - Test data pools: edit cases, versions, import and export, templates, quality check for CI, and
   priorities. Cases proposed by an LLM enter a pool only when somebody accepts them
+- Test cases from recorded calls, with errors and unusual inputs first: `autopromptix pool from-calls`
 - Webhooks, batch requests, a read-only GraphQL endpoint, an OpenAPI description, API versions
 - GitHub Action, Jenkins step, Kubernetes manifests, Compose file for teams
 - The dashboard can be installed as an app, works on phones and shows notifications
@@ -33,6 +34,8 @@ incompatible changes.
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
 - Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
+- Suggestions from ordinary calls and comparisons: repeated inputs, long prompts without prompt cache, time lost
+  outside the LLM, requests one after the other, and models that do as well for less
 - Scorers by name: `exact`, `contains` and `json`. `autopromptix improve` chooses one that fits the expected
   outputs
 - [Benchmarks](benchmarks/README.md): how often the search adopts a prompt that is no better, what a better
@@ -47,7 +50,8 @@ incompatible changes.
   worse on them is not adopted. `holdout` and `--holdout` change the share
 - Rating of how far a score can be trusted, `repeat` for test cases, a diagnosis for each failed case,
   failure patterns, comparison of prompts and models per scenario, suggestions to tidy up a prompt,
-  and monitoring of ordinary calls with alerts ([docs/MONITORING.md](docs/MONITORING.md))
+  and monitoring of ordinary calls with alerts, also for a jump in their tokens and for budgets of
+  their own that only warn ([docs/MONITORING.md](docs/MONITORING.md))
 - Configuration through environment variables, `.env.example`
 - Python and frontend tests, API reference, deployment guide
 - A guided start, guides for the usual tasks, a Python reference made from the docstrings, more
@@ -60,6 +64,7 @@ incompatible changes.
 - The improver replaced prompts with unrelated ones
 - Creating test pools over the API, and the Anthropic provider, always failed
 - The server did not run on Python 3.12
+- Creating the SQLite database took so long on a slow disk that the first live connection failed
 - The Docker image lacked the package and the dashboard, and the API port was not published
 - CI referred to missing tests, scripts and files
 - Methods of the same name in two classes were mixed up

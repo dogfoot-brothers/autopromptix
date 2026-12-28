@@ -319,6 +319,23 @@ describe('Proposals', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
+  it('takes cases from recorded calls', async () => {
+    mocks.casesFromCalls.mockResolvedValue({
+      cases: [{ input: 'Eve', expected_output: 'Hi Eve', type: 'test_cases', tags: ['from-calls'] }],
+      message: '1 proposed from 5 recorded calls of app.greet.',
+      function_id: 'app.greet',
+    })
+    await open('From calls')
+    await userEvent.click(screen.getByRole('checkbox', { name: /Only calls that raised/ }))
+    await userEvent.type(screen.getByLabelText(/^Function/), 'app.greet')
+    await userEvent.click(screen.getByRole('button', { name: 'Look at calls' }))
+    expect(mocks.casesFromCalls).toHaveBeenCalledWith('greet', 10, 'app.greet', true)
+    expect(await screen.findByText(/1 proposed from 5/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Accept proposal 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add 1 accepted' }))
+    expect(mocks.changePoolCases.mock.calls[0][1].note).toBe('Cases from calls accepted: 1')
+  })
+
   it('changes only the categories that are accepted', async () => {
     const change = (id: string) => ({
       id,

@@ -16,6 +16,7 @@ import { useAttempt, useLoad } from '../hooks'
 import { useSession } from '../session'
 import { LineChart } from './ScoreChart'
 import { Column, DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
+import { Spent, STATES } from './UsageBudgets'
 
 const PERIODS = [
   { minutes: 60, label: 'Last hour' },
@@ -90,7 +91,7 @@ const Monitoring: React.FC = () => {
       refreshSoon()
     })
     socket.on('event', ({ event }: { event: string }) => {
-      if (event.startsWith('alert.')) refresh.current()
+      if (event.startsWith('alert.') || event.startsWith('budget.')) refresh.current()
     })
     return () => {
       window.clearTimeout(timer)
@@ -202,6 +203,32 @@ const Monitoring: React.FC = () => {
           Each function is compared with its own past: the last {limits.recent} calls with at least{' '}
           {limits.past} before them. Only {limits.failures_in_a_row} failures in a row count sooner.
         </Typography>
+      </Section>
+
+      <Section title="Cost of ordinary calls">
+        {(overview.budgets ?? []).length === 0 ? (
+          <Typography color="text.secondary">
+            No limit is set. An admin can add a budget for ordinary calls on the page{' '}
+            <Link component={RouterLink} to="/usage">
+              Usage
+            </Link>
+            . It warns and stops nothing.
+          </Typography>
+        ) : (
+          <DataTable
+            label="Budgets for ordinary calls"
+            rows={overview.budgets ?? []}
+            rowKey={(budget) => String(budget.id)}
+            columns={[
+              { label: 'Budget', longText: true, value: (budget) => budget.description },
+              { label: 'Used', value: (budget) => <Spent budget={budget} /> },
+              {
+                label: 'State',
+                value: ({ state }) => <Chip size="small" variant="outlined" {...STATES[state]} />,
+              },
+            ]}
+          />
+        )}
       </Section>
 
       {total.calls > 0 && (

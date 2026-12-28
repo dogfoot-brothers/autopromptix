@@ -1,9 +1,12 @@
-"""Limits for the tokens or the money that testing may use.
+"""Limits for the tokens or the money that testing may use, and that calls should use.
 
 A budget holds for one run, a day or a month (UTC), for everything or one function.
 It is checked before every LLM call that AutoPromptix makes for a test, a judge, an
 improvement or an optimization. Ordinary calls of decorated functions are neither
 counted nor stopped: a budget for testing must not break an application.
+
+A budget that covers ``calls`` is for those. It only sends alerts, from the server
+that watches the calls, and never stops anything.
 """
 
 import logging
@@ -21,6 +24,8 @@ UNITS = ("tokens", "cost")
 # What to do when the use of tokens or their price is unknown.
 UNKNOWN = ("stop", "allow")
 DEFAULT_WARN_AT = 0.8
+# What a budget is for: testing, or the ordinary calls of an application.
+TESTS, CALLS = COVERS = ("tests", "calls")
 
 # Purpose of calls that have nothing to do with testing.
 ORDINARY = "call"
@@ -39,12 +44,14 @@ def new_budget(
     function_id: Any = "",
     warn_at: Any = DEFAULT_WARN_AT,
     unknown_usage: Any = "stop",
+    covers: Any = TESTS,
 ) -> dict[str, Any]:
     """The columns of a budget from user input. Raises ValueError."""
     for name, value, known in (
         ("unit", unit, UNITS),
         ("period", period, PERIODS),
         ("unknown_usage", unknown_usage, UNKNOWN),
+        ("covers", covers, COVERS),
     ):
         if value not in known:
             raise ValueError(f"{name} must be one of: {', '.join(known)}")
@@ -54,14 +61,23 @@ def new_budget(
         raise ValueError("warn_at must be greater than 0 and at most 1")
     if function_id is not None and not isinstance(function_id, str):
         raise ValueError("function_id must be a string")
+    if covers == CALLS and period == "run":
+        raise ValueError("A budget for ordinary calls holds for a day or a month, not for a run")
     return {
         "amount": float(amount),
         "unit": unit,
         "period": period,
         "function_id": function_id or "",
         "warn_at": float(warn_at),
-        "unknown_usage": unknown_usage,
+        # Nothing is stopped for ordinary calls, so it does not matter there.
+        "unknown_usage": "allow" if covers == CALLS else unknown_usage,
+        "covers": covers,
     }
+
+
+def is_for_calls(budget: Row) -> bool:
+    # Budgets from before there was a choice have no value. They are for testing.
+    return budget.get("covers") == CALLS
 
 
 def format_amount(amount: float, unit: str) -> str:
@@ -73,6 +89,8 @@ def describe(budget: Row) -> str:
     if budget["period"] == "limit":  # See Usage.limit.
         return f"{format_amount(budget['amount'], budget['unit'])} set for this work"
     whom = budget["function_id"] or "all functions"
+    if is_for_calls(budget):
+        whom = f"ordinary calls of {whom}"
     return f"{format_amount(budget['amount'], budget['unit'])} per {budget['period']} for {whom}"
 
 
@@ -112,7 +130,8 @@ class Budgets:
         if budget is None:
             return None
         names = ("amount", "unit", "period", "function_id", "warn_at", "unknown_usage")
-        values = new_budget(**{**{name: budget[name] for name in names}, **changes})
+        old = {**{name: budget[name] for name in names}, "covers": budget.get("covers") or TESTS}
+        values = new_budget(**{**old, **changes})
         alerts = {"warned_for": "", "exceeded_for": ""}
         self._storage.update_budget(budget_id, {}, {**values, **alerts})
         return self.get(budget_id)
@@ -129,6 +148,7 @@ class Budgets:
         found = []
         for budget in reversed(self._storage.get_budgets()):
             entry = {k: v for k, v in budget.items() if k not in ("warned_for", "exceeded_for")}
+            entry["covers"] = CALLS if is_for_calls(budget) else TESTS
             entry.update(description=describe(budget), spent=None, unknown=False, state="ok")
             if budget["period"] != "run":
                 spent, unknown = self._spent(budget, self._recorded(budget), prices)
@@ -142,6 +162,13 @@ class Budgets:
             found.append(entry)
         return found
 
+    def status_of_calls(self, function_id: Optional[str] = None) -> list[dict[str, Any]]:
+        """The status of the budgets for ordinary calls, of one function or of all."""
+        return [
+            b for b in self.status()
+            if is_for_calls(b) and (not function_id or b["function_id"] in ("", function_id))
+        ]  # fmt: skip
+
     # Checking --------------------------------------------------------------
 
     def _recorded(self, budget: Row) -> list[Row]:
@@ -153,7 +180,11 @@ class Budgets:
     @staticmethod
     def _spent(budget: Row, rows: Iterable[Row], prices: dict[str, Row]) -> tuple[float, bool]:
         """How much of the budget is used, and whether there is more that cannot be counted."""
-        rows = [r for r in rows if r["status"] != CACHED and r["purpose"] != ORDINARY]
+        for_calls = is_for_calls(budget)
+        rows = [
+            r for r in rows
+            if r["status"] != CACHED and (r["purpose"] == ORDINARY) == for_calls
+        ]  # fmt: skip
         if budget["unit"] == "cost":
             cost, complete = add_costs(rows, prices)
             return cost or 0.0, not complete
@@ -170,7 +201,7 @@ class Budgets:
             for limit in ledger.limits:
                 yield limit, ledger.rows(), ledger
         for budget in self._storage.get_budgets():
-            if budget["function_id"] not in ("", function_id):
+            if budget["function_id"] not in ("", function_id) or is_for_calls(budget):
                 continue
             if budget["period"] != "run":
                 yield budget, self._recorded(budget), None
@@ -214,6 +245,15 @@ class Budgets:
         except Exception:
             logger.exception("The budgets could not be checked")
 
+    def check_calls(self):
+        """Send the alerts that are due for ordinary calls. Whoever watches them calls this."""
+        budgets = [b for b in self._storage.get_budgets() if is_for_calls(b)]
+        prices = self._storage.get_prices() if budgets else {}
+        for budget in budgets:
+            spent, _ = self._spent(budget, self._recorded(budget), prices)
+            if spent >= budget["amount"] * budget["warn_at"]:
+                self._alert(budget, spent, None)
+
     def _alert(self, budget: Row, spent: float, ledger: Optional[Ledger]):
         exceeded = spent >= budget["amount"]
         column = "exceeded_for" if exceeded else "warned_for"
@@ -232,9 +272,12 @@ class Budgets:
         text = f"The {name} is used up: {used}."
         if not exceeded:
             text = f"{spent / budget['amount']:.0%} of the {name} is used: {used}."
+        elif is_for_calls(budget):
+            text += " The calls go on."
         data = {
             "budget_id": budget.get("id"),
             "function_id": budget["function_id"] or None,
+            "covers": CALLS if is_for_calls(budget) else TESTS,
             "period": budget["period"],
             "unit": budget["unit"],
             "amount": budget["amount"],
