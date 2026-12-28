@@ -52,8 +52,13 @@ def _input_of_call(call: dict[str, Any], func: Optional[Callable], is_method: bo
     tells which argument they belong to.
     """
     args, kwargs = json.loads(call["args"] or "[]"), json.loads(call["kwargs"] or "{}")
+    converted = json.loads(call.get("converted") or "[]")
     if is_method:
         args = args[1:]  # The object. A test makes its own.
+        converted = [name for name in converted if name != 0]
+    if converted:
+        # For example a date: the function would get a text instead and fail.
+        raise ValueError("only the text of an argument was recorded")
     if _OBJECT.search(to_json([args, kwargs])):
         raise ValueError("only the address of an object was recorded")
     if func is None:
@@ -222,7 +227,9 @@ class PoolAssistant:
             text += f" {unknown} calls were left out, because no test case could repeat them."
             if func is None:
                 text += " Load the function, so that the names of its arguments are known."
-        personal = sum(bool(_PERSONAL.search(to_json(c["input"]))) for c in cases)
+        personal = sum(
+            bool(_PERSONAL.search(to_json([c["input"], c["expected_output"]]))) for c in cases
+        )
         if personal:
             text += (
                 f" {personal} seem to hold an e-mail address or a long number: remove personal "

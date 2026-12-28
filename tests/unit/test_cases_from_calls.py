@@ -2,6 +2,8 @@
 
 import json
 import sys
+from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -74,6 +76,9 @@ def test_methods_and_objects_without_a_value(pool):
     module = sys.modules[__name__]
     try:
         class Greeter:
+            def __str__(self):  # Recorded without an address.
+                return "greeter"
+
             @register(test_data_pool="greeter")
             def greet(self, name):
                 return f"Hi {name}"
@@ -128,6 +133,38 @@ def test_personal_data_is_pointed_out(pool):
     answer("Call 010-1234-5678")
     answer("Order 12 cups")
     assert "2 seem to hold an e-mail address" in pool_assistant.from_calls(pool)["message"]
+
+
+@pytest.mark.parametrize("reply", ["Ask ann@example.com", {"phone": "010-1234-5678"}])
+def test_personal_data_in_an_answer_is_pointed_out(pool, reply):
+    @register(test_data_pool="calls")
+    def answer(text):
+        return reply
+
+    answer("Who helps me?")
+    assert "1 seem to hold an e-mail address" in pool_assistant.from_calls(pool)["message"]
+
+
+def test_arguments_that_were_recorded_as_text_only(pool):
+    @register(test_data_pool="calls")
+    def year(day, prices=(), *, prompt="p"):
+        return str(day)[:4]
+
+    year(date(2026, 1, 2))
+    year(day=date(2026, 1, 3))
+    year("2026-01-04", prices=[{"apple": Decimal("1.5")}])
+    year("2026-01-05", prices=(1, 2.5, None))
+    proposal = pool_assistant.from_calls(pool)
+    assert inputs(proposal) == [{"day": "2026-01-05", "prices": [1, 2.5, None]}]
+    assert "3 calls were left out" in proposal["message"]
+
+    # Without the function, too. And a call from before this was recorded is taken as it is.
+    storage.log_execution("app.days", (date(2026, 1, 2),), {}, "x")
+    storage.backend.insert({"test_executions": [{
+        "timestamp": "2026-01-01 00:00:00", "function_id": "app.days", "args": '["2026-01-06"]',
+        "kwargs": "{}", "result": '"x"', "success": True,
+    }]})  # fmt: skip
+    assert inputs(pool_assistant.from_calls(Pool("days"))) == ["2026-01-06"]
 
 
 def test_functions_that_are_not_loaded():

@@ -3,12 +3,23 @@
 import json
 import math
 from dataclasses import fields, is_dataclass
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 
-def to_json(value: Any, indent: Optional[int] = None) -> str:
+def to_json(
+    value: Any, indent: Optional[int] = None, default: Callable[[Any], Any] = str
+) -> str:
     """JSON with readable non-ASCII text. Values JSON does not know become strings."""
-    return json.dumps(value, default=str, ensure_ascii=False, indent=indent)
+    return json.dumps(value, default=default, ensure_ascii=False, indent=indent)
+
+
+def is_json(value: Any) -> bool:
+    """Whether JSON knows ``value`` and everything in it."""
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def to_plain(value: Any) -> Any:

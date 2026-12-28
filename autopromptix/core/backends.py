@@ -22,6 +22,8 @@ TABLES: dict[str, dict[str, str]] = {
     "test_executions": {
         "function_id": "TEXT", "args": "TEXT", "kwargs": "TEXT", "result": "TEXT",
         "execution_time": "REAL", "success": "INTEGER",
+        # Positions and names of arguments that JSON does not know. Only their text is stored.
+        "converted": "TEXT",
     },
     "test_runs": {
         "run_id": "TEXT", "function_id": "TEXT", "initial_score": "REAL", "best_score": "REAL",
