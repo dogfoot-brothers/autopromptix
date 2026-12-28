@@ -11,7 +11,7 @@ Python package (`autopromptix/api/server.py`).
 | Optimize | Turn a request into a better prompt, with live progress |
 | Insights | What stands out, scores per day, download a report |
 | Monitoring | Ordinary calls as they happen, open problems, failures and time per function |
-| Usage | Tokens and cost of LLM calls per day, model, function and purpose; budgets and prices |
+| Usage | Tokens and cost of LLM calls per day, call, model, function or purpose; budgets and prices |
 | Team | Users and roles, and who did what |
 | Settings | Password, API tokens, webhooks |
 

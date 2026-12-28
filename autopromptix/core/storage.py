@@ -470,6 +470,12 @@ class StorageManager:
         where = _given(function_id=function_id)
         return self.backend.totals("llm_usage", by, COUNTED, where, since)
 
+    def get_requests(
+        self, function_id: Optional[str] = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """The newest LLM calls, of one function or of all, one by one."""
+        return self.backend.find("llm_usage", _given(function_id=function_id), limit=limit)
+
     def get_call_tokens(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
         """The tokens of the newest LLM calls inside ordinary calls. None: not reported."""
         where = {"function_id": function_id, "purpose": "call", "status": "ok"}

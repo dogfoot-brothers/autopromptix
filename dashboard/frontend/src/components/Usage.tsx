@@ -13,13 +13,16 @@ import UsageIcon from '@mui/icons-material/DataUsage'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   getUsage,
+  getUsageCalls,
   getUsageSuggestions,
+  UsageCall,
+  UsageCalls,
   usageReportUrl,
   UsageStatistics,
   UsageSummary,
 } from '../services/api'
-import { functionPath } from '../format'
-import { useLoad } from '../hooks'
+import { formatTime, functionPath } from '../format'
+import { useLoad, useUrlState } from '../hooks'
 import {
   daysBetween,
   formatCompact,
@@ -31,7 +34,7 @@ import {
 import StatTile from './StatTile'
 import { Budgets, Prices } from './UsageBudgets'
 import UsageChart from './UsageChart'
-import { Column, DataTable, ErrorAlert, Loading, PageHeader, Section } from './ui'
+import { Column, DataTable, DataTableProps, ErrorAlert, Loading, PageHeader, Section } from './ui'
 
 // More days would not leave a visible column for each.
 const PERIODS = [7, 30, 90]
@@ -45,6 +48,7 @@ const LOADERS = Object.fromEntries(
     },
   ]),
 )
+const CALL_LOADERS = Object.fromEntries(PERIODS.map((days) => [days, () => getUsageCalls(days)]))
 
 const seconds = (value: number | null) => (value === null ? '-' : `${value.toFixed(1)} s`)
 
@@ -56,41 +60,60 @@ const NUMBERS: Column<UsageSummary>[] = [
   { label: 'Average time', align: 'right', value: (row) => seconds(row.average_seconds) },
 ]
 
-interface BreakdownProps<Row> {
-  title: string
-  rows: Row[]
-  name: (row: Row) => string
-}
+const purposeOf = (row: { purpose: string }) => PURPOSES[row.purpose] ?? row.purpose
 
-const Breakdown = <Row extends UsageSummary>({ title, rows, name }: BreakdownProps<Row>) => (
-  <Section title={title}>
-    <DataTable
-      label={title}
-      rows={rows}
-      rowKey={name}
-      columns={[{ label: 'Name', longText: true, value: name }, ...NUMBERS]}
-    />
-  </Section>
+/** Up to 100 rows would push everything else far down. */
+const ScrollingTable = <Row,>(props: DataTableProps<Row>) => (
+  <Box
+    role="region"
+    aria-label={`${props.label}, scrollable`}
+    tabIndex={0}
+    sx={{ maxHeight: 400, overflow: 'auto' }}
+  >
+    <DataTable {...props} />
+  </Box>
 )
 
-const Daily: React.FC<{ usage: UsageStatistics }> = ({ usage }) => {
-  const [measure, setMeasure] = useState('tokens')
-  const days = new Map(usage.by_day.map((day) => [day.day, day]))
-  const cost = measure === 'cost'
+const named = <Row extends UsageSummary>(
+  label: string,
+  title: string,
+  rows: Row[],
+  name: (row: Row) => string,
+) => (
+  <ScrollingTable
+    label={label}
+    rows={rows}
+    rowKey={name}
+    columns={[{ label: title, longText: true, value: name }, ...NUMBERS]}
+  />
+)
 
-  const columns = daysBetween(usage.since, usage.until).map((day) => {
-    const row = days.get(day)
-    if (!row) return { day, value: 0, text: 'No calls', details: '' }
+interface MeasuredProps {
+  label: string
+  /** Oldest first. No `usage`: there were no calls. */
+  entries: { id: string; label: string; usage?: UsageSummary; details: string }[]
+  ends?: [string, string]
+}
+
+/** Columns of tokens or of the cost. */
+const MeasuredChart: React.FC<MeasuredProps> = ({ label, entries, ends }) => {
+  const [measure, setMeasure] = useState('tokens')
+  const cost = measure === 'cost'
+  const incomplete = entries.some(({ usage }) => usage && !usage.cost_complete)
+
+  const columns = entries.map(({ id, label, usage, details }) => {
+    if (!usage) return { id, label, value: 0, text: 'No calls', details }
     return {
-      day,
-      value: (cost ? row.cost : row.tokens) ?? 0,
-      text: cost ? `Cost: ${formatCost(row)}` : `${formatTokens(row.tokens)} tokens`,
-      details: `${formatTokens(row.calls)} calls`,
+      id,
+      label,
+      value: (cost ? usage.cost : usage.tokens) ?? 0,
+      text: cost ? `Cost: ${formatCost(usage)}` : `${formatTokens(usage.tokens)} tokens`,
+      details,
     }
   })
 
   return (
-    <Section title={cost ? 'Cost per day' : 'Tokens per day'}>
+    <>
       <TextField
         select
         size="small"
@@ -102,32 +125,169 @@ const Daily: React.FC<{ usage: UsageStatistics }> = ({ usage }) => {
         <MenuItem value="tokens">Tokens</MenuItem>
         <MenuItem value="cost">Cost</MenuItem>
       </TextField>
-      {cost && !usage.totals.cost_complete && (
+      {cost && incomplete && (
         <Typography variant="body2" color="text.secondary" gutterBottom>
           The cost of some calls is unknown and missing here.
         </Typography>
       )}
       <Box sx={{ mb: 2 }}>
         <UsageChart
-          label={`${cost ? 'Cost' : 'Tokens'} on each day from ${usage.since} to ${usage.until}`}
+          label={`${cost ? 'Cost' : 'Tokens'} ${label}`}
           columns={columns}
+          ends={ends}
           format={cost ? formatMoney : formatCompact}
         />
       </Box>
-      {/* Up to 90 rows would push everything else far down. */}
-      <Box
-        role="region"
-        aria-label="Usage per day, scrollable"
-        tabIndex={0}
-        sx={{ maxHeight: 320, overflow: 'auto' }}
-      >
-        <DataTable
-          label="Usage per day"
-          rows={[...usage.by_day].reverse()}
-          rowKey={(row) => row.day}
-          columns={[{ label: 'Day (UTC)', value: (row) => row.day }, ...NUMBERS]}
-        />
+    </>
+  )
+}
+
+const Daily: React.FC<{ usage: UsageStatistics }> = ({ usage }) => {
+  const days = new Map(usage.by_day.map((day) => [day.day, day]))
+  const entries = daysBetween(usage.since, usage.until).map((day) => {
+    const row = days.get(day)
+    const details = row ? `${formatTokens(row.calls)} LLM calls` : ''
+    return { id: day, label: day, usage: row, details }
+  })
+  return (
+    <>
+      <MeasuredChart
+        label={`on each day from ${usage.since} to ${usage.until}`}
+        entries={entries}
+      />
+      {named('Usage per day', 'Day (UTC)', [...usage.by_day].reverse(), (row) => row.day)}
+    </>
+  )
+}
+
+/** How often a call asked the LLM. */
+const requests = ({ calls, failed_calls, saved_calls }: UsageCall) =>
+  formatTokens(calls) +
+  (failed_calls > 0 ? ` (${failed_calls} failed)` : '') +
+  (saved_calls > 0 ? ` + ${saved_calls} from the cache` : '')
+
+const CALL_COLUMNS: Column<UsageCall>[] = [
+  {
+    label: 'Time',
+    value: (call) => (
+      <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+        {formatTime(call.timestamp)}
       </Box>
+    ),
+  },
+  {
+    label: 'Function',
+    longText: true,
+    value: (call) => (
+      <>
+        {call.function_id ? (
+          <Link component={RouterLink} to={functionPath(call.function_id)}>
+            {call.function_id}
+          </Link>
+        ) : (
+          'no function'
+        )}
+        <Typography variant="caption" color="text.secondary" component="div">
+          {[purposeOf(call), ...call.models].join(' · ')}
+        </Typography>
+      </>
+    ),
+  },
+  { label: 'LLM calls', align: 'right', value: requests },
+  { label: 'Input', align: 'right', value: (call) => formatTokens(call.input_tokens) },
+  { label: 'Output', align: 'right', value: (call) => formatTokens(call.output_tokens) },
+  { label: 'Cost', align: 'right', value: formatCost },
+  { label: 'LLM time', align: 'right', value: (call) => seconds(call.seconds) },
+]
+
+/** Every call by itself. `load` must keep its identity between renders. */
+const PerCall: React.FC<{ load: () => Promise<UsageCalls> }> = ({ load }) => {
+  const { data, error, reload } = useLoad(load)
+  if (error) return <ErrorAlert message={error} onRetry={reload} />
+  if (!data) return <Loading />
+  const { calls, more } = data
+  if (calls.length === 0) {
+    return (
+      <Typography color="text.secondary">
+        {more ? 'The newest call has too many LLM calls to be listed.' : 'No calls in this period.'}
+      </Typography>
+    )
+  }
+  return (
+    <>
+      <MeasuredChart
+        label={`of each of the newest ${calls.length} calls`}
+        ends={['Oldest', 'Newest']}
+        entries={[...calls].reverse().map((call) => ({
+          id: call.id,
+          label: formatTime(call.timestamp),
+          usage: call,
+          details: `${call.function_id ?? 'no function'}, ${purposeOf(call)}`,
+        }))}
+      />
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        A row is one call of a function with everything it asked the LLM. In test runs, scoring an
+        answer has its own row.
+        {more && ` Only the newest ${calls.length} calls are shown.`}
+      </Typography>
+      <ScrollingTable
+        label="Usage per call"
+        rows={calls}
+        rowKey={(call) => call.id}
+        columns={CALL_COLUMNS}
+      />
+    </>
+  )
+}
+
+const VIEWS = {
+  day: 'Per day',
+  call: 'Per call',
+  model: 'By model',
+  function: 'By function',
+  purpose: 'By purpose',
+}
+
+interface DetailsProps {
+  usage: UsageStatistics
+  days: number
+  priceChanges: number
+}
+
+/** One table, for which the reader chooses what a row stands for. */
+const Details: React.FC<DetailsProps> = ({ usage, days, priceChanges }) => {
+  const [chosen, setView] = useUrlState('by', 'day')
+  // The address can say anything.
+  const view = Object.keys(VIEWS).includes(chosen) ? chosen : 'day'
+  return (
+    <Section title="Details">
+      <TextField
+        select
+        size="small"
+        label="View"
+        value={view}
+        onChange={(event) => setView(event.target.value)}
+        sx={{ mb: 2, mr: 2, minWidth: 160 }}
+      >
+        {Object.entries(VIEWS).map(([name, title]) => (
+          <MenuItem key={name} value={name}>
+            {title}
+          </MenuItem>
+        ))}
+      </TextField>
+      {view === 'day' && <Daily usage={usage} />}
+      {/* The key loads the calls again, since their cost depends on the prices. */}
+      {view === 'call' && <PerCall key={priceChanges} load={CALL_LOADERS[days]} />}
+      {view === 'model' &&
+        named('Usage by model', 'Model', usage.by_model, (row) => row.model ?? 'unnamed')}
+      {view === 'function' &&
+        named(
+          'Usage by function',
+          'Function',
+          usage.by_function,
+          (row) => row.function_id ?? 'no function',
+        )}
+      {view === 'purpose' && named('Usage by purpose', 'Purpose', usage.by_purpose, purposeOf)}
     </Section>
   )
 }
@@ -229,30 +389,13 @@ const Usage: React.FC = () => {
       )}
 
       {usage.by_day.length === 0 ? (
-        <Section title="Tokens per day">
+        <Section title="Details">
           <Typography color="text.secondary">
             No LLM calls in this period. The mock provider does not count.
           </Typography>
         </Section>
       ) : (
-        <>
-          <Daily usage={usage} />
-          <Breakdown
-            title="By model"
-            rows={usage.by_model}
-            name={(row) => row.model ?? 'unnamed'}
-          />
-          <Breakdown
-            title="By function"
-            rows={usage.by_function}
-            name={(row) => row.function_id ?? 'no function'}
-          />
-          <Breakdown
-            title="By purpose"
-            rows={usage.by_purpose}
-            name={(row) => PURPOSES[row.purpose] ?? row.purpose}
-          />
-        </>
+        <Details usage={usage} days={data.days} priceChanges={priceChanges} />
       )}
 
       {/* The key loads the budgets again, since those in dollars depend on the prices. */}

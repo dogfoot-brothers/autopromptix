@@ -214,6 +214,7 @@ QUERIES = {
     "list_pool_versions": {"limit": INTEGER},
     "compare_pool_versions": {"from": INTEGER, "to": INTEGER},
     "get_usage": {"function_id": STRING, "days": INTEGER},
+    "usage_calls": {"function_id": STRING, "days": INTEGER, "limit": INTEGER},
     "usage_suggestions": {"function_id": STRING},
     "usage_report": {"format": STRING, "function_id": STRING, "days": INTEGER},
 }

@@ -1,5 +1,5 @@
 /** The usage page, and usage in a run's report. */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -51,6 +51,17 @@ const usage: api.UsageStatistics = {
   models_without_price: ['small'],
 }
 
+const call: api.UsageCall = {
+  ...summary,
+  id: 'a',
+  timestamp: '2026-01-07 10:00:00',
+  function_id: 'app.greet',
+  purpose: 'call',
+  run_id: null,
+  models: ['small'],
+  seconds: null,
+}
+
 const budget: api.Budget = {
   id: 7,
   amount: 100,
@@ -65,9 +76,14 @@ const budget: api.Budget = {
   state: 'warning',
 }
 
-const open = () =>
+const choose = async (view: string) => {
+  await userEvent.click(screen.getByLabelText('View'))
+  await userEvent.click(screen.getByRole('option', { name: view }))
+}
+
+const open = (address = '/usage') =>
   render(
-    <MemoryRouter initialEntries={['/usage']}>
+    <MemoryRouter initialEntries={[address]}>
       <SessionProvider>
         <App />
       </SessionProvider>
@@ -98,15 +114,63 @@ describe('Usage', () => {
     open()
     expect(await screen.findByText('1,000 input, 234 output')).toBeTruthy()
     expect(screen.getByText(/v1 is faster/)).toBeTruthy()
-    expect(within(screen.getByRole('table', { name: 'By model' })).getByText('small')).toBeTruthy()
-    expect(
-      within(screen.getByRole('table', { name: 'By function' })).getByText('no function'),
-    ).toBeTruthy()
-    expect(
-      within(screen.getByRole('table', { name: 'By purpose' })).getByText('Scoring'),
-    ).toBeTruthy()
+    for (const [view, name, text] of [
+      ['By model', 'Usage by model', 'small'],
+      ['By function', 'Usage by function', 'no function'],
+      ['By purpose', 'Usage by purpose', 'Scoring'],
+    ]) {
+      await choose(view)
+      expect(within(screen.getByRole('table', { name })).getByText(text)).toBeTruthy()
+      expect(screen.queryByRole('table', { name: 'Usage per day' })).toBeNull()
+    }
     const link = screen.getByRole('link', { name: 'Download report' })
     expect(link.getAttribute('href')).toContain('days=30')
+  })
+
+  it('shows every call by itself', async () => {
+    mocks.getUsageCalls.mockResolvedValue({
+      calls: [
+        { ...call, id: 'b', failed_calls: 1, saved_calls: 2, seconds: 2.5 },
+        { ...call, ...unknown, id: 'a', function_id: null, purpose: 'improver', models: [] },
+      ],
+      more: true,
+    })
+    open()
+    await screen.findByLabelText('View')
+    expect(mocks.getUsageCalls).not.toHaveBeenCalled()
+    await choose('Per call')
+    const table = await screen.findByRole('table', { name: 'Usage per call' })
+    expect(mocks.getUsageCalls).toHaveBeenLastCalledWith(30)
+    expect(within(table).getByRole('link', { name: 'app.greet' })).toBeTruthy()
+    expect(within(table).getByText('3 (1 failed) + 2 from the cache')).toBeTruthy()
+    expect(within(table).getByText('2.5 s')).toBeTruthy()
+    expect(within(table).getAllByText('unknown').length).toBe(2)
+    expect(screen.getByText(/Only the newest 2 calls/)).toBeTruthy()
+    // The newest is on the right.
+    const chart = screen.getByRole('img', { name: 'Tokens of each of the newest 2 calls' })
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(screen.getByRole('status').textContent).toContain('1,234 tokens')
+
+    await userEvent.click(screen.getByLabelText('Period'))
+    await userEvent.click(screen.getByRole('option', { name: '7 days' }))
+    await waitFor(() => expect(mocks.getUsageCalls).toHaveBeenLastCalledWith(7))
+  })
+
+  it.each([
+    [false, 'No calls in this period.'],
+    [true, 'The newest call has too many LLM calls to be listed.'],
+  ])('says why no call is listed (more: %s)', async (more, text) => {
+    mocks.getUsageCalls.mockResolvedValue({ calls: [], more })
+    open('/usage?by=call')
+    expect(await screen.findByText(text)).toBeTruthy()
+  })
+
+  it('starts with the view in the address, if there is such a view', async () => {
+    open('/usage?by=model')
+    expect(await screen.findByRole('table', { name: 'Usage by model' })).toBeTruthy()
+    cleanup()
+    open('/usage?by=toString')
+    expect(await screen.findByRole('table', { name: 'Usage per day' })).toBeTruthy()
   })
 
   it('never shows unknown usage as nothing', async () => {
@@ -176,7 +240,8 @@ describe('Usage', () => {
   })
 
   it('saves a price and computes the costs again', async () => {
-    open()
+    mocks.getUsageCalls.mockResolvedValue({ calls: [call], more: false })
+    open('/usage?by=call')
     expect(await screen.findByText('Without a price: small')).toBeTruthy()
     await userEvent.type(screen.getByLabelText(/Model/), 'small')
     await userEvent.type(screen.getByLabelText(/^Input/), '1.5')
@@ -191,6 +256,7 @@ describe('Usage', () => {
     })
     await waitFor(() => expect(mocks.getUsage).toHaveBeenCalledTimes(2))
     expect(mocks.getBudgets).toHaveBeenCalledTimes(2)
+    expect(mocks.getUsageCalls).toHaveBeenCalledTimes(2)
   })
 
   it('lets only admins change something', async () => {

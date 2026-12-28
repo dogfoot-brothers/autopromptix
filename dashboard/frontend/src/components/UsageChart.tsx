@@ -14,7 +14,9 @@ const GAP = 2
 const MAX_COLUMN = 24
 
 export interface Column {
-  day: string
+  id: string
+  /** The day or the time. */
+  label: string
   value: number
   /** The value in words, also when it is unknown. */
   text: string
@@ -23,14 +25,16 @@ export interface Column {
 
 interface Props {
   label: string
-  /** One for each day, oldest first. */
+  /** One for each day or call, oldest first. */
   columns: Column[]
+  /** Below the first and the last column, if their labels are too long for a phone. */
+  ends?: [string, string]
   /** For the axis. */
   format: (value: number) => string
 }
 
-/** A column for each day. The page also has to show the numbers in a table. */
-const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
+/** A column for each day or call. The page also has to show the numbers in a table. */
+const UsageChart: React.FC<Props> = ({ label, columns, ends, format }) => {
   const [active, setActive] = useState<number | null>(null)
   const { ref, width: total } = useWidth()
   const { palette } = useTheme()
@@ -55,7 +59,7 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
     )
   }
 
-  // The whole height of a day reacts, not only its column.
+  // The whole height reacts, not only its column.
   const pick = (event: React.MouseEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
     const position = ((event.clientX - box.left) / box.width) * total
@@ -92,10 +96,10 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
           </g>
         ))}
         {columns.map(
-          ({ day, value }, index) =>
+          ({ id, value }, index) =>
             value > 0 && (
               <path
-                key={day}
+                key={id}
                 d={shape(index, value)}
                 fill={line}
                 opacity={active === null || active === index ? 1 : 0.5}
@@ -103,10 +107,10 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
             ),
         )}
         <text x={LEFT} y={HEIGHT - 6} fontSize={12} fill={muted}>
-          {columns[0].day}
+          {ends ? ends[0] : columns[0].label}
         </text>
         <text x={total - RIGHT} y={HEIGHT - 6} textAnchor="end" fontSize={12} fill={muted}>
-          {columns[columns.length - 1].day}
+          {ends ? ends[1] : columns[columns.length - 1].label}
         </text>
       </svg>
       {shown && active !== null && (
@@ -137,7 +141,7 @@ const UsageChart: React.FC<Props> = ({ label, columns, format }) => {
             {shown.details}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
-            {shown.day}
+            {shown.label}
           </Typography>
         </Box>
       )}

@@ -784,6 +784,7 @@ class TestRunner:
             scope,
             purpose="function",
             test_name=case.id,
+            call_id=uuid.uuid4().hex,
             ledgers=(*scope.ledgers, ledger),
             refusals=refusals,
         )
@@ -808,7 +809,12 @@ class TestRunner:
         result.cached = any(row["status"] == CACHED for row in ledger.rows())
 
         if result.success and not refusals:
-            judge_scope = replace(function_scope, purpose="judge", ledgers=run.scope.ledgers)
+            judge_scope = replace(
+                function_scope,
+                purpose="judge",
+                call_id=uuid.uuid4().hex,
+                ledgers=run.scope.ledgers,
+            )
             try:
                 with working(judge_scope):
                     result.score, result.metadata["scoring"] = self._score(

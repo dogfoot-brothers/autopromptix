@@ -210,7 +210,7 @@ export interface Column<Row> {
   hideOnPhone?: boolean
 }
 
-interface DataTableProps<Row> {
+export interface DataTableProps<Row> {
   label: string
   columns: Column<Row>[]
   rows: Row[]

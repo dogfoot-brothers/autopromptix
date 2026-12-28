@@ -170,6 +170,25 @@ export interface UsageStatistics {
   models_without_price: string[]
 }
 
+/** All LLM calls of one call of a function, or a single one for other work. */
+export interface UsageCall extends UsageSummary {
+  id: string
+  timestamp: string
+  function_id: string | null
+  purpose: string
+  run_id: string | null
+  models: string[]
+  /** How long the LLM took, all requests together. */
+  seconds: number | null
+}
+
+export interface UsageCalls {
+  /** The newest first. */
+  calls: UsageCall[]
+  /** Whether there are older ones. */
+  more: boolean
+}
+
 export interface UsageSuggestion {
   function_id: string
   /** null: it comes from calls or a comparison. */
@@ -826,6 +845,9 @@ export const acceptAlert = async (id: number) => {
 
 export const getUsage = async (days: number) =>
   (await api.get<UsageStatistics>('/usage', { params: { days } })).data
+
+export const getUsageCalls = async (days: number) =>
+  (await api.get<UsageCalls>('/usage/calls', { params: { days } })).data
 
 export const getUsageSuggestions = async () =>
   (await api.get<{ suggestions: UsageSuggestion[] }>('/usage/suggestions')).data.suggestions

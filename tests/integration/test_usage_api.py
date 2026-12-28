@@ -78,6 +78,18 @@ def test_an_optimization_without_budget_left(client, function_id):
     assert response.status_code == 402 and "used up" in response.json["error"]
 
 
+def test_the_usage_of_each_call(client, function_id):
+    client.post(f"/api/functions/{function_id}/test", json={})
+    found = client.get("/api/usage/calls").json
+    assert found["calls"] and {entry["function_id"] for entry in found["calls"]} == {function_id}
+    total = client.get("/api/usage").json["totals"]
+    assert sum(entry["calls"] for entry in found["calls"]) == total["calls"]
+    assert sum(entry["tokens"] for entry in found["calls"]) == total["tokens"]
+    assert len(client.get("/api/usage/calls?limit=1").json["calls"]) == 1
+    assert client.get("/api/usage/calls?function_id=other").json == {"calls": [], "more": False}
+    assert client.get("/api/usage/calls?limit=many").status_code == 400
+
+
 def test_only_admins_change_prices_and_budgets(client):
     accounts.add_user("ann", PASSWORD, "admin")
     accounts.add_user("max", PASSWORD, "member")

@@ -70,7 +70,8 @@ TABLES: dict[str, dict[str, str]] = {
         "status": "TEXT", "calls": "INTEGER", "unknown": "INTEGER", "timed": "INTEGER",
         "duration": "DOUBLE PRECISION", "input_tokens": "INTEGER", "output_tokens": "INTEGER",
         "cached_tokens": "INTEGER", "cache_write_tokens": "INTEGER",
-        # Which call of a decorated function asked. NULL: none, or it was not recorded yet.
+        # The same for all requests of one call of a function. A request outside of such a call,
+        # for example to improve a prompt, has its own. NULL: from before this was recorded.
         "call_id": "TEXT",
     },
     "model_prices": {

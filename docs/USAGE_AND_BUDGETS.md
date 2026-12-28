@@ -81,15 +81,21 @@ Use the model name that `autopromptix usage` shows. Admins can also enter prices
 
 ## Statistics, reports and suggestions
 
-The page **Usage** shows tokens and cost per day, and by model, function and purpose. On the command
-line:
+The page **Usage** shows tokens and cost in one table. **View** chooses what a row is: a day, a call,
+a model, a function or a purpose. On the command line:
 
 ```bash
 autopromptix usage                            # the last 30 days, by model
-autopromptix usage --days 7 --by function     # or purpose, day
+autopromptix usage --days 7 --by function     # or purpose, day, call
 autopromptix usage --function app.answer --json
 autopromptix usage --output usage.html        # or .md, .csv, .json
 ```
+
+**Per call** lists the newest 100 calls. All that a function asked the LLM in one call is one row,
+in ordinary calls and in test runs, where scoring an answer has a row of its own. Other work, such as
+improving a prompt, has a row for each LLM call, and so has usage that an earlier version recorded.
+"LLM time" adds up the requests, also those at the same time. It is missing if one of them failed or
+did not come from `ask_llm()`. The files of `--output` have no list of calls.
 
 Every test run has its own usage, in the dashboard, on the command line and in its reports. Its
 versions show the tokens that the function alone needed, as if nothing came from the cache, so that
@@ -202,6 +208,7 @@ Reading needs the role `viewer`, changing `admin`.
 | Endpoint | |
 |---|---|
 | `GET /api/usage?days=30&function_id=` | `totals`, `by_day`, `by_model`, `by_function`, `by_purpose`, `models_without_price` |
+| `GET /api/usage/calls?days=30&function_id=&limit=100` | `calls`, the newest first, and `more` if there are others. At most 500 |
 | `GET /api/usage/suggestions?function_id=` | `suggestions` with `kind` and `message` |
 | `GET /api/usage/report?format=html&days=30&function_id=` | A file: `html`, `md`, `csv` or `json` |
 | `GET /api/usage/prices` | `prices` |
