@@ -124,6 +124,8 @@ BODIES = {
         function_id=STRING,
         instructions=STRING,
     ),
+    "check_outputs": _object(function_id=STRING),
+    "prioritize_cases": _object(overwrite={"type": "boolean"}),
     "cases_from_calls": _object(
         count={"type": "integer", "minimum": 1, "maximum": MAX_GENERATED},
         function_id=STRING,

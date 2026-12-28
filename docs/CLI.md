@@ -239,10 +239,11 @@ autopromptix pool check greet --fail-on never
 | `autopromptix pool remove-case NAME CASE_ID ...` | Remove cases |
 | `autopromptix pool import NAME FILE` | Add and update cases from a file. `--replace` deletes those that are not in it |
 | `autopromptix pool export NAME` | Write the cases to `--output FILE` or the screen. `--format` is `json`, `jsonl`, `yaml` or `csv` |
-| `autopromptix pool check [NAME ...]` | Look for mistakes and gaps. Exit code 1 from the level `--fail-on`: `error` (default), `warning`, `info` or `never`. `--min-cases N` is the number of cases to expect, `--json` prints everything |
+| `autopromptix pool check [NAME ...]` | Look for mistakes and gaps. Exit code 1 from the level `--fail-on`: `error` (default), `warning`, `info` or `never`. `--min-cases N` is the number of cases to expect, `--json` prints everything. `--ask-llm` also looks for wrong expected outputs; `--load FILE_OR_MODULE` shows the LLM the prompt of the function |
 | `autopromptix pool generate NAME` | Have the LLM write cases, see below |
 | `autopromptix pool from-calls NAME` | Propose cases from recorded calls, without an LLM, see below |
 | `autopromptix pool classify NAME` | Give each case a category. `--method` is `auto`, `rules` or `llm`; `--overwrite` includes cases that have one; `--review` asks about each |
+| `autopromptix pool prioritize NAME` | Propose priorities from recorded runs. `--overwrite` includes cases with another priority than `normal`; `--review` asks about each |
 | `autopromptix pool versions NAME` | Earlier states, the newest `--limit N` |
 | `autopromptix pool diff NAME OLD [NEW]` | What changed between two versions, or since one |
 | `autopromptix pool restore NAME VERSION` | Bring a version back, as a new one |

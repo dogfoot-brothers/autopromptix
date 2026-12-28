@@ -1,13 +1,28 @@
-import { useCallback } from 'react'
-import { Alert, Box, Typography } from '@mui/material'
-import { getPoolQuality, PoolDetails } from '../services/api'
-import { useLoad } from '../hooks'
+import { useCallback, useState } from 'react'
+import { Alert, Box, Button, Typography } from '@mui/material'
+import { checkOutputs, getPoolQuality, PoolDetails } from '../services/api'
+import { useAttempt, useLoad } from '../hooks'
 import { ErrorAlert, Loading } from './ui'
 
-/** What is wrong with the cases, found by fixed rules. */
-const PoolQuality: React.FC<{ pool: PoolDetails }> = ({ pool }) => {
+interface Props {
+  pool: PoolDetails
+  /** Whether the user may ask the LLM, which costs tokens. */
+  editable: boolean
+}
+
+/** What is wrong with the cases, found by fixed rules and on demand by the LLM. */
+const PoolQuality: React.FC<Props> = ({ pool, editable }) => {
   const load = useCallback(() => getPoolQuality(pool.name), [pool.name])
   const { data: issues, error } = useLoad(load)
+  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof checkOutputs>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const { error: refusal, attempt } = useAttempt()
+
+  const ask = async () => {
+    setBusy(true)
+    await attempt(async () => setAnswer(await checkOutputs(pool.name)))
+    setBusy(false)
+  }
 
   if (error) return <ErrorAlert message={error} />
   if (!issues) return <Loading />
@@ -18,11 +33,20 @@ const PoolQuality: React.FC<{ pool: PoolDetails }> = ({ pool }) => {
         choices. They cannot tell whether an expected output is right.
       </Typography>
       {issues.length === 0 && <Alert severity="success">Nothing stands out.</Alert>}
-      {issues.map((issue) => (
+      {[...issues, ...(answer?.issues ?? [])].map((issue) => (
         <Alert key={issue.kind + issue.case_ids.join()} severity={issue.severity}>
           {issue.message}
         </Alert>
       ))}
+      {answer && <Alert severity={answer.is_mock ? 'warning' : 'info'}>{answer.message}</Alert>}
+      <ErrorAlert message={refusal} />
+      {editable && (
+        <Box>
+          <Button variant="outlined" onClick={ask} disabled={busy}>
+            {busy ? 'Please wait' : 'Ask the LLM about the expected outputs'}
+          </Button>
+        </Box>
+      )}
     </Box>
   )
 }

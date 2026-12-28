@@ -285,6 +285,17 @@ export interface Classification {
   method: 'llm' | 'rules' | 'none'
 }
 
+export interface Priorities {
+  changes: {
+    id: string
+    input: unknown
+    before: string
+    priority: 'high' | 'normal' | 'low'
+    why: string
+  }[]
+  message: string
+}
+
 export interface PoolVersion {
   version: number
   created: string | null
@@ -629,6 +640,18 @@ export const getPoolQuality = async (name: string) =>
 
 export const generateCases = async (name: string, count: number, instructions: string) =>
   (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
+
+/** Asks the LLM about the expected outputs. */
+export const checkOutputs = async (name: string) =>
+  (
+    await api.post<{ issues: PoolIssue[]; message: string; is_mock: boolean }>(
+      `${poolPath(name)}/quality`,
+      {},
+    )
+  ).data
+
+export const prioritizeCases = async (name: string, overwrite: boolean) =>
+  (await api.post<Priorities>(`${poolPath(name)}/prioritize`, { overwrite })).data
 
 /** Without a function: the one that uses the pool. */
 export const casesFromCalls = async (

@@ -213,12 +213,22 @@ def export(args) -> int:
 
 def check(args) -> int:
     """Exit code 0: nothing serious. 1: an issue at least as serious as --fail-on. 2: no pool."""
+    from .cli import load_target  # It imports this module.
+
+    for target in args.load:
+        load_target(target)
     names = args.name or test_data_manager.list_pools()
     if not names:
         raise ValueError("There are no pools")
     found = {
         name: check_pool(test_data_manager.require_pool(name), args.min_cases) for name in names
     }
+    for name in names if args.ask_llm else ():
+        answer = pool_assistant.check_outputs(test_data_manager.require_pool(name))
+        print(f"{name}: {answer['message']}", file=sys.stderr)
+        if answer["is_mock"]:
+            return 2
+        found[name] += answer["issues"]
     if args.json:
         print(to_json(found, indent=2))
     else:
@@ -314,22 +324,43 @@ def classify(args) -> int:
         tags = " ".join(f"#{tag}" for tag in change["tags"])
         return f"{change['id']}  {_line(change['input'])}  =>  {change['category']} {tags}"
 
+    return _change(
+        args, pool, proposal["changes"], describe, ("category", "tags"), "Cases classified"
+    )
+
+
+def _change(args, pool: TestDataPool, changes: list, describe: Callable, fields: tuple, what: str):
+    """Show the proposed changes, or with --review ask about each and make the accepted ones."""
     if not args.review:
-        for change in proposal["changes"]:
+        for change in changes:
             print(describe(change))
-        if proposal["changes"]:
+        if changes:
             print("Nothing was stored. Use --review to accept.", file=sys.stderr)
         return 0
-    accepted = _review(proposal["changes"], describe)
+    accepted = _review(changes, describe)
     if not accepted:
         print("Nothing was accepted")
         return 0
-    with _edit(args, f"Cases classified: {len(accepted)}", pool.version) as pool:
+    with _edit(args, f"{what}: {len(accepted)}", pool.version) as pool:
         for change in accepted:
-            pool.update_test_case(
-                change["id"], {"category": change["category"], "tags": change["tags"]}
-            )
+            pool.update_test_case(change["id"], {name: change[name] for name in fields})
     return _saved(pool, f"Changed {len(accepted)} cases")
+
+
+def prioritize(args) -> int:
+    pool = test_data_manager.require_pool(args.name)
+    proposal = pool_assistant.prioritize(pool, args.overwrite)
+    print(proposal["message"], file=sys.stderr)
+
+    def describe(change: dict[str, Any]) -> str:
+        return (
+            f"{change['id']}  {_line(change['input'])}  {change['before']} => "
+            f"{change['priority']}: {change['why']}"
+        )
+
+    return _change(
+        args, pool, proposal["changes"], describe, ("priority",), "Priorities changed"
+    )
 
 
 # Versions -------------------------------------------------------------------
@@ -446,6 +477,10 @@ def add_commands(commands):
     )
     p.add_argument("--min-cases", type=int, default=MIN_CASES, help="default: %(default)s")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--ask-llm", action="store_true",
+                   help="also look for wrong expected outputs, which costs tokens")  # fmt: skip
+    p.add_argument("--load", action="append", default=[], metavar="FILE_OR_MODULE",
+                   help="import the function that is tested, for its prompt")  # fmt: skip
 
     for name, run, text, why in (
         ("generate", generate, "let the LLM propose new cases", "for its prompt"),
@@ -468,6 +503,11 @@ def add_commands(commands):
     p.add_argument("--method", choices=METHODS, default="auto",
                    help="auto: the LLM if there is one, otherwise rules")  # fmt: skip
     p.add_argument("--overwrite", action="store_true", help="also cases that have a category")
+    p.add_argument("--review", action="store_true", help="ask about each case, then change it")
+
+    p = action("prioritize", prioritize, "propose priorities, from recorded runs", changes=True)
+    p.add_argument("--overwrite", action="store_true",
+                   help="also cases with another priority than normal")  # fmt: skip
     p.add_argument("--review", action="store_true", help="ask about each case, then change it")
 
     p = action("versions", versions, "show the versions of a pool, the newest first")

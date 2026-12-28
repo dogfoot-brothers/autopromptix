@@ -1,5 +1,5 @@
-"""Proposes new test cases, written by an LLM or taken from real calls, and categories
-and tags for existing ones.
+"""Proposes new test cases, written by an LLM or taken from real calls, categories, tags
+and priorities, and checks expected outputs.
 
 Nothing here changes a pool: a person decides what is taken over, since an LLM
 can be wrong about the output that it expects.
@@ -16,6 +16,7 @@ from .budgets import BudgetExceeded
 from .decorators import get_test_registry, testable
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .pool_files import add_case
+from .pool_priorities import RUNS, propose_priorities
 from .runtime import prompt_parameter, run_sync
 from .test_data_pool import CASE_GROUPS, PRIORITIES, TestCase, TestDataPool
 from .test_runner import TestRunner
@@ -113,10 +114,7 @@ class PoolAssistant:
         """
         if not isinstance(count, int) or not 1 <= count <= MAX_GENERATED:
             raise ValueError(f"count must be between 1 and {MAX_GENERATED}")
-        if function_id is None:
-            function_id = next(iter(functions_using(pool.name)), None)
-        elif function_id not in get_test_registry():
-            raise ValueError(f"{function_id} is not loaded, so its prompt is unknown")
+        function_id = self._function_for(pool, function_id)
         client = get_test_registry()[function_id]["metadata"].get("client") if function_id else None
         provider = get_provider(client)
         result = {
@@ -165,6 +163,15 @@ class PoolAssistant:
         if not existing and not function_id:
             text += " Without a function or cases, the LLM only had the description of the pool."
         return {**result, "cases": cases, "left_out": left_out, "message": text}
+
+    @staticmethod
+    def _function_for(pool: TestDataPool, function_id: Optional[str]) -> Optional[str]:
+        """The given function, or else the loaded one that uses the pool, if any."""
+        if function_id is None:
+            return next(iter(functions_using(pool.name)), None)
+        if function_id not in get_test_registry():
+            raise ValueError(f"{function_id} is not loaded, so its prompt is unknown")
+        return function_id
 
     def from_calls(
         self,
@@ -390,6 +397,110 @@ class PoolAssistant:
             tags = [tag.strip()[:50] for tag in tags if isinstance(tag, str) and tag.strip()]
             found[item["id"]] = (to_plain(category.strip()[:50]), to_plain(tags[:4]))
         return found
+
+    # Priorities ------------------------------------------------------------
+
+    def prioritize(self, pool: TestDataPool, overwrite: bool = False) -> dict[str, Any]:
+        """Propose which cases matter most, from the recorded test runs with this pool.
+
+        No LLM is asked. Priorities other than ``normal`` stay unless ``overwrite`` is set.
+        """
+        runs = self._runner.storage.get_run_reports(limit=RUNS, pool_name=pool.name)
+        changes = propose_priorities(
+            pool, runs, lambda case: classify_by_rules(case)[0] == "prompt injection", overwrite
+        )
+        text = f"{len(changes)} of {pool.total_cases} cases would change, from {len(runs)} runs."
+        if not runs:
+            text += " Without a run nobody knows which cases fail, so only their inputs count."
+        return {"changes": changes, "runs": len(runs), "message": text}
+
+    # Expected outputs ------------------------------------------------------
+
+    def check_outputs(
+        self, pool: TestDataPool, function_id: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Let the LLM look for wrong expected outputs, and for cases that test the same.
+
+        ``issues`` have the form of :func:`check_pool`. They are doubts, not facts.
+        """
+        function_id = self._function_for(pool, function_id)
+        client = get_test_registry()[function_id]["metadata"].get("client") if function_id else None
+        provider = get_provider(client)
+        result = {
+            "function_id": function_id, "provider": provider.name, "is_mock": provider.is_mock,
+            "issues": [],
+        }  # fmt: skip
+        if provider.is_mock:
+            text = "No LLM is configured, so no expected output was checked."
+            return {**result, "message": text}
+        cases = pool.all_cases[:MAX_CLASSIFIED]
+        issues = []
+        for start in range(0, len(cases), BATCH):
+            issues += self._doubts(pool, cases[start : start + BATCH], function_id, client)
+        text = f"The LLM looked at {len(cases)} of {pool.total_cases} cases. It can be wrong."
+        return {**result, "issues": issues, "message": text}
+
+    def _doubts(
+        self,
+        pool: TestDataPool,
+        cases: list[TestCase],
+        function_id: Optional[str],
+        client: Optional[str],
+    ) -> list[dict[str, Any]]:
+        material = {
+            "function": self._describe(function_id) if function_id else None,
+            "pool": {"name": pool.name, "description": pool.description},
+            "cases": [
+                {
+                    "id": case.id,
+                    "input": _shorten(case.input),
+                    "expected_output": _shorten(case.expected_output),
+                }
+                for case in cases
+            ],
+        }
+        message = json_task(
+            "You check the test cases of an AI function. Find two things. wrong_output: the "
+            "expected_output is clearly not what a correct function answers to the input; an "
+            "expected_output of null is not wrong. same_meaning: several cases ask for the same "
+            "in other words, so that all but one of them test nothing new. Leave out everything "
+            "that is only a matter of taste. An empty list is a good answer.",
+            '{"issues": [{"kind": "wrong_output" | "same_meaning", "ids": ["<id of a case>"], '
+            '"reason": "<one sentence>"}]}',
+            material,
+            "check",
+        )
+        known = {case.id: case for case in cases}
+        issues = []
+        for item in self._ask(message, client, "issues", function_id):
+            if not isinstance(item, dict) or not isinstance(item.get("ids"), list):
+                continue
+            ids = [i for i in dict.fromkeys(filter(_is_text, item["ids"])) if i in known]
+            reason = to_plain(str(item.get("reason") or ""))[:300].strip() or "No reason given."
+            if item.get("kind") == "wrong_output":
+                issues += [
+                    {
+                        "kind": "wrong_output",
+                        "severity": "warning",
+                        "message": f"{i}: the expected output may be wrong. {reason}",
+                        "case_ids": [i],
+                    }
+                    for i in ids if known[i].expected_output is not None
+                ]  # fmt: skip
+            elif item.get("kind") == "same_meaning" and len(ids) > 1:
+                issues.append(
+                    {
+                        "kind": "same_meaning",
+                        "severity": "info",
+                        "message": f"{', '.join(ids)} may test the same. {reason}",
+                        "case_ids": ids,
+                    }
+                )
+        return issues
+
+
+def _is_text(value: Any) -> bool:
+    return isinstance(value, str)
 
 
 def _varied(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
