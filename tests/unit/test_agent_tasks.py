@@ -122,6 +122,13 @@ def test_checks_look_at_what_was_done(practice, check, expected):
     assert holds(check, practice, work) is expected
 
 
+def test_line_ends_of_windows_do_not_matter(practice):
+    (practice.folder / "a.py").write_bytes(b"A = 3\r\nB = 1\r\n")
+    practice.git("commit", "-qam", "Again")
+    for kind in ("file", "committed"):
+        assert holds({kind: "a.py", "matches": "^A = 3$"}, practice, Work())
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Links need special rights on Windows")
 def test_links_out_of_the_folder_are_not_followed(practice, tmp_path):
     (tmp_path / "outside.txt").write_text("private")

@@ -151,14 +151,15 @@ class Practice:
 
 
 def _found(pattern: str, text: str) -> Optional[re.Match]:
-    return re.search(pattern, text, re.MULTILINE)
+    # "$" does not match before the line ends of Windows.
+    return re.search(pattern, text.replace("\r\n", "\n"), re.MULTILINE)
 
 
 def holds(check: dict[str, str], practice: Practice, work: Work) -> bool:
     """Whether one check holds. It only reads."""
     kind = next(name for name in CHECKS if name in check)
     value, pattern = check[kind], check.get("matches", "")
-    commands = "\n".join(work.commands)
+    commands = "\n".join(work.commands).replace("\r\n", "\n")
     if kind == "file":
         texts = map(practice.read, practice.named(value))
         return any(text is not None and _found(pattern, text) for text in texts)
