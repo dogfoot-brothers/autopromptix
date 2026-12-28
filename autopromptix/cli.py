@@ -421,7 +421,6 @@ def show_monitoring(args) -> int:
     if not args.watch:
         return int(bool(found["alerts"]) or any(b["state"] == "exceeded" for b in budgets))
 
-    @call_watcher.add_listener
     def show(calls, missed):
         for call in calls:
             if args.function in (None, call["function_id"]):
@@ -440,14 +439,18 @@ def show_monitoring(args) -> int:
         if about_calls and concerned:
             print(f"ALERT  {text}", flush=True)
 
+    call_watcher.add_listener(show)
     webhooks.add_listener(show_alert)
-    print("Press Ctrl+C to stop", flush=True)
     try:
+        print("Press Ctrl+C to stop", flush=True)
         while True:
             call_watcher.poll()
             _wait(config.monitor_seconds() or 2)
     except KeyboardInterrupt:
         return 0
+    finally:
+        call_watcher.remove_listener(show)
+        webhooks.remove_listener(show_alert)
 
 
 def report(args) -> int:

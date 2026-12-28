@@ -94,12 +94,16 @@ def test_only_admins_change_prices_and_budgets(client):
 
 def test_alerts_go_where_webhooks_go(client, function_id):
     sent = []
-    webhooks.add_listener(lambda event, text, data: sent.append((event, text, data)))
+
+    def listen(event, text, data):
+        sent.append((event, text, data))
+
+    webhooks.add_listener(listen)
     try:
         client.post("/api/budgets", json={"amount": 30})
         client.post(f"/api/functions/{function_id}/test", json={})
     finally:
-        webhooks._listeners.pop()
+        webhooks.remove_listener(listen)
     texts = {event: text for event, text, _ in sent}
     assert "used up" in texts["budget.exceeded"]
     assert "was not completely tested" in texts["run.failed"]

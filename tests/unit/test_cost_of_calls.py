@@ -252,20 +252,22 @@ def test_requests_know_the_call_that_made_them(metered):
 
 def test_watching_one_function_shows_budgets_for_all(monkeypatch, capsys):
     from autopromptix import cli
-    from autopromptix.core import webhooks
+    from autopromptix.core import call_watcher, webhooks
+
+    def listeners():
+        return [*webhooks._listeners, *call_watcher._listeners]
 
     def stop(_):
+        assert len(listeners()) == len(before) + 2
         for name in (None, "app.f", "app.g"):
             data = {"covers": "calls", "function_id": name}
             webhooks.send("budget.exceeded", f"about {name}", data)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "_wait", stop)
-    listeners = list(webhooks._listeners)
-    try:
-        assert main(["monitor", "--watch", "--function", "app.f"]) == 0
-    finally:
-        webhooks._listeners[:] = listeners
+    before = listeners()
+    assert main(["monitor", "--watch", "--function", "app.f"]) == 0
+    assert listeners() == before  # The next watch in this process must not print everything twice.
     shown = capsys.readouterr().out
     assert "about None" in shown and "about app.f" in shown and "about app.g" not in shown
 
