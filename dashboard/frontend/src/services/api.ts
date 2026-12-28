@@ -194,6 +194,8 @@ export interface NewBudget {
   function_id: string
   warn_at: number
   unknown_usage: string
+  /** "calls": for the ordinary calls of functions. Only warns. */
+  covers?: 'tests' | 'calls'
 }
 
 export interface Budget extends NewBudget {
@@ -557,6 +559,8 @@ export interface MonitoringOverview {
   timeline: (Figures & { start: string })[]
   recent_calls: MonitoredCall[]
   alerts: MonitoringAlert[]
+  /** Those for ordinary calls. */
+  budgets?: Budget[]
   limits: { recent: number; past: number; failures_in_a_row: number }
 }
 

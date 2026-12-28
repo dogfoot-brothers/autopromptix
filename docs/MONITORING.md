@@ -129,6 +129,7 @@ takes more in a row, up to 14.
 | More empty answers, more refusals | The same rule |
 | Much longer or shorter answers | The same rule for answers that are at least four times as long or short as usual |
 | Slower | Half of the calls take longer than nine of ten did before, at least 1.5 times and 0.2 s more than usual |
+| More tokens | The same rule for the tokens of each LLM call, input and output together: at least 1.5 times and 100 tokens more than usual |
 
 What is normal for a function is no problem: one that usually returns nothing is not reported for
 empty answers. In a simulation of 120,000 calls of steady functions that fail in 0 to 50% of the
@@ -145,8 +146,29 @@ An alert does not close because time passes and the problem becomes the past. If
 intended, for example because of a new prompt, choose **Accept as normal**. The function is then
 compared only with calls from that moment on, so it takes another 50 until it is judged again.
 
+### Cost of ordinary calls
+
+"More tokens" compares a function with its own past. For a fixed limit, add a budget that is for
+calls instead of tests:
+
+```bash
+autopromptix budget add 20 --unit cost --per month --for calls
+autopromptix budget add 500000 --per day --for calls --function app.answer
+```
+
+**It only warns.** At 80% (`--warn-at`) `budget.warning` is sent, and at 100% `budget.exceeded`, once
+for each day or month, to webhooks and open dashboards. Your functions go on, and so do tests. The
+server looks at it every 30 seconds. The page **Monitoring** shows how much is used.
+
+A limit in dollars needs the [prices of the models](USAGE_AND_BUDGETS.md#prices). What has no price counts
+as nothing: the page then says "at least", but there is no warning.
+
 ### Limits
 
+- Tokens are known for calls through `ask_llm()` and those reported with `report_usage()`. Others are
+  not seen, neither by "More tokens" nor by a budget.
+- "More tokens" looks at each LLM call. A function that makes more LLM calls than before, each as
+  large as usual, is only noticed by a budget.
 - Alerts need a running server, or `autopromptix monitor --watch`.
 - An alert is only looked at again when new calls come. If nobody calls the function, it stays open.
 - Problems from before the server started are reported with the next call.
@@ -159,8 +181,8 @@ compared only with calls from that moment on, so it takes another 50 until it is
 |---|---|---|
 | `AUTOPROMPTIX_MONITOR_SECONDS` | `2` | How often the server looks for new calls. `0` turns it off |
 
-`autopromptix monitor` prints the same numbers. It exits with 1 if there are open alerts, for use in
-scripts.
+`autopromptix monitor` prints the same numbers. It exits with 1 if there are open alerts or a budget
+for ordinary calls is used up, for use in scripts.
 
 ## API
 
@@ -174,7 +196,7 @@ scripts.
 | `GET /api/comparisons/{comparison_id}` | One with all answers side by side |
 | `GET /api/functions/{id}/refactoring?version=` | `suggestions`. Without `version`, for the prompt in the code |
 | `POST /api/functions/{id}/refactoring` | `{"version", "use_llm", "concurrency", "repeat"}`. Measures and adopts |
-| `GET /api/monitoring?minutes=60&function_id=` | `total`, `functions`, `timeline`, `recent_calls` and open `alerts` |
+| `GET /api/monitoring?minutes=60&function_id=` | `total`, `functions`, `timeline`, `recent_calls`, open `alerts`, and the `budgets` for ordinary calls |
 | `GET /api/monitoring/alerts?function_id=&limit=50` | All alerts, newest first |
 | `POST /api/monitoring/alerts/{id}/accept` | Accepts the present state as normal |
 

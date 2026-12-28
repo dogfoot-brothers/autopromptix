@@ -329,7 +329,7 @@ Judges the recorded calls and keeps the alerts.
 ### `CallWatcher`
 
 ```python
-CallWatcher(storage: StorageManager, monitor: Monitor)
+CallWatcher(storage: StorageManager, monitor: Monitor, budgets: Optional[Budgets] = None)
 ```
 
 Looks for new calls in the background, reports them and has them judged.
@@ -406,6 +406,7 @@ Stores and reads everything. Nothing is created until the first use.
 - `delete_webhook(webhook_id: int) -> int`: Delete a receiver. Returns 0 if there is none with this id.
 - `add_usage(row: dict[str, Any])`
 - `get_usage(by: tuple[str, ...], since: str, function_id: Optional[str] = None) -> list[dict[str, Any]]`: The recorded usage since a time, added up by the columns in `by`.
+- `get_call_tokens(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: The tokens of the newest LLM calls inside ordinary calls, as far as they are known.
 - `set_price(model: str, price: dict[str, Optional[float]])`
 - `get_prices() -> dict[str, dict[str, Any]]`: Model -> its prices, see tokens.PRICES.
 - `delete_price(model: str) -> int`

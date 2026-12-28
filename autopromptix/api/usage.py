@@ -91,9 +91,12 @@ def _status(budget_id: int):
 @api.post("/budgets")
 @needs("admin")
 def add_budget():
-    """Limit the tokens or the US dollars per run, day or month."""
+    """Limit the tokens or the US dollars per run, day or month.
+
+    One that covers "calls" is for ordinary calls. It only sends alerts.
+    """
     data = body()
-    check_known(data, (*_CHANGES, "unit", "period", "function_id"), "field")
+    check_known(data, (*_CHANGES, "unit", "period", "function_id", "covers"), "field")
     budget = usage.budgets.add(data.pop("amount", None), **data)
     record("budget.added", str(budget["id"]), describe(budget))
     return jsonify(_status(budget["id"])), 201

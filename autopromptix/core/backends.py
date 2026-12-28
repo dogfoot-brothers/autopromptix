@@ -80,6 +80,8 @@ TABLES: dict[str, dict[str, str]] = {
         "function_id": "TEXT", "period": "TEXT", "unit": "TEXT", "amount": "DOUBLE PRECISION",
         "warn_at": "DOUBLE PRECISION", "unknown_usage": "TEXT", "warned_for": "TEXT",
         "exceeded_for": "TEXT",
+        # NULL: for testing.
+        "covers": "TEXT",
     },
 }  # fmt: skip
 
