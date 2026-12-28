@@ -10,7 +10,7 @@ import * as api from '../services/api'
 
 vi.mock('../services/api', async (original) => {
   const real = await original<typeof api>()
-  const kept = ['errorMessage', 'onSessionEnd', 'reportUrl', 'runReportUrl']
+  const kept = ['errorMessage', 'onSessionEnd', 'periodReportUrl', 'reportUrl', 'runReportUrl']
   const mocked = Object.fromEntries(
     Object.entries(real).map(([name, value]) => [name, kept.includes(name) ? value : vi.fn()]),
   )

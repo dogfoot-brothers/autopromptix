@@ -285,6 +285,17 @@ export interface Classification {
   method: 'llm' | 'rules' | 'none'
 }
 
+export interface Priorities {
+  changes: {
+    id: string
+    input: unknown
+    before: string
+    priority: 'high' | 'normal' | 'low'
+    why: string
+  }[]
+  message: string
+}
+
 export interface PoolVersion {
   version: number
   created: string | null
@@ -630,6 +641,18 @@ export const getPoolQuality = async (name: string) =>
 export const generateCases = async (name: string, count: number, instructions: string) =>
   (await api.post<GeneratedCases>(`${poolPath(name)}/generate`, { count, instructions })).data
 
+/** Asks the LLM about the expected outputs. */
+export const checkOutputs = async (name: string) =>
+  (
+    await api.post<{ issues: PoolIssue[]; message: string; is_mock: boolean }>(
+      `${poolPath(name)}/quality`,
+      {},
+    )
+  ).data
+
+export const prioritizeCases = async (name: string, overwrite: boolean) =>
+  (await api.post<Priorities>(`${poolPath(name)}/prioritize`, { overwrite })).data
+
 /** Without a function: the one that uses the pool. */
 export const casesFromCalls = async (
   name: string,
@@ -832,6 +855,7 @@ export const deleteBudget = async (id: number) => {
 
 /** Files to download. The browser sends the session along. */
 export const reportUrl = () => '/api/v1/reports?format=html'
+export const periodReportUrl = (days: number) => `/api/v1/reports/period?format=html&days=${days}`
 export const poolExportUrl = (name: string, format: string) =>
   `/api/v1${poolPath(name)}/export?format=${format}`
 export const runReportUrl = (runId: string) => `/api/v1/runs/${runId}/report?format=html`

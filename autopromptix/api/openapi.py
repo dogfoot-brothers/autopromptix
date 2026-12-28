@@ -124,6 +124,8 @@ BODIES = {
         function_id=STRING,
         instructions=STRING,
     ),
+    "check_outputs": _object(function_id=STRING),
+    "prioritize_cases": _object(overwrite={"type": "boolean"}),
     "cases_from_calls": _object(
         count={"type": "integer", "minimum": 1, "maximum": MAX_GENERATED},
         function_id=STRING,
@@ -189,6 +191,7 @@ QUERIES = {
     "list_results": {"function_id": STRING, "page": INTEGER, "limit": INTEGER},
     "run_report": {"format": STRING},
     "reports": {"format": STRING, "function_id": STRING, "limit": INTEGER},
+    "period": {"format": STRING, "function_id": STRING, "days": INTEGER},
     "timeline": {"function_id": STRING, "days": INTEGER},
     "list_insights": {"function_id": STRING},
     "compare_prompts": {"from": INTEGER, "to": INTEGER},
@@ -210,7 +213,7 @@ QUERIES = {
 
 _FILES = {
     "run_report": MIME_TYPES, "reports": MIME_TYPES, "export_test_pool": EXPORT_FORMATS,
-    "usage_report": MIME_TYPES,
+    "usage_report": MIME_TYPES, "period": MIME_TYPES,
 }  # fmt: skip
 _CREATE = (
     "create_pool", "add_pool_case", "save_prompt", "create_token", "add_user", "add_comment",

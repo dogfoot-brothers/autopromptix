@@ -133,6 +133,26 @@ A [plugin](PLUGINS.md) can add more. The dashboard and the
 [API](API.md#results) offer the same files. Reports contain the inputs and outputs of your cases, so
 think about who may read them.
 
+## One report for a period
+
+```bash
+autopromptix report --days 30 --output month.html      # or .md, .json
+```
+
+It joins what is otherwise on several pages: for every function the first and the last score, the days on
+which its prompt changed and what that did to the score, why cases failed, its ordinary calls, and its
+tokens and cost, also compared with as many days before. Then follow the
+[insights](#over-time) and the [suggestions](USAGE_AND_BUDGETS.md#statistics-reports-and-suggestions). In
+the dashboard, it is on the page **Insights**, and in the API at `GET /api/reports/period?days=30&format=html`.
+
+- **It holds no inputs, outputs or prompts**, but names of functions and test cases. So it can go to
+  people who may not see your data.
+- A change of the score is only given if both runs had the same test cases. Even then a small one can be
+  chance.
+- A case counts as failed if it failed in at least half of the runs with it.
+- Runs with the mock provider and runs that were stopped early do not count. The report says how many.
+- It reads at most the newest 100 runs of a function and 10,000 calls, and says so if there were more.
+
 ## Over time
 
 ```bash

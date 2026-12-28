@@ -22,7 +22,8 @@ def _baseline(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {r["test_name"]: r for r in run["results"] if r["prompt_version"] == BASELINE}
 
 
-def _cases(run: dict[str, Any]) -> list[tuple]:
+def cases_of(run: dict[str, Any]) -> list[tuple]:
+    """What was tested. Scores can only be compared between runs with the same."""
     return sorted((name, repr(r["input"]), repr(r["expected_output"]))
                   for name, r in _baseline(run).items())  # fmt: skip
 
@@ -68,8 +69,8 @@ class Insights:
     def _about(self, runs: list[dict[str, Any]]):
         latest = runs[0]
         # Scores only say something about each other if they come from the same cases.
-        cases = _cases(latest)
-        runs = [run for run in runs if _cases(run) == cases]
+        cases = cases_of(latest)
+        runs = [run for run in runs if cases_of(run) == cases]
         earlier = runs[1:]
 
         def insight(kind: str, severity: str, message: str) -> dict[str, Any]:

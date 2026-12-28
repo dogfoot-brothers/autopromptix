@@ -158,6 +158,7 @@ and when somebody saves one.
 | `GET /api/analytics/insights?function_id=` | What stands out, with `kind`, `severity` (`warning` or `info`), `function_id`, `message` |
 | `GET /api/runs/{run_id}/report?format=html` | The run as a file: `html`, `md`, `csv`, `json`, `xml` (JUnit), or a format from a plugin |
 | `GET /api/reports?format=html&function_id=&limit=20` | The same for the newest runs |
+| `GET /api/reports/period?format=html&function_id=&days=30` | [One report for a period](RUN_REPORTS.md#one-report-for-a-period), as `html`, `md` or `json` |
 | `GET /api/runs/{run_id}/comments` | `comments` |
 | `POST /api/runs/{run_id}/comments` | Adds `{"text"}` (201) |
 | `GET /api/activity?limit=50` | Who did what, newest first |

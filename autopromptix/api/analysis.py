@@ -2,7 +2,8 @@
 
 from flask import Response, abort, jsonify, request
 
-from ..core import get_test_registry, insights, storage, test_runner
+from ..core import get_test_registry, insights, period_report, storage, test_runner
+from ..core.period_report import render_period
 from ..core.reports import MIME_TYPES, prompt_diff, render_reports
 from .common import api, body, integer, record, username
 
@@ -39,6 +40,14 @@ def reports():
     """The newest runs in one file."""
     runs = storage.get_run_reports(request.args.get("function_id"), integer("limit", 20, 200))
     return _download(runs, "autopromptix-report")
+
+
+@api.get("/reports/period")
+def period():
+    """Scores, changed prompts, failures, calls and cost of the last days in one file."""
+    format = request.args.get("format", "html")
+    found = period_report.collect(integer("days", 30, 3650), request.args.get("function_id"))
+    return download(render_period(found, format), "autopromptix-period", format)
 
 
 # Analytics ------------------------------------------------------------------
