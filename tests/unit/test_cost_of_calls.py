@@ -1,5 +1,7 @@
 """The cost of ordinary calls: budgets that only warn, and jumps in the tokens per call."""
 
+import asyncio
+import itertools
 import random
 from collections import deque
 
@@ -16,6 +18,8 @@ from autopromptix.core.monitoring import (
     _is_over,
     find_token_problem,
 )
+
+numbers = itertools.count()
 
 
 @pytest.fixture
@@ -37,10 +41,12 @@ def warnings():
 
 
 def spend(tokens, count=1, name="app.f", purpose="call", **values):
+    """``count`` calls that ask the LLM once, unless they have a ``call_id``."""
     for _ in range(count):
         storage.add_usage({
             "function_id": name, "model": "m", "purpose": purpose, "status": "ok", "calls": 1,
-            "unknown": 0, "input_tokens": tokens - 10, "output_tokens": 10, **values,
+            "unknown": 0, "input_tokens": tokens - 10, "output_tokens": 10,
+            "call_id": str(next(numbers)), **values,
         })  # fmt: skip
 
 
@@ -176,6 +182,94 @@ def test_an_accepted_jump_is_the_new_normal(monitor):
     spend(9000, 20)
     monitor.check("app.f")
     assert open_kinds() == {TOKENS}
+
+
+def test_one_long_input_in_many_parts_is_one_call(monitor):
+    call(1)
+    spend(500, 60)
+    spend(4000, 20, call_id="long")
+    monitor.check("app.f")
+    assert open_kinds() == set()
+
+
+def test_more_requests_for_each_call_are_more_tokens(monitor):
+    call(1)
+    spend(500, 40)
+    for number in range(20):
+        spend(500, 3, call_id=f"new {number}")
+    monitor.check("app.f")
+    [alert] = storage.get_alerts(status="open")
+    assert "used 1,500 tokens or more, 500 in the" in alert["message"]
+
+
+def test_requests_without_their_call_are_not_judged(monitor):
+    # Recorded before the call was.
+    call(1)
+    spend(500, 60, call_id=None)
+    spend(9000, 20, call_id=None)
+    monitor.check("app.f")
+    assert open_kinds() == set()
+
+
+def test_the_oldest_call_that_was_read_may_lack_a_part(monitor, monkeypatch):
+    from autopromptix.core import monitoring
+
+    monkeypatch.setattr(monitoring, "MAX_REQUESTS", 5)
+    for number in range(3):
+        spend(100, 2, call_id=str(number))
+    assert [entry.tokens for entry in monitor._spent("app.f")] == [200, 200]
+
+
+def test_requests_know_the_call_that_made_them(metered):
+    from autopromptix.core import ask_llm
+    from autopromptix.core import test as register
+
+    metered()
+
+    @register()
+    def inner(text):
+        return asyncio.run(ask_llm("Answer", text))
+
+    @register()
+    def outer(text):
+        return inner(text) + inner(text)
+
+    @register()
+    def stream(text):
+        for _ in range(2):
+            yield asyncio.run(ask_llm("Answer", text))
+
+    outer("a")
+    inner("b")
+    assert len(list(stream("c"))) == 2
+    rows = storage.backend.find("llm_usage")[::-1]
+    assert [row["function_id"].rpartition(".")[2] for row in rows] == [
+        "outer", "outer", "inner", "stream", "stream",
+    ]  # fmt: skip
+    ids = [row["call_id"] for row in rows]
+    assert ids[0] == ids[1] and ids[3] == ids[4] and len({*ids}) == 3 and all(ids)
+
+
+def test_watching_one_function_shows_budgets_for_all(monkeypatch, capsys):
+    from autopromptix import cli
+    from autopromptix.core import call_watcher, webhooks
+
+    def listeners():
+        return [*webhooks._listeners, *call_watcher._listeners]
+
+    def stop(_):
+        assert len(listeners()) == len(before) + 2
+        for name in (None, "app.f", "app.g"):
+            data = {"covers": "calls", "function_id": name}
+            webhooks.send("budget.exceeded", f"about {name}", data)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_wait", stop)
+    before = listeners()
+    assert main(["monitor", "--watch", "--function", "app.f"]) == 0
+    assert listeners() == before  # The next watch in this process must not print everything twice.
+    shown = capsys.readouterr().out
+    assert "about None" in shown and "about app.f" in shown and "about app.g" not in shown
 
 
 def test_small_and_unknown_amounts_are_no_problem(monitor):

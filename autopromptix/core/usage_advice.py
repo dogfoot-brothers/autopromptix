@@ -12,7 +12,7 @@ from .. import config
 from .budgets import ORDINARY
 from .storage import StorageManager, timestamp
 from .test_runner import BASELINE
-from .tokens import CACHED, COUNTED, format_money
+from .tokens import CACHED, COUNTED, FAILED, format_money
 
 Report = dict[str, Any]
 
@@ -35,6 +35,8 @@ MIN_CALLS = 50
 LONG_INPUT = 2000
 FEW_CACHED = 0.1
 MIN_CALL_SECONDS = 1.0
+# Requests one after the other, and nearly nothing else, take about as long as the function.
+IN_TURN = (0.9, 1.05)
 
 
 def suggest(storage: StorageManager, function_id: Optional[str] = None) -> list[dict[str, Any]]:
@@ -48,7 +50,8 @@ def suggest(storage: StorageManager, function_id: Optional[str] = None) -> list[
     found = []
     for name in names:
         runs = storage.get_run_reports(name, limit=10)
-        run = next((run for run in runs if not run.get("incomplete")), None)
+        counts = (r for r in runs if not r.get("incomplete") and not r.get("is_mock"))
+        run = next(counts, None)
         advice = [(run["run_id"], *entry) for entry in _about(run)] if run else []
         advice += [(None, *entry) for entry in _about_calls(storage, name)]
         advice += [(None, *entry) for entry in _about_comparison(storage, name)]
@@ -188,7 +191,7 @@ def _about_calls(storage: StorageManager, function_id: str) -> Iterator[tuple[st
     since = timestamp(timedelta(days=CALL_DAYS))
     if not _spent(storage, function_id, since)["calls"]:
         return  # It asks no LLM, or only the mock.
-    columns = ("timestamp", "args", "kwargs", "execution_time", "success")
+    columns = ("timestamp", "args", "kwargs", "converted", "execution_time", "success")
     calls = [
         call for call in storage.get_calls(function_id, MAX_CALLS, columns)
         if call["timestamp"] >= since
@@ -200,31 +203,40 @@ def _about_calls(storage: StorageManager, function_id: str) -> Iterator[tuple[st
     if not used["calls"]:
         return
     yield from _repeated(calls, used)
-    yield from _long_input(used)
+    yield from _long_input(storage, function_id, calls[-1]["timestamp"])
     yield from _waiting(calls, used)
 
 
 def _spent(storage: StorageManager, function_id: str, since: str) -> Counter:
-    """What the LLM calls inside ordinary calls add up to. ``saved``: replies from the cache."""
+    """What the LLM calls inside ordinary calls add up to.
+
+    ``saved``: replies from the cache, ``failed``: requests without an answer, ``own``: requests
+    that the function made itself, without ask_llm().
+    """
     total: Counter = Counter()
-    for row in storage.get_usage(("purpose", "status"), since, function_id):
+    for row in storage.get_usage(("purpose", "status", "provider"), since, function_id):
         if row["purpose"] != ORDINARY:
             continue
         if row["status"] == CACHED:
             total["saved"] += row["calls"]
+        elif row["status"] == FAILED:
+            total["failed"] += row["calls"]
         elif row["status"] == "ok":
             total.update({name: row[name] for name in COUNTED})
+            total["own"] += 0 if row["provider"] else row["calls"]
     return total
 
 
 def _repeated(calls: list[dict[str, Any]], used: Counter):
     """Calls that the cache of LLM replies could have answered."""
-    if used["saved"] or config.cache_url():
+    # The cache works in ask_llm() only.
+    if used["saved"] or used["own"] or config.cache_url():
         return
     kept: dict[tuple, datetime] = {}
     repeated = 0
     for call in reversed(calls):
-        if not call["success"]:
+        # Different objects can have the same text.
+        if not call["success"] or call["converted"] not in (None, "[]"):
             continue
         key = (call["args"], call["kwargs"])
         when = datetime.fromisoformat(call["timestamp"])
@@ -245,12 +257,18 @@ def _repeated(calls: list[dict[str, Any]], used: Counter):
     )
 
 
-def _long_input(used: Counter):
+def _long_input(storage: StorageManager, function_id: str, since: str):
     """Long prompts of which the provider's cache holds next to nothing."""
-    if used["unknown"]:
+    rows = [
+        row for row in storage.get_call_tokens(function_id, MAX_CALLS) if row["timestamp"] >= since
+    ]  # fmt: skip
+    asked = sum(row["calls"] for row in rows)
+    # Not every provider tells what came from its cache.
+    if not asked or any(row["unknown"] or row["cached_tokens"] is None for row in rows):
         return
-    usual = used["input_tokens"] / used["calls"]
-    cached = used["cached_tokens"] / used["input_tokens"] if used["input_tokens"] else 1
+    read = sum(row["input_tokens"] for row in rows)
+    usual = read / asked
+    cached = sum(row["cached_tokens"] for row in rows) / read if read else 1
     if usual >= LONG_INPUT and cached < FEW_CACHED:
         yield "long_input", (
             f"An LLM call reads {usual:,.0f} tokens on average, and {cached:.0%} of them came from "
@@ -266,6 +284,10 @@ def _waiting(calls: list[dict[str, Any]], used: Counter):
     # Failed calls may have asked the LLM too, so with many of them nothing fits together.
     if len(seconds) < 0.9 * len(calls) or used["timed"] < used["calls"] or used["saved"]:
         return
+    # How long failed requests took is not known. And fewer requests than calls can mean that
+    # others belong to a function that calls this one.
+    if used["failed"] or used["calls"] < len(calls):
+        return
     usual, waiting = sum(seconds) / len(seconds), used["duration"] / len(seconds)
     asked = used["calls"] / len(seconds)
     if usual < MIN_CALL_SECONDS:
@@ -276,12 +298,12 @@ def _waiting(calls: list[dict[str, Any]], used: Counter):
             "waiting for the LLM. A faster model or a shorter prompt helps little: look at the "
             "rest of the function."
         )
-    # Calls at the same time add up to more than the function takes.
-    elif asked >= 1.5 and waiting <= usual * 1.05:
+    # Requests at the same time usually add up to more than the function takes.
+    elif asked >= 1.5 and usual * IN_TURN[0] <= waiting <= usual * IN_TURN[1]:
         yield "calls_in_turn", (
-            f"A call asks the LLM {asked:.1f} times on average, one after the other, and waits "
-            f"{waiting:.1f} of {usual:.1f} s for it. Requests that do not need each other's answer "
-            "can run at the same time, for example with asyncio.gather()."
+            f"A call asks the LLM {asked:.1f} times on average. These requests take {waiting:.1f} "
+            f"of its {usual:.1f} s, so they seem to run one after the other. Those that do not "
+            "need each other's answer can run at the same time, for example with asyncio.gather()."
         )
 
 
@@ -299,6 +321,10 @@ def _about_comparison(storage: StorageManager, function_id: str) -> Iterator[tup
     best = max(variants, key=lambda v: v["score"])
     others = [v for v in variants if v is not best and v["score"] >= best["score"] - SAME_SCORE]
 
+    def in_use(variant: dict[str, Any]) -> bool:
+        """The prompt in the code with the usual model: there is nothing to change."""
+        return bool(variant.get("in_code")) and not variant.get("model")
+
     def compared(other: dict[str, Any], numbers: str) -> str:
         return (
             f"In the newest comparison ({newest[0]['case_count']} cases), \"{other['label']}\" "
@@ -309,13 +335,15 @@ def _about_comparison(storage: StorageManager, function_id: str) -> Iterator[tup
     priced = [v for v in others if v.get("cost") is not None]
     if priced and best.get("cost"):
         cheap = min(priced, key=lambda v: v["cost"])
-        if cheap["cost"] <= best["cost"] * (1 - MIN_SAVING):
+        if not in_use(cheap) and cheap["cost"] <= best["cost"] * (1 - MIN_SAVING):
             yield "cheaper_variant", compared(
                 cheap, f"for {format_money(cheap['cost'])} instead of {format_money(best['cost'])}"
             )
-    timed = [v for v in others if not v.get("cached")]
-    if timed and not best.get("cached"):
+    # Old comparisons do not know whether the cache answered.
+    timed = [v for v in others if v.get("cached") is False]
+    if timed and best.get("cached") is False:
         fast = min(timed, key=lambda v: v["average_seconds"])
         seconds, usual = fast["average_seconds"], best["average_seconds"]
-        if usual - seconds >= MIN_SECONDS and seconds <= usual * (1 - MIN_SAVING):
+        faster = usual - seconds >= MIN_SECONDS and seconds <= usual * (1 - MIN_SAVING)
+        if faster and not in_use(fast):
             yield "faster_variant", compared(fast, f"in {seconds:.1f} s instead of {usual:.1f} s")

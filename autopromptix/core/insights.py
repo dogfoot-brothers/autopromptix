@@ -29,7 +29,10 @@ def cases_of(run: dict[str, Any]) -> list[tuple]:
 
 
 class Insights:
-    """Reads the runs in the storage. Nothing here calls an LLM."""
+    """Reads the runs in the storage. Nothing here calls an LLM.
+
+    Runs with the mock provider say nothing about a prompt, so :meth:`find` leaves them out.
+    """
 
     def __init__(self, storage: StorageManager, improver: PromptImprover):
         self._storage = storage
@@ -59,7 +62,7 @@ class Insights:
         found = []
         for name in names:
             runs = self._storage.get_run_reports(name, limit=RECENT_RUNS)
-            runs = [run for run in runs if not run.get("incomplete")]
+            runs = [r for r in runs if not r.get("incomplete") and not r.get("is_mock")]
             if runs:
                 found += [{"function_id": name, **insight} for insight in self._about(runs)]
         if function_id is None:

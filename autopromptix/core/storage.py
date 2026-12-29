@@ -33,6 +33,16 @@ def _given(**conditions: Any) -> dict[str, Any]:
     return {name: value for name, value in conditions.items() if value}
 
 
+def describe_arguments(args: tuple, kwargs: dict[str, Any]) -> dict[str, str]:
+    """The arguments of a call as they are stored."""
+    named = (*enumerate(args), *kwargs.items())
+    return {
+        "args": to_json(args),
+        "kwargs": to_json(kwargs),
+        "converted": to_json([name for name, value in named if not is_json(value)]),
+    }
+
+
 class StorageManager:
     """Stores and reads everything. Nothing is created until the first use."""
 
@@ -84,24 +94,17 @@ class StorageManager:
         result: Any,
         execution_time: Optional[float] = None,
         success: bool = True,
+        arguments: Optional[dict[str, str]] = None,
     ):
-        """Record one ordinary call of a decorated function."""
-        unknown = []
+        """Record one ordinary call of a decorated function.
 
-        def describe(value: Any) -> str:
-            unknown.append(value)
-            return str(value)
-
-        row = {
-            "args": to_json(args, default=describe), "kwargs": to_json(kwargs, default=describe),
-        }  # fmt: skip
-        # Usually there are none, and nothing has to be looked at twice.
-        named = (*enumerate(args), *kwargs.items()) if unknown else ()
+        ``arguments``: what :func:`describe_arguments` said before the call, in case the function
+        changes them.
+        """
         self._insert(
             "test_executions",
             function_id=function_id,
-            **row,
-            converted=to_json([name for name, value in named if not is_json(value)]),
+            **(arguments or describe_arguments(args, kwargs)),
             result=to_json(result),
             execution_time=execution_time,
             success=success,
@@ -467,10 +470,19 @@ class StorageManager:
         where = _given(function_id=function_id)
         return self.backend.totals("llm_usage", by, COUNTED, where, since)
 
+    def get_requests(
+        self, function_id: Optional[str] = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        """The newest LLM calls, of one function or of all, one by one."""
+        return self.backend.find("llm_usage", _given(function_id=function_id), limit=limit)
+
     def get_call_tokens(self, function_id: str, limit: int = 100) -> list[dict[str, Any]]:
-        """The tokens of the newest LLM calls inside ordinary calls, as far as they are known."""
-        where = {"function_id": function_id, "purpose": "call", "status": "ok", "unknown": 0}
-        columns = ("id", "input_tokens", "output_tokens")
+        """The tokens of the newest LLM calls inside ordinary calls. None: not reported."""
+        where = {"function_id": function_id, "purpose": "call", "status": "ok"}
+        columns = (
+            "id", "timestamp", "call_id", "calls", "unknown", "input_tokens", "output_tokens",
+            "cached_tokens",
+        )  # fmt: skip
         return self.backend.find("llm_usage", where, columns, limit)
 
     def set_price(self, model: str, price: dict[str, Optional[float]]):

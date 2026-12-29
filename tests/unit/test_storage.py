@@ -8,7 +8,9 @@ import os
 import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -114,6 +116,35 @@ def test_programs_that_start_together_share_a_new_database(tmp_path):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(start, range(8)))
     assert SQLiteBackend(tmp_path / "new.db").count("users") == 8
+
+
+def test_programs_that_start_together_update_an_old_database(tmp_path):
+    path = tmp_path / "old.db"
+    for _ in range(5):
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("CREATE TABLE budgets (id INTEGER PRIMARY KEY, timestamp TEXT)")
+            connection.execute("INSERT INTO budgets VALUES (1, 'then')")
+            connection.commit()
+        together = Barrier(4)
+
+        def start(_):
+            backend = SQLiteBackend(path)
+            together.wait()
+            return backend.find("budgets")
+
+        with ThreadPoolExecutor(4) as pool:
+            for [row] in pool.map(start, range(4)):
+                assert row["timestamp"] == "then" and row["covers"] is None
+        path.unlink()
+
+
+def test_documents_from_before_a_column_was_added():
+    for backend in mocked_mongo_backend():
+        backend._db["llm_usage"].insert_one({"id": 1, "timestamp": "then", "model": "m"})
+        assert backend.find("llm_usage", columns=("model", "call_id")) == [
+            {"model": "m", "call_id": None}
+        ]
+        assert backend.find("llm_usage")[0]["call_id"] is None
 
 
 def test_the_database_is_recreated_when_it_was_deleted(sqlite_storage):

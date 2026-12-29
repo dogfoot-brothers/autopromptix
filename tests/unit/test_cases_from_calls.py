@@ -2,6 +2,8 @@
 
 import json
 import sys
+import time
+from collections import namedtuple
 from datetime import date
 from decimal import Decimal
 
@@ -12,7 +14,9 @@ from autopromptix.core import pool_assistant, storage, use_prompt
 from autopromptix.core import test as register
 from autopromptix.core import test_data_manager as manager
 from autopromptix.core.decorators import get_test_registry
+from autopromptix.core.pool_assistant import _PERSONAL, classify_by_rules
 from autopromptix.core.pool_files import add_case
+from autopromptix.core.test_data_pool import TestCase
 
 
 def inputs(proposal):
@@ -61,6 +65,63 @@ def test_an_object_as_the_only_argument(pool):
     size({"id": 1})
     size([1, 2])
     assert inputs(pool_assistant.from_calls(pool)) == [[1, 2], {"order": {"id": 1}}]
+
+
+def test_the_name_of_the_only_argument_is_kept_if_it_matters(pool):
+    @register(test_data_pool="calls", auto_improve=False)
+    def greet(text="hello", lang="en"):
+        return f"{text}/{lang}"
+
+    greet(lang="de")
+    greet(text="hi")
+    proposal = pool_assistant.from_calls(pool)
+    assert inputs(proposal) == ["hi", {"lang": "de"}]
+    for case in proposal["cases"]:
+        add_case(pool, case)
+    manager.create_pool(pool)
+    from autopromptix.core import test_runner
+
+    report = test_runner.run(greet._autopromptix_id).to_dict()
+    assert [r["actual_output"] for r in report["results"]] == ["hi/en", "hello/de"]
+
+
+def test_a_function_that_changes_its_arguments(pool):
+    @register(test_data_pool="calls")
+    def chat(messages):
+        messages.append({"role": "assistant", "content": "hi"})
+        return "hi"
+
+    chat([{"role": "user", "content": "yo"}])
+    assert inputs(pool_assistant.from_calls(pool)) == [[{"role": "user", "content": "yo"}]]
+
+
+def test_arguments_without_names(pool):
+    @register(test_data_pool="calls")
+    def join(first, second="b", /):
+        return first + second
+
+    join("a")
+    join("a", "c")
+    proposal = pool_assistant.from_calls(pool)
+    assert inputs(proposal) == ["a"] and "1 calls were left out" in proposal["message"]
+
+
+def test_an_answer_that_is_an_object_expects_nothing(pool):
+    @register(test_data_pool="calls")
+    def answer(text):
+        return object()
+
+    answer("Ann")
+    [case] = pool_assistant.from_calls(pool)["cases"]
+    assert case["expected_output"] is None and case["type"] == "test_cases"
+
+
+def test_long_texts_without_spaces_take_no_minutes(pool):
+    started = time.perf_counter()
+    for text in ("a" * 50_000, "0f" * 25_000, "\n" * 50_000, "x" + "\n" * 50_000):
+        classify_by_rules(TestCase(id="", input=text))
+        assert not _PERSONAL.search(text)
+    assert time.perf_counter() - started < 5
 
 
 def test_methods_and_objects_without_a_value(pool):
@@ -153,10 +214,16 @@ def test_arguments_that_were_recorded_as_text_only(pool):
     year(date(2026, 1, 2))
     year(day=date(2026, 1, 3))
     year("2026-01-04", prices=[{"apple": Decimal("1.5")}])
+    for changed in ({1: "one"}, float("nan"), [namedtuple("Price", "amount")(1)]):
+        year("2026-01-04", prices=changed)
+    nested = {}
+    for _ in range(700):  # JSON knows it, but nobody can look at all of it.
+        nested = {"a": nested}
+    year("2026-01-04", prices=nested)
     year("2026-01-05", prices=(1, 2.5, None))
     proposal = pool_assistant.from_calls(pool)
     assert inputs(proposal) == [{"day": "2026-01-05", "prices": [1, 2.5, None]}]
-    assert "3 calls were left out" in proposal["message"]
+    assert "7 calls were left out" in proposal["message"]
 
     # Without the function, too. And a call from before this was recorded is taken as it is.
     storage.log_execution("app.days", (date(2026, 1, 2),), {}, "x")
@@ -174,6 +241,9 @@ def test_functions_that_are_not_loaded():
     proposal = pool_assistant.from_calls(Pool("tickets"))
     assert inputs(proposal) == [{"text": "two", "kind": 1}, "one"]
     assert "Load the function" in proposal["message"]
+    # The prompt is no part of the input.
+    storage.log_execution("app.old", (), {"text": "x", "system_prompt": "OLD"}, "A")
+    assert inputs(pool_assistant.from_calls(Pool("old"))) == [{"text": "x"}]
 
     storage.log_execution("other.tickets", ("one",), {}, "A")
     with pytest.raises(ValueError, match="Choose a function: app.tickets, other.tickets"):

@@ -81,22 +81,28 @@ Use the model name that `autopromptix usage` shows. Admins can also enter prices
 
 ## Statistics, reports and suggestions
 
-The page **Usage** shows tokens and cost per day, and by model, function and purpose. On the command
-line:
+The page **Usage** shows tokens and cost in one table. **View** chooses what a row is: a day, a call,
+a model, a function or a purpose. On the command line:
 
 ```bash
 autopromptix usage                            # the last 30 days, by model
-autopromptix usage --days 7 --by function     # or purpose, day
+autopromptix usage --days 7 --by function     # or purpose, day, call
 autopromptix usage --function app.answer --json
 autopromptix usage --output usage.html        # or .md, .csv, .json
 ```
+
+**Per call** lists the newest 100 calls. All that a function asked the LLM in one call is one row,
+in ordinary calls and in test runs, where scoring an answer has a row of its own. Other work, such as
+improving a prompt, has a row for each LLM call, and so has usage that an earlier version recorded.
+"LLM time" adds up the requests, also those at the same time. It is missing if one of them failed or
+did not come from `ask_llm()`. The files of `--output` have no list of calls.
 
 Every test run has its own usage, in the dashboard, on the command line and in its reports. Its
 versions show the tokens that the function alone needed, as if nothing came from the cache, so that
 they can be compared.
 
 **Suggestions** name the numbers behind them. They need no LLM. From the newest complete run of each
-function:
+function with a real LLM:
 
 | Suggestion | When |
 |---|---|
@@ -112,14 +118,18 @@ From the newest 1000 ordinary calls of the last 30 days, if there are at least 5
 
 | Suggestion | When |
 |---|---|
-| Repeated calls | At least 20% had the same input as another call within `AUTOPROMPTIX_CACHE_SECONDS`, and the cache is off |
-| Long input | An LLM call reads at least 2000 tokens on average, less than 10% of them from the provider's prompt cache |
+| Repeated calls | At least 20% had the same input as another call within `AUTOPROMPTIX_CACHE_SECONDS`, the cache is off, and the function uses `ask_llm()`. Calls with objects of your own do not count as the same |
+| Long input | An LLM call reads at least 2000 tokens on average, less than 10% of them from the provider's prompt cache. Only if the provider reports that |
 | Slow code | A call takes at least a second, and less than half of it is spent waiting for the LLM |
-| Calls in turn | A call takes at least a second and asks the LLM several times, one after the other |
+| Calls in turn | A call takes at least a second and asks the LLM several times, and these requests together take about as long as the call |
+
+The last two need the time of every request. So there are none if requests failed, or if the function
+has fewer LLM calls than calls.
 
 From the newest [comparison](MONITORING.md#comparing-prompts-and-models) with at least five cases: a
 prompt or model that scores at most 0.02 less than the best one and costs at least 20% less, or is at
-least 20% and half a second faster. The cost needs [prices](#prices).
+least 20% and half a second faster. The cost needs [prices](#prices). There is none if that is already
+the prompt in the code with the usual model.
 
 ## Budgets
 
@@ -198,6 +208,7 @@ Reading needs the role `viewer`, changing `admin`.
 | Endpoint | |
 |---|---|
 | `GET /api/usage?days=30&function_id=` | `totals`, `by_day`, `by_model`, `by_function`, `by_purpose`, `models_without_price` |
+| `GET /api/usage/calls?days=30&function_id=&limit=100` | `calls`, the newest first, and `more` if there are others. At most 500 |
 | `GET /api/usage/suggestions?function_id=` | `suggestions` with `kind` and `message` |
 | `GET /api/usage/report?format=html&days=30&function_id=` | A file: `html`, `md`, `csv` or `json` |
 | `GET /api/usage/prices` | `prices` |

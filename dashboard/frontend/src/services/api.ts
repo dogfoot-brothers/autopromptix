@@ -120,7 +120,7 @@ export interface RunReport {
     incomplete?: boolean
     /** false: it scored higher, but not clearly so when it was measured again. */
     confirmed?: boolean | null
-    /** It scored higher, but lower on the cases that the LLM did not see. */
+    /** It scored higher, but not clearly higher on the cases that the LLM did not see. */
     overfitted?: boolean
   }[]
   initial_prompt: string | null
@@ -168,6 +168,25 @@ export interface UsageStatistics {
   by_function: (UsageSummary & { function_id: string | null })[]
   by_purpose: (UsageSummary & { purpose: string })[]
   models_without_price: string[]
+}
+
+/** All LLM calls of one call of a function, or a single one for other work. */
+export interface UsageCall extends UsageSummary {
+  id: string
+  timestamp: string
+  function_id: string | null
+  purpose: string
+  run_id: string | null
+  models: string[]
+  /** How long the LLM took, all requests together. */
+  seconds: number | null
+}
+
+export interface UsageCalls {
+  /** The newest first. */
+  calls: UsageCall[]
+  /** Whether there are older ones. */
+  more: boolean
 }
 
 export interface UsageSuggestion {
@@ -826,6 +845,9 @@ export const acceptAlert = async (id: number) => {
 
 export const getUsage = async (days: number) =>
   (await api.get<UsageStatistics>('/usage', { params: { days } })).data
+
+export const getUsageCalls = async (days: number) =>
+  (await api.get<UsageCalls>('/usage/calls', { params: { days } })).data
 
 export const getUsageSuggestions = async () =>
   (await api.get<{ suggestions: UsageSuggestion[] }>('/usage/suggestions')).data.suggestions

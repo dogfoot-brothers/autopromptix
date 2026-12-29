@@ -10,6 +10,10 @@ from typing import Sequence
 
 # The usual limit: below it, chance alone is an unlikely explanation.
 UNLIKELY = 0.05
+# The limit for a gain on held-out cases, if only a few of them can show one. With the usual limit
+# a prompt would have to improve five of them, and small sets of cases often do not have so many.
+FEW_CASES = 10
+UNLIKELY_FOR_FEW = 0.25
 _EXACT_PAIRS = 12
 
 
@@ -60,14 +64,14 @@ def lead_is_real(
     return lead > max(1e-9, math.sqrt(noise) / total)
 
 
-def average_lead(
+def lead_per_case(
     better: tuple[Sequence[float], Sequence[float]],
     other: tuple[Sequence[float], Sequence[float]],
     weights: Sequence[float],
-) -> float:
-    """The lead over both measurements of the same cases. Each side as in :func:`lead_is_real`."""
+) -> list[float]:
+    """The weighted lead in each case, over both measurements. Sides as in :func:`lead_is_real`."""
     rows = zip(weights, *better, *other)
-    return sum(w * (b1 + b2 - o1 - o2) / 2 for w, b1, b2, o1, o2 in rows) / sum(weights)
+    return [w * (b1 + b2 - o1 - o2) / 2 for w, b1, b2, o1, o2 in rows]
 
 
 def chance_of_lead(differences: Sequence[float]) -> float:
@@ -86,3 +90,12 @@ def chance_of_lead(differences: Sequence[float]) -> float:
     signs = list(product((1, -1), repeat=len(values)))
     as_large = sum(sum(s * v for s, v in zip(row, values)) >= lead - 1e-9 for row in signs)
     return as_large / len(signs)
+
+
+def gain_is_clear(differences: Sequence[float], room: int) -> bool:
+    """Whether a prompt also gained on cases that its author did not see.
+
+    ``room`` is how many of these cases could get better at all. Few of them cannot prove much, so
+    then the limit is wider: two of two are enough, or four of five.
+    """
+    return chance_of_lead(differences) <= (UNLIKELY if room >= FEW_CASES else UNLIKELY_FOR_FEW)

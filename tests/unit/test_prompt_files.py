@@ -127,7 +127,7 @@ def test_improve_grades_free_text_by_its_meaning(files, fake_llm, capsys):
 def test_improve_shows_the_difference_and_leaves_the_file(files, llm, capsys):
     assert main(["improve", "SKILL.md", "--cases", "cases.json"]) == 0
     shown = capsys.readouterr()
-    assert "+One word." in shown.out and "2 cases that the LLM did not see" in shown.out
+    assert "+One word." in shown.out and "5 cases that the LLM did not see" in shown.out
     assert "--write" in shown.err
     assert (files / "SKILL.md").read_bytes() == SKILL.encode()
 
@@ -175,7 +175,7 @@ def test_an_agent_can_improve_a_file(files, llm):
     found = call("improve_prompt", file="SKILL.md", cases="cases.json")
     assert found["better_prompt"] == "Say the mood.\nOne word."
     assert "+One word." in found["difference"] and "did not see" in found["held_out"]
-    assert found["failed_count"] == 10 and len(found["failed_cases"]) == 8
+    assert found["failed_count"] == 10 and len(found["failed_cases"]) == 5
     assert found["scored_by"] == ["similarity"]
     assert (files / "SKILL.md").read_bytes() == SKILL.encode()
 

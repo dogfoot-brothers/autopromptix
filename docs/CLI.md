@@ -31,7 +31,7 @@ autopromptix test my_app.py --function classify_review --improve --max-iteration
 | `--max-iterations N` | Most prompt versions to try. Default: the decorator's, or 10 |
 | `--concurrency N` | Cases to run at the same time. Default: the decorator's, or 1 |
 | `--repeat N` | How often to run each case. Its score is the average. Default: the decorator's, or 1 |
-| `--holdout SHARE` | With `--improve`: share of the cases, 0 to 0.5, that the LLM [does not see](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see). Default: the decorator's, or 0.25 from 8 cases on |
+| `--holdout SHARE` | With `--improve`: share of the cases, 0 to 0.5, that the LLM [does not see](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see). Default: the decorator's, or 0.5 from 8 cases on |
 | `--priority LEVEL` | Only cases that are at least `high`, `normal` or `low`. Functions without any are skipped |
 | `--max-tokens N`, `--max-cost USD` | Stop when this command has used that much |
 | `--fail-under SCORE` | Target from 0 to 1 for all functions, in place of the decorator's |
@@ -300,7 +300,7 @@ autopromptix usage --days 7 --by function
 |---|---|---|
 | `--days N` | `30` | How far back |
 | `--function ID` | all | Only this function, by its full id |
-| `--by GROUP` | `model` | `model`, `function`, `purpose` or `day` |
+| `--by GROUP` | `model` | `model`, `function`, `purpose` or `day`, or `call` for the newest 100 calls one by one |
 | `--output FILE` | the screen | Write a report. The ending chooses `html`, `md`, `csv` or `json` |
 | `--json` | | Print everything as JSON |
 

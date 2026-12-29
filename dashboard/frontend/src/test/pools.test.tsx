@@ -278,6 +278,28 @@ describe('Pool', () => {
     expect(await screen.findByText('2 may be wrong')).toBeTruthy()
     expect(screen.getByText('1, 2 contradict')).toBeTruthy()
   })
+
+  it('does not say that nothing stands out when the LLM has doubts', async () => {
+    mocks.getPoolQuality.mockResolvedValue([])
+    const doubt = { kind: 'wrong_output', severity: 'warning' as const, case_ids: ['2'] }
+    mocks.checkOutputs.mockResolvedValue({
+      issues: [
+        { ...doubt, message: '2 may be wrong' },
+        { ...doubt, message: '2 has the wrong language' },
+      ],
+      message: 'The LLM looked at 2 of 2 cases.',
+      is_mock: false,
+    })
+    const complaints = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await open('Quality')
+    expect(await screen.findByText('Nothing stands out.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /Ask the LLM/ }))
+    expect(await screen.findByText('2 has the wrong language')).toBeTruthy()
+    expect(screen.getByText('2 may be wrong')).toBeTruthy()
+    expect(screen.queryByText('Nothing stands out.')).toBeNull()
+    expect(complaints.mock.calls.flat().join()).not.toMatch(/same key/)
+    complaints.mockRestore()
+  })
 })
 
 describe('Proposals', () => {

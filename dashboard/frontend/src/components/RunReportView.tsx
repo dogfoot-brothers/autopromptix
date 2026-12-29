@@ -195,7 +195,7 @@ const RunReportView: React.FC<Props> = ({ report, currentPrompt }) => {
                     {version.version === BASELINE ? `${BASELINE} (unchanged)` : version.version}
                     {version.incomplete && ' (stopped early)'}
                     {version.confirmed === false && ' (no clear lead)'}
-                    {version.overfitted && ' (worse on unseen cases)'}{' '}
+                    {version.overfitted && ' (no clear gain on unseen cases)'}{' '}
                     {version === best && <Chip size="small" label="Best" color="success" />}
                   </>
                 ),

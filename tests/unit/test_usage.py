@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
@@ -19,8 +20,17 @@ from autopromptix.core import (
     use_prompt,
 )
 from autopromptix.core.llm_integration import AnthropicProvider, GeminiProvider, LangChainProvider
+from autopromptix.core.scorer import llm_judge_score
 from autopromptix.core.storage import timestamp
-from autopromptix.core.tokens import Ledger, cost_of, format_cost, format_money, summarize
+from autopromptix.core.tokens import (
+    CACHED,
+    FAILED,
+    Ledger,
+    cost_of,
+    format_cost,
+    format_money,
+    summarize,
+)
 from autopromptix.core.usage_advice import suggest
 from autopromptix.core.usage_report import render_usage
 
@@ -301,6 +311,93 @@ def test_statistics_by_day_model_function_and_purpose():
     assert {entry["purpose"] for entry in everything["by_purpose"]} == {"call", "judge"}
     assert usage.statistics(60, "f")["totals"]["tokens"] == 5
     assert month["until"] == timestamp()[:10]
+
+
+def test_all_that_one_call_asked_is_one_entry(metered):
+    metered()
+
+    @register()
+    def twice(text):
+        ask(text)
+        return ask(text + "!")
+
+    twice("a")
+    twice("b")
+    ask("alone")
+    usage.set_price("small", 1000, 1000)
+    found = usage.calls()
+    assert [entry["calls"] for entry in found["calls"]] == [1, 2, 2] and not found["more"]
+    alone, newest, _ = found["calls"]
+    assert alone["function_id"] is None and newest["function_id"].endswith("twice")
+    assert newest["tokens"] == 2 * alone["tokens"] and newest["cost"] == 2 * alone["cost"]
+    assert newest["models"] == ["small"] and newest["seconds"] >= 0
+    assert len({entry["id"] for entry in found["calls"]}) == 3
+    assert len(usage.calls(function_id=newest["function_id"])["calls"]) == 2
+    assert usage.calls(limit=2) == {"calls": found["calls"][:2], "more": True}
+
+
+def test_a_test_run_has_an_entry_for_each_case_and_for_each_score(metered):
+    metered(reply='{"score": 0.5}')
+
+    @register(test_cases=[("a", "x"), ("b", "x")], scorer="llm", auto_improve=False)
+    def twice(text):
+        ask(text)
+        return ask(text + "!")
+
+    test_runner.run(twice._autopromptix_id)
+    found = usage.calls()["calls"]
+    assert sorted((entry["purpose"], entry["calls"]) for entry in found) == [
+        ("function", 2), ("function", 2), ("judge", 1), ("judge", 1)
+    ]  # fmt: skip
+    assert all(entry["run_id"] for entry in found)
+
+
+def test_a_score_is_one_entry_however_often_it_asks(metered):
+    metered(reply='{"score": 0.5}')
+
+    def twice(output, expected):
+        return (llm_judge_score(output, expected) + llm_judge_score(output, expected)) / 2
+
+    @register(test_cases=[("a", "x")], scorer=twice, auto_improve=False)
+    def judged(text):
+        return ask(text)
+
+    test_runner.run(judged._autopromptix_id)
+    found = usage.calls()["calls"]
+    assert [(e["purpose"], e["calls"]) for e in found] == [("judge", 2), ("function", 1)]
+
+
+def test_calls_with_failed_unknown_cached_and_old_requests(monkeypatch):
+    base = {**tokens(calls=1, model="a"), "purpose": "call", "function_id": "f"}
+
+    def add(**row):
+        now = timestamp()
+        storage.backend.insert({"llm_usage": [{"timestamp": now, "day": now[:10], **base, **row}]})
+
+    old = timestamp(timedelta(days=40))
+    add(timestamp=old, day=old[:10], call_id="old")
+    add()  # From before the calls were told apart.
+    add()
+    add(call_id="x", input_tokens=5, output_tokens=1, timed=1, duration=2.0)
+    add(call_id="x", status=FAILED, input_tokens=None, output_tokens=None)
+    add(call_id="y", unknown=1, input_tokens=None, output_tokens=None)
+    add(call_id="z", status=CACHED, input_tokens=7, output_tokens=1, model=None)
+    cached, unknown, failed, *others = usage.calls(30)["calls"]
+    assert (cached["calls"], cached["saved_calls"], cached["seconds"]) == (0, 1, None)
+    assert cached["models"] == []
+    assert unknown["tokens"] is None and unknown["cost"] is None
+    assert (failed["calls"], failed["failed_calls"], failed["tokens"]) == (2, 1, 6)
+    assert failed["seconds"] is None  # Nobody knows how long the failed one took.
+    assert len(others) == 2 and len(usage.calls(60)["calls"]) == 6
+    assert usage.calls(30, "g") == {"calls": [], "more": False}
+
+    # Of the call that made the oldest request that is read, a part may be missing.
+    monkeypatch.setattr(sys.modules[type(usage).__module__], "MAX_REQUESTS", 3)
+    found = usage.calls(30)
+    assert [entry["id"] for entry in found["calls"]] == ["z", "y"] and found["more"]
+    add(call_id="y")
+    found = usage.calls(30)
+    assert [entry["id"] for entry in found["calls"]] == ["z"] and found["more"]
 
 
 def test_reports_escape_what_comes_from_outside():

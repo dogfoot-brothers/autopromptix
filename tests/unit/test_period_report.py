@@ -1,6 +1,7 @@
 """The report that joins scores, changed prompts, failures, calls and cost of a period."""
 
 import json
+import sys
 from datetime import timedelta
 
 import pytest
@@ -54,7 +55,8 @@ def test_scores_and_changed_prompts():
     assert (found["runs"], found["first_score"], found["target_score"]) == (4, 0.5, 0.8)
     assert found["last_score"] == pytest.approx(2 / 3) and found["comparable"] is False
     assert [(c["score_before"], c["score"], c["comparable"]) for c in found["prompt_changes"]] == [
-        (0.5, 1.0, True), (1.0, pytest.approx(2 / 3), False),
+        # The first run of the period already had another prompt than the last one before it.
+        (0.0, 0.5, True), (0.5, 1.0, True), (1.0, pytest.approx(2 / 3), False),
     ]  # fmt: skip
     assert len(found["scores"]) == 4
     # "a" failed in half of its runs. "b" never did.
@@ -66,6 +68,47 @@ def test_runs_that_mean_nothing_do_not_count():
     run(2, {"a": 0}, "x", incomplete=True)
     period = period_report.collect(30)
     assert period["functions"] == [] and "f: 2 runs with the mock" in period["notes"][0]
+
+
+def test_the_mock_gives_no_warning():
+    for ago in (6, 5, 4, 3):
+        run(ago, {"a": 1})
+    run(1, {"a": 0}, is_mock=True)
+    period = period_report.collect(30)
+    assert period["functions"][0]["last_score"] == 1 and period["insights"] == []
+
+
+def test_what_is_missing_is_said(monkeypatch):
+    spend()
+    spend(unknown=1, input_tokens=None)
+    text = render_period(period_report.collect(30), "md")
+    assert "2 LLM calls" in text and "1 calls did not tell their tokens" in text
+    assert "The 30 days before: nothing is recorded." in text
+
+    module = sys.modules[render_period.__module__]
+    monkeypatch.setattr(module, "MAX_CALLS", 2)
+    monkeypatch.setattr(module, "MAX_RUNS", 2)
+    for number in range(2):
+        storage.log_execution("f", (number,), {}, "x", 1.0)
+        run(number + 1, {"a": 1}, str(number))
+    assert period_report.collect(30)["notes"] == []
+    storage.log_execution("f", (), {}, "x", 1.0)
+    run(0, {"a": 1})
+    period = period_report.collect(30)
+    assert len(period["notes"]) == 2 and period["functions"][0]["calls"]["calls"] == 2
+    assert period["functions"][0]["runs"] == 2
+
+
+def test_suggestions_of_an_old_run_are_not_about_the_period():
+    versions = [
+        {"version": version, "score": 1, "scoring_errors": 0, "parameters": {},
+         "input_tokens": tokens, "output_tokens": 0}
+        for version, tokens in (("v0", 1000), ("v1", 100))
+    ]  # fmt: skip
+    run(20, {"a": 1}, versions=versions)
+    storage.log_execution("f", (), {}, "x", 1.0)
+    assert period_report.collect(7)["suggestions"] == []
+    assert len(period_report.collect(30)["suggestions"]) == 1
 
 
 def test_calls_and_cost_with_the_time_before():
@@ -105,8 +148,9 @@ def test_every_format_without_the_data_of_the_cases():
 def test_nothing_happened():
     text = render_period(period_report.collect(1), "html")
     assert "No test runs." in text and "<table>" not in text
-    with pytest.raises(ValueError):
-        period_report.collect(0)
+    for days in (0, 999_999):
+        with pytest.raises(ValueError, match="between 1 and 3650"):
+            period_report.collect(days)
 
 
 def test_real_runs_command_and_api(fake_llm, tmp_path, capsys):
@@ -122,7 +166,7 @@ def test_real_runs_command_and_api(fake_llm, tmp_path, capsys):
     test_runner.run(answer._autopromptix_id)
     assert main(["report", "--days", "7"]) == 0
     assert "| 1 | 0.50 | 0.50 |  |" in capsys.readouterr()[0]
-    path = tmp_path / "week.html"
+    path = tmp_path / "new" / "week.html"
     assert main(["report", "--days", "7", "--output", str(path)]) == 0
     assert "Why cases failed" in path.read_text(encoding="utf-8")
     assert main(["report", "--days", "7", "--output", "week.csv"]) == 2
@@ -132,4 +176,8 @@ def test_real_runs_command_and_api(fake_llm, tmp_path, capsys):
     assert response.json["functions"][0]["runs"] == 1
     assert "autopromptix-period.json" in response.headers["Content-Disposition"]
     assert client.get("/api/reports/period?format=csv").status_code == 400
+    described = client.get("/api/openapi.json").json["paths"]["/reports/period"]["get"]
+    assert set(described["responses"]["200"]["content"]) == {
+        "text/html", "text/markdown", "application/json",
+    }  # fmt: skip
     assert client.get("/api/reports/period?days=0").status_code == 400

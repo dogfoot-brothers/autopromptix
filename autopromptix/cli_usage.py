@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .core import storage, usage
 from .core.budgets import CALLS, COVERS, PERIODS, TESTS, UNITS, describe, format_amount
+from .core.period_report import MAX_DAYS
 from .core.tokens import format_cost, format_money, format_tokens
 from .core.usage_advice import suggest
 from .core.usage_report import FORMATS, headline, name_of, render_usage
@@ -12,11 +13,15 @@ from .core.values import to_json
 
 # Exit code when a budget ended the work or is used up.
 OVER_BUDGET = 3
+_GROUPS = {
+    "model": ("by_model", "model"), "function": ("by_function", "function_id"),
+    "purpose": ("by_purpose", "purpose"), "day": ("by_day", "day"),
+}  # fmt: skip
 
 
 def show_usage(args) -> int:
-    if args.days < 1:
-        raise ValueError("--days must be at least 1")
+    if not 1 <= args.days <= MAX_DAYS:
+        raise ValueError(f"--days must be between 1 and {MAX_DAYS}")
     statistics = usage.statistics(args.days, args.function)
     suggestions = suggest(storage, args.function)
     if args.output:
@@ -27,22 +32,37 @@ def show_usage(args) -> int:
         with path.open("w", encoding="utf-8", newline="") as file:
             file.write(text)
         return 0
+    calls = usage.calls(args.days, args.function) if args.by == "call" else None
     if args.json:
-        print(to_json({**statistics, "suggestions": suggestions}, indent=2))
+        found = {**statistics, "suggestions": suggestions}
+        if calls:
+            found |= {"by_call": calls["calls"], "more_calls": calls["more"]}
+        print(to_json(found, indent=2))
         return 0
     print("\n".join(headline(statistics)))
-    group, column = {
-        "model": ("by_model", "model"), "function": ("by_function", "function_id"),
-        "purpose": ("by_purpose", "purpose"), "day": ("by_day", "day"),
-    }[args.by]  # fmt: skip
-    for entry in statistics[group]:
-        print(
-            f"  {name_of(entry, column)}: {format_tokens(entry['tokens'])} tokens, "
-            f"{entry['calls']} calls, {format_cost(entry)}"
-        )
+    if calls:
+        _print_calls(calls)
+    else:
+        group, column = _GROUPS[args.by]
+        for entry in statistics[group]:
+            print(
+                f"  {name_of(entry, column)}: {format_tokens(entry['tokens'])} tokens, "
+                f"{entry['calls']} calls, {format_cost(entry)}"
+            )
     for suggestion in suggestions:
         print(f"Suggestion for {suggestion['function_id']}: {suggestion['message']}")
     return 0
+
+
+def _print_calls(found):
+    for call in found["calls"]:
+        print(
+            f"  {call['timestamp']}  {name_of(call, 'function_id')} ({call['purpose']}): "
+            f"{format_tokens(call['tokens'])} tokens, LLM calls: {call['calls']}, "
+            f"{format_cost(call)}"
+        )
+    if found["more"]:
+        print(f"  Only the newest {len(found['calls'])} calls are shown.")
 
 
 def show_prices(args) -> int:
@@ -149,7 +169,7 @@ def add_commands(commands):
     p.set_defaults(run=show_usage)
     p.add_argument("--days", type=int, default=30, help="default: %(default)s")
     p.add_argument("--function", help="only this function (full id)")
-    p.add_argument("--by", choices=["model", "function", "purpose", "day"], default="model")
+    p.add_argument("--by", choices=[*_GROUPS, "call"], default="model")
     p.add_argument("--json", action="store_true")
     p.add_argument("--output", metavar="FILE", help=f"write a report: {', '.join(FORMATS)}")
 

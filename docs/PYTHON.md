@@ -71,7 +71,7 @@ Register a function for automated testing.
 - `scorer`: `scorer(output, expected) -> 0..1`, or a name: `"exact"`, `"contains"`, `"json"` for its fields, `"llm"` to have the provider grade each output, or the one of a plugin.
 - `concurrency`: Cases to run at the same time (default 1). The function must then be safe to call from several threads.
 - `repeat`: How often to run each case (default 1). Its score is the average.
-- `holdout`: Share of the cases, up to 0.5, that an LLM does not see when it writes a better prompt. They show whether the prompt also helps with other cases. Default: 0.25 from 8 cases on, else 0.
+- `holdout`: Share of the cases, up to 0.5, that an LLM does not see when it writes a better prompt. It is only adopted if it clearly helps with them too. Default: 0.5 from 8 cases on, else 0.
 
 ### `test_config`
 
@@ -345,6 +345,7 @@ Looks for new calls in the background, reports them and has them judged.
 
     `missed`: there were too many to report all of them.
 
+- `remove_listener(listener: Callable[[list[dict[str, Any]], bool], None])`: Stop calling a listener that was added.
 - `start()`: Start watching. Several servers in one process share one thread.
 - `stop()`
 - `poll() -> int`: Look once and return the number of new calls. The first time only marks the place.
@@ -365,7 +366,10 @@ Stores and reads everything. Nothing is created until the first use.
 - `db_path`: The SQLite file, if no other database is configured.
 - `backend`: The database that is configured now.
 - `close()`: Close the connections to a database server. The next use opens them again.
-- `log_execution(function_id: str, args: tuple, kwargs: dict, result: Any, execution_time: Optional[float] = None, success: bool = True)`: Record one ordinary call of a decorated function.
+- `log_execution(function_id: str, args: tuple, kwargs: dict, result: Any, execution_time: Optional[float] = None, success: bool = True, arguments: Optional[dict[str, str]] = None)`: Record one ordinary call of a decorated function.
+
+    `arguments`: what `describe_arguments()` said before the call, in case the function changes them.
+
 - `get_execution_history(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: Recorded calls of a function, newest first.
 - `get_calls(function_id: Optional[str] = None, limit: int = 100, columns: Optional[Iterable[str]] = None) -> list[dict[str, Any]]`: The newest calls first, of one function or of all.
 - `open_alert(function_id: str, kind: str, message: str, data: dict[str, Any]) -> bool`: Record a problem. False if it is already open, also if another server was faster.
@@ -413,7 +417,8 @@ Stores and reads everything. Nothing is created until the first use.
 - `delete_webhook(webhook_id: int) -> int`: Delete a receiver. Returns 0 if there is none with this id.
 - `add_usage(row: dict[str, Any])`
 - `get_usage(by: tuple[str, ...], since: str, function_id: Optional[str] = None) -> list[dict[str, Any]]`: The recorded usage since a time, added up by the columns in `by`.
-- `get_call_tokens(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: The tokens of the newest LLM calls inside ordinary calls, as far as they are known.
+- `get_requests(function_id: Optional[str] = None, limit: int = 100) -> list[dict[str, Any]]`: The newest LLM calls, of one function or of all, one by one.
+- `get_call_tokens(function_id: str, limit: int = 100) -> list[dict[str, Any]]`: The tokens of the newest LLM calls inside ordinary calls. None: not reported.
 - `set_price(model: str, price: dict[str, Optional[float]])`
 - `get_prices() -> dict[str, dict[str, Any]]`: Model -> its prices, see tokens.PRICES.
 - `delete_price(model: str) -> int`
@@ -509,7 +514,7 @@ Runs tests and records what they show.
 - `add_run_callback(callback: Callable[[TestRunReport], None])`: Call `callback` with the report of every run when it is finished.
 - `run(function_id: str, max_iterations: Optional[int] = None, target_score: Optional[float] = None, auto_improve: Optional[bool] = None, test_cases: Optional[list] = None, concurrency: Optional[int] = None, prompts: Optional[list[str]] = None, repeat: Optional[int] = None, priority: Optional[str] = None, holdout: Optional[float] = None) -> TestRunReport`: Test a function and, unless told otherwise, look for a better prompt.
 
-    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`. A version that scores higher is measured again, together with the best one so far, and only adopted if it still leads. With `priority` only cases that are at least this important run. The most important ones always come first. With `repeat` every case runs several times: its score is the average, and the spread shows how stable the function is. `holdout` is the share of the cases that an LLM does not see when it writes a prompt. A prompt that does worse on them only fits the others, so it is not adopted. When a budget is used up, the run ends before the next LLM call and the report has what was measured until then.
+    The unchanged function is measured first (version `v0`). Every other version is compared with it on the same cases. Arguments left at None come from the decorator. `prompts` are measured in any case, also without `auto_improve`. A version that scores higher is measured again, together with the best one so far, and only adopted if it still leads. With `priority` only cases that are at least this important run. The most important ones always come first. With `repeat` every case runs several times: its score is the average, and the spread shows how stable the function is. `holdout` is the share of the cases that an LLM does not see when it writes a prompt. A prompt that is not clearly better on them too may only fit the others, so it is not adopted. When a budget is used up, the run ends before the next LLM call and the report has what was measured until then.
 
 - `measurement(function_id: str, test_cases: Optional[list] = None, concurrency: Optional[int] = None, repeat: Optional[int] = None) -> 'Measurement'`: Compare prompts and models of your choice. Unlike `run()` it records nothing.
 - `run_automated_tests(function_id: str, max_iterations: Optional[int] = None) -> list[TestResult]`: Like `run()`, returning only the individual results.
@@ -526,6 +531,8 @@ Insights(storage: StorageManager, improver: PromptImprover)
 
 Reads the runs in the storage. Nothing here calls an LLM.
 
+Runs with the mock provider say nothing about a prompt, so `find()` leaves them out.
+
 - `timeline(function_id: Optional[str] = None, days: int = 30) -> list[dict[str, Any]]`: Runs and scores per day (UTC), oldest first. Days without runs are left out.
 - `find(function_id: Optional[str] = None) -> list[dict[str, Any]]`: What deserves attention, warnings first.
 
@@ -538,6 +545,7 @@ Webhooks(storage: StorageManager)
 Registers receivers and sends events to them in the background.
 
 - `add_listener(listener: Callable[[str, str, dict[str, Any]], None])`: Call `listener(event, text, data)` in this process for every event.
+- `remove_listener(listener: Callable[[str, str, dict[str, Any]], None])`: Stop calling a listener that was added.
 - `add(url: Any, events: Any = None) -> dict[str, Any]`: Register a receiver, by default for all events. The result has the secret.
 - `send(event: str, text: str, data: dict[str, Any])`: Queue an event for everybody who wants it. Never raises.
 - `ping(hook: dict[str, Any]) -> str`: Send a test event now and return what happened.
@@ -1060,6 +1068,10 @@ The recorded usage, the prices of the models and the budgets.
 - `statistics(days: int = 30, function_id: Optional[str] = None) -> dict[str, Any]`: Tokens and cost of the last `days` days, today included, in UTC.
 
     `by_day` leaves out days without calls.
+
+- `calls(days: int = 30, function_id: Optional[str] = None, limit: int = 100) -> dict[str, Any]`: The newest `calls` of the last `days` days, each with its tokens and cost.
+
+    All that a function asked in one call is one entry, also in a test run, where scoring its answer is another one. Other work, such as improving prompts, has an entry for each LLM call. `more`: there are others.
 
 
 ### `report_usage`
