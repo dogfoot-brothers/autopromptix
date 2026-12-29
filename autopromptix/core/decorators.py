@@ -335,8 +335,8 @@ def test(
             then be safe to call from several threads.
         repeat: How often to run each case (default 1). Its score is the average.
         holdout: Share of the cases, up to 0.5, that an LLM does not see when it writes
-            a better prompt. They show whether the prompt also helps with other cases.
-            Default: 0.25 from 8 cases on, else 0.
+            a better prompt. It is only adopted if it clearly helps with them too.
+            Default: 0.5 from 8 cases on, else 0.
     """
     if callable(expected_output):  # @autopromptix.test without parentheses
         return test()(expected_output)

@@ -316,3 +316,6 @@ autopromptix/static/
 
 # Versions and locks of test data pools
 test_data_pools/.history/
+
+# Public datasets that the benchmarks download
+benchmarks/data/

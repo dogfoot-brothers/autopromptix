@@ -40,29 +40,34 @@ improver is told not to copy inputs or expected answers into the prompt, but not
 
 ### Use enough different cases
 
-Ten to twenty cases are a reasonable start; three only show that the setup works. Different matters
+Twenty to thirty cases are a reasonable start; three only show that the setup works. At least four of them
+have to fail now, better ten: only on those can a new prompt show that it is better. Different matters
 more than many: each kind of input, each possible answer, short and long, unclear, empty, in another
 language, and those that went wrong in real use. If one answer is much more frequent than the
 others, a prompt that always gives this answer scores well.
 
 ### Cases that the LLM does not see
 
-From 8 cases on, a quarter of them is held out: they are measured like all others, but the LLM that writes
+From 8 cases on, half of them are held out: they are measured like all others, but the LLM that writes
 the prompts never sees them. This costs no extra calls. The run chooses them evenly from the bad to the
 good ones, and always shows the LLM the worst case.
 
-- A prompt that scores higher in total but lower on the held-out cases only fits the others. It is not
-  adopted, and the report calls it *worse on unseen cases*.
-- If the better prompt did not gain anything on the held-out cases, a note says so. Add cases before you
-  trust it.
-- With `--improve`, the output has a line such as `3 cases that the LLM did not see: 0.33 before, 1.00
+- A new prompt has to be clearly better on the held-out cases as well. Otherwise it may fit only the others,
+  so it is not adopted, and the report calls it *no clear gain on unseen cases*.
+- Clearly means that luck is an unlikely reason for the gain. If ten or more of the held-out cases can still get
+  better, the chance has to be 5% or less: five better and none worse is enough. With fewer, 25% is the limit: two
+  better and none worse, or four better and one worse.
+- With a chance above 5%, a note says that the gain could be luck. Add cases before you trust it.
+- If fewer than two of the held-out cases can get better, no prompt could pass. So the search ends before an
+  LLM writes one, and a note says so. Add cases that fail now.
+- With `--improve`, the output has a line such as `6 cases that the LLM did not see: 0.33 before, 1.00
   now`. A gain there means more than the gain of the total score.
 - If only held-out cases still fail, the search ends, because the LLM has nothing left to learn from.
 
-`--holdout 0.4` or `holdout=0.4` in the decorator changes the share, up to `0.5`. `0` shows the LLM
-everything, for example if every case is a rule of its own. Two or three held-out cases find a prompt that
-does harm, but prove little: a small difference on them can be luck. Prompts that you give yourself and the
-built-in rules do not depend on the cases, so nothing is held out for them.
+This is strict on purpose: with few cases, a prompt that really is better is often refused. `--holdout 0.3` or
+`holdout=0.3` in the decorator shows the LLM more cases, and leaves fewer to prove a gain. `0` shows it
+everything and leaves this check out, for example if every case is a rule of its own. Prompts that you give
+yourself and the built-in rules do not depend on the cases, so nothing is held out for them.
 
 [A simulation](../benchmarks/README.md#good-decisions) shows what this and the second measurement prevent, and
 what they cost.

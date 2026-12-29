@@ -21,7 +21,8 @@ INSTRUCTIONS = """\
 AutoPromptix measures prompts on test cases, so that a change of a prompt is not a guess.
 
 To improve a prompt file (CLAUDE.md, AGENTS.md, a skill, any text file with a system prompt):
-1. Collect 10 to 20 different cases with the user: real inputs, and what a good answer contains.
+1. Collect 20 or more different cases with the user, also ones that go wrong now: real inputs, and
+   what a good answer contains.
 2. measure_prompt shows the score now and which cases fail.
 3. Either improve_prompt lets an LLM write and measure better versions, or you write some and
    give them to measure_prompt in `prompts`.
@@ -155,8 +156,8 @@ def improve_prompt(
     """Let an LLM write better versions of the prompt in a file, and measure each of them.
 
     Nothing is written: `better_prompt` in the result is a proposal, and null if none was better.
-    From 8 cases on, a quarter of them is hidden from the LLM to see whether a version helps in
-    general.
+    From 8 cases on, half of them are hidden from the LLM. A version is only better if it clearly
+    gains on those too, so there have to be several cases that fail now, better ten than four.
 
     Args:
         file: The prompt, as a path in this project. Front matter is left out.

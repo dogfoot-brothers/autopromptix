@@ -13,8 +13,8 @@ from typing import Any, Callable, Optional
 
 from .budgets import BudgetExceeded
 from .decorators import check_settings, get_test_registry, runtime_defaults, testable
-from .evidence import average_lead, lead_is_real
-from .llm_integration import LLMProvider, observe_provider
+from .evidence import UNLIKELY, chance_of_lead, gain_is_clear, lead_is_real, lead_per_case
+from .llm_integration import LLMProvider, get_provider, observe_provider
 from .plugins import plugins
 from .prompt_improver import PromptImprover
 from .runtime import (
@@ -45,7 +45,7 @@ DEFAULT_MAX_ITERATIONS = 10
 # Stop after this many LLM-written prompts in a row that did not score better.
 PATIENCE = 2
 # Share of the cases that the LLM does not see when it writes a prompt, and from how many cases on.
-DEFAULT_HOLDOUT = 0.25
+DEFAULT_HOLDOUT = 0.5
 MIN_HOLDOUT_CASES = 8
 
 # Version name of the function exactly as it is.
@@ -259,9 +259,9 @@ class TestRunner:
         important ones always come first. With ``repeat`` every case runs several
         times: its score is the average, and the spread shows how stable the function
         is. ``holdout`` is the share of the cases that an LLM does not see when it writes
-        a prompt. A prompt that does worse on them only fits the others, so it is not
-        adopted. When a budget is used up, the run ends before the next LLM call and the
-        report has what was measured until then.
+        a prompt. A prompt that is not clearly better on them too may only fit the others,
+        so it is not adopted. When a budget is used up, the run ends before the next LLM
+        call and the report has what was measured until then.
         """
         prompts = [] if prompts is None else prompts
         if not isinstance(prompts, list) or not all(isinstance(p, str) for p in prompts):
@@ -639,7 +639,7 @@ class TestRunner:
             "incomplete": bool(scope.refusals),
             # Whether a higher score lasted when it was measured again. None: it was not higher.
             "confirmed": None,
-            # It scored higher, but lower on the cases that the LLM did not see.
+            # It scored higher, but not clearly higher on the cases that the LLM did not see.
             "overfitted": False,
             # Of the function alone, as if nothing came from the cache. None: unknown.
             **ledger.needed(self.usage.prices()),
@@ -658,7 +658,7 @@ class TestRunner:
         Its score only counts if it is complete. The highest of several scores is often luck, so
         a version that leads is measured again, and so is the one it has to beat. The report then
         shows the second measurement, which is not chosen for being high. ``hidden`` are the cases
-        that the author of the version did not see. It must not do worse on them.
+        that the author of the version did not see. It has to be clearly better on them too.
         """
         report = run.report
         if entry["scoring_errors"]:
@@ -706,11 +706,15 @@ class TestRunner:
                 scores(first, again), scores(run.best_results, other), weights
             )
             unseen = sorted(hidden)
-            entry["overfitted"] = bool(unseen) and entry["confirmed"] and average_lead(
+            gains = lead_per_case(
                 scores(first, again, only=unseen),
                 scores(run.best_results, other, only=unseen),
                 [weights[i] for i in unseen],
-            ) < -1e-9  # fmt: skip
+            )
+            room = self._room(run.best_results, hidden)
+            entry["overfitted"] = (
+                bool(unseen) and entry["confirmed"] and not gain_is_clear(gains, room)
+            )
         if not entry["confirmed"]:
             run.note(
                 f"{version} scored {first_score:.2f} at first and {entry['score']:.2f} when it was "
@@ -719,11 +723,17 @@ class TestRunner:
             return False
         if entry["overfitted"]:
             run.note(
-                f"{version} scored {entry['score']:.2f}, but less than before on the "
-                f"{_count(len(hidden), 'case')} that the LLM did not see. It fits only the cases "
-                "that it was written from, so it was not adopted."
+                f"{version} scored {entry['score']:.2f}, but without a clear gain on the "
+                f"{_count(len(hidden), 'case')} that the LLM did not see. It may fit only the "
+                "cases that it was written from, so it was not adopted."
             )
             return False
+        if unseen and chance_of_lead(gains) > UNLIKELY:
+            run.note(
+                f"{version} was adopted, but its gain on the {_count(len(hidden), 'case')} that "
+                f"the LLM did not see could be luck: the chance is {chance_of_lead(gains):.0%}. "
+                "More cases would show that."
+            )
         report.best_score = entry["score"]
         run.best_overrides, run.best_results = overrides, again
         return True
@@ -939,6 +949,11 @@ class TestRunner:
         return frozenset(usable[int((n + 0.5) * step)] for n in range(count))
 
     @staticmethod
+    def _room(results: list[TestResult], hidden: frozenset[int]) -> int:
+        """On how many of the hidden cases a prompt can still gain something."""
+        return sum(results[i].score < 1 for i in hidden)
+
+    @staticmethod
     def _compare_held_out(run: _Run):
         """Report the scores on the cases that the LLM did not see."""
         report = run.report
@@ -1005,7 +1020,17 @@ class TestRunner:
                     "more cases of that kind."
                 )
                 break
+            room = self._room(run.best_results, hidden)
             try:
+                writer = get_provider(run.metadata.get("client"))
+                if hidden and not writer.is_mock and not gain_is_clear([1.0] * room, room):
+                    run.note(
+                        f"Of the {_count(len(hidden), 'case')} that the LLM does not see, {room} "
+                        "can still get better. That is too few to show whether a new prompt "
+                        "helps, so the search ends here. Add cases that fail now, or let the LLM "
+                        "see all cases with holdout=0."
+                    )
+                    break
                 improvement = self.prompt_improver.improve_prompt(
                     report.function_id,
                     report.best_prompt,

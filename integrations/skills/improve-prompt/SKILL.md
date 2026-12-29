@@ -9,7 +9,7 @@ Do not rewrite a prompt on a feeling. Measure it, change it, and measure again.
 
 1. **Find the prompt.** It is either a text file, or a Python function with `@autopromptix.test(...)`.
 2. **Collect cases.** Ask the user for real inputs and what a good answer contains, or propose some and let
-   the user check them. Ten to twenty different ones, also those that went wrong. Save them as YAML:
+   the user check them. Twenty or more different ones, also those that go wrong now. Save them as YAML:
 
    ```yaml
    - input: Which command runs the tests?

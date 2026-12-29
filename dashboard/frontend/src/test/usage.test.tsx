@@ -259,7 +259,7 @@ describe('Run report', () => {
     const { rerender } = render(
       <RunReportView report={{ ...report, versions, held_out, improved: true }} />,
     )
-    expect(screen.getByText(/v1 \(worse on unseen cases\)/).textContent).not.toContain('Best')
+    expect(screen.getByText(/v1 \(no clear gain on unseen cases\)/).textContent).not.toContain('Best')
     expect(screen.getByText(/^v2/).textContent).toContain('Best')
     expect(screen.getByText(/did not see/).textContent).toBe(
       'On the 2 cases that the LLM did not see: score 0.40 before, 0.70 now.',

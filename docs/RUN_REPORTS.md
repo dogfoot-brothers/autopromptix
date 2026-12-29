@@ -76,7 +76,8 @@ takes the average, so that you see how much the scores vary.
 scored; a version with any is never the best one. `confirmed` tells whether a higher score
 [lasted when it was measured again](IMPROVING_PROMPTS.md#why-a-winner-is-measured-twice): `true`,
 `false`, or `null` if it was not higher. `score` is then the one of the second measurement. `overfitted` is
-`true` if the version was higher in total but lower on the held-out cases. It is not adopted then.
+`true` if the version was higher in total, but not [clearly higher on the held-out
+cases](IMPROVING_PROMPTS.md#cases-that-the-llm-does-not-see). It is not adopted then.
 
 ## The results
 

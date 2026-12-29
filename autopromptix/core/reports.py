@@ -200,7 +200,7 @@ def _version_name(version: dict[str, Any]) -> str:
     if version.get("confirmed") is False:
         return f"{version['version']} (no clear lead)"
     if version.get("overfitted"):
-        return f"{version['version']} (worse on unseen cases)"
+        return f"{version['version']} (no clear gain on unseen cases)"
     return version["version"]
 
 
