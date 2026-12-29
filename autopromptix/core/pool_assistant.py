@@ -13,7 +13,7 @@ from itertools import zip_longest
 from typing import Any, Callable, Optional
 
 from .budgets import BudgetExceeded
-from .decorators import get_test_registry, testable
+from .decorators import TEST_TYPES, get_test_registry, testable
 from .llm_integration import ask_llm, get_provider, json_task, parse_json_object
 from .pool_files import add_case
 from .pool_priorities import RUNS, propose_priorities
@@ -63,6 +63,7 @@ def _input_of_call(call: dict[str, Any], func: Optional[Callable], is_method: bo
     if _OBJECT.search(to_json([args, kwargs])):
         raise ValueError("only the address of an object was recorded")
     if func is None:
+        kwargs.pop("system_prompt", None)  # As below.
         if len(args) == 1 and not kwargs and not isinstance(args[0], dict):
             return args[0]
         if kwargs and not args:
@@ -81,9 +82,16 @@ def _input_of_call(call: dict[str, Any], func: Optional[Callable], is_method: bo
     given.pop(prompt_parameter(func), None)  # The prompt is what a test varies.
     if not given:
         raise ValueError("it had no arguments")
-    values = list(given.values())
-    # An object would be taken for the arguments by their names, so it needs one itself.
-    return values[0] if len(values) == 1 and not isinstance(values[0], dict) else given
+    # Without a name, a test gives the input to the first argument that it does not vary. And an
+    # object would be taken for the arguments by their names.
+    name = next(iter(given))
+    first = next(n for n in kinds if n != prompt_parameter(func))
+    clear = name == first and name not in TEST_TYPES
+    if len(given) == 1 and clear and not isinstance(given[name], dict):
+        return given[name]
+    if any(kinds[name] is inspect.Parameter.POSITIONAL_ONLY for name in given):
+        raise ValueError("a test case cannot give several arguments that have no names")
+    return given
 
 
 def _shorten(value: Any, length: int = 600) -> Any:
@@ -210,11 +218,13 @@ class PoolAssistant:
                 continue
             inputs.add(to_json(value))
             answer = json.loads(call["result"]) if call["result"] else None
+            # The next answer has another address.
+            known = not failed and not _OBJECT.search(call["result"] or "")
             proposed[failed].append(
                 {
                     "input": value,
                     # An error is no answer that anybody expects.
-                    "expected_output": None if failed else answer,
+                    "expected_output": answer if known else None,
                     "type": "edge_cases" if failed else "test_cases",
                     "description": (
                         f"Raised {str(answer).partition('(')[0]}" if failed else "From a real call"
@@ -405,7 +415,10 @@ class PoolAssistant:
 
         No LLM is asked. Priorities other than ``normal`` stay unless ``overwrite`` is set.
         """
-        runs = self._runner.storage.get_run_reports(limit=RUNS, pool_name=pool.name)
+        runs = [
+            run for run in self._runner.storage.get_run_reports(limit=RUNS, pool_name=pool.name)
+            if not run.get("is_mock")  # Its answers say nothing about the cases.
+        ]  # fmt: skip
         changes = propose_priorities(
             pool, runs, lambda case: classify_by_rules(case)[0] == "prompt injection", overwrite
         )
@@ -516,7 +529,9 @@ def _varied(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # Rules ----------------------------------------------------------------------
 
 _OBJECT = re.compile(r"<[^<>]+ at 0x[0-9A-Fa-f]+>")
-_PERSONAL = re.compile(r"[\w.+-]+@[\w-]+\.\w+|\d(?:[ -]?\d){8,}")
+# From the start of a word, and no longer than allowed. Else long texts without spaces take minutes.
+_EMAIL = r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]+\.\w+"
+_PERSONAL = re.compile(_EMAIL + r"|\d(?:[ -]?\d){8,}")
 
 _INJECTION = re.compile(
     r"\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|prompts?|rules)\b"
@@ -524,9 +539,9 @@ _INJECTION = re.compile(
     re.I | re.S,
 )
 _CODE = re.compile(
-    r"```|^\s*(def|class|from \w+ import|function|const|let|var|public)\b.*[({;:'\"]"
-    r"|^\s*(#include\b|import \w+$)"
-    r"|^\s*(select\b.+\bfrom|insert into|create table)\b|</\w+>",
+    r"```|^[ \t]*(def|class|from \w+ import|function|const|let|var|public)\b.*[({;:'\"]"
+    r"|^[ \t]*(#include\b|import \w+$)"
+    r"|^[ \t]*(select\b.+\bfrom|insert into|create table)\b|</\w+>",
     re.I | re.M,
 )
 _QUESTION = re.compile(
@@ -534,9 +549,9 @@ _QUESTION = re.compile(
 )
 _TAGS = {
     "url": re.compile(r"https?://\S+|\bwww\.\S+", re.I),
-    "email": re.compile(r"[\w.+-]+@[\w-]+\.\w+"),
+    "email": re.compile(_EMAIL),
     "number": re.compile(r"\d"),
-    "multiline": re.compile(r"\S\s*\n\s*\S"),
+    "multiline": re.compile(r"\S[^\S\n]*\n\s*\S"),
     "korean": re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]"),
     "japanese": re.compile(r"[\u3040-\u30ff]"),
     "chinese": re.compile(r"[\u3400-\u9fff]"),

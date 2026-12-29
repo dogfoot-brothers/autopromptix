@@ -61,14 +61,16 @@ def _ids(cases: list[TestCase]):
             yield "same_id", "error", f"{count} cases have the id {case_id}", [case_id]
 
 
-def _repeated(cases: list[TestCase]):
-    """Cases with exactly the same input."""
+def same_inputs(cases: list[TestCase]) -> list[list[TestCase]]:
+    """Groups of cases with exactly the same input."""
     by_input = defaultdict(list)
     for case in cases:
         by_input[_key(case.input)].append(case)
-    for same in by_input.values():
-        if len(same) < 2:
-            continue
+    return [same for same in by_input.values() if len(same) > 1]
+
+
+def _repeated(cases: list[TestCase]):
+    for same in same_inputs(cases):
         ids = [case.id for case in same]
         expected = {_key(c.expected_output) for c in same if c.expected_output is not None}
         if len(expected) > 1:

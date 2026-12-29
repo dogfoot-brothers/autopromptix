@@ -70,6 +70,9 @@ TABLES: dict[str, dict[str, str]] = {
         "status": "TEXT", "calls": "INTEGER", "unknown": "INTEGER", "timed": "INTEGER",
         "duration": "DOUBLE PRECISION", "input_tokens": "INTEGER", "output_tokens": "INTEGER",
         "cached_tokens": "INTEGER", "cache_write_tokens": "INTEGER",
+        # The same for all requests of one call of a function. A request outside of such a call,
+        # for example to improve a prompt, has its own. NULL: from before this was recorded.
+        "call_id": "TEXT",
     },
     "model_prices": {
         "model": "TEXT", "input_price": "DOUBLE PRECISION", "output_price": "DOUBLE PRECISION",
@@ -295,7 +298,11 @@ class SQLiteBackend(_SQLBackend):
                 with self._open() as connection:
                     # One transaction for a new file. Else SQLite writes every table and index to
                     # the disk on its own, and on a slow disk a client gives up waiting for that.
-                    if not connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                    # Also for an old file, so that two programs do not add the same column.
+                    if any(
+                        not columns.keys() <= self._columns(connection, table)
+                        for table, columns in TABLES.items()
+                    ):
                         connection.execute("BEGIN IMMEDIATE")
                     self._create_schema(connection)
                 self._ready = True
@@ -418,9 +425,12 @@ class MongoBackend(Backend):
             raise
 
     def find(self, table, where=None, columns=None, limit=None, offset=0):
+        columns = tuple(columns or ())
         fields = {"_id": 0, **({name: 1 for name in columns} if columns else {})}
         cursor = self._db[table].find(where or {}, fields).sort("id", -1).skip(offset)
-        return [dict(row) for row in (cursor if limit is None else cursor.limit(limit))]
+        # A document from before a column was added lacks it.
+        empty = dict.fromkeys(columns or TABLES[table])
+        return [{**empty, **row} for row in (cursor if limit is None else cursor.limit(limit))]
 
     def count(self, table, where=None):
         return self._db[table].count_documents(where or {})

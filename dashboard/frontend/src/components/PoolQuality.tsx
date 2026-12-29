@@ -26,15 +26,17 @@ const PoolQuality: React.FC<Props> = ({ pool, editable }) => {
 
   if (error) return <ErrorAlert message={error} />
   if (!issues) return <Loading />
+  const all = [...issues, ...(answer?.issues ?? [])]
   return (
     <Box sx={{ display: 'grid', gap: 1.5 }}>
       <Typography variant="body2" color="text.secondary">
         Fixed rules look for repeated and contradictory cases, missing outputs and one-sided
         choices. They cannot tell whether an expected output is right.
       </Typography>
-      {issues.length === 0 && <Alert severity="success">Nothing stands out.</Alert>}
-      {[...issues, ...(answer?.issues ?? [])].map((issue) => (
-        <Alert key={issue.kind + issue.case_ids.join()} severity={issue.severity}>
+      {all.length === 0 && <Alert severity="success">Nothing stands out.</Alert>}
+      {all.map((issue, index) => (
+        // The LLM can have several doubts about one case.
+        <Alert key={index} severity={issue.severity}>
           {issue.message}
         </Alert>
       ))}

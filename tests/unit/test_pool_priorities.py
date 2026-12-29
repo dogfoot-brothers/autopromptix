@@ -109,6 +109,30 @@ def test_the_mock_says_nothing_about_cases(pool):
                      "actual_output": "", "error": None, "duration": 0, "metadata": {}}],
     })  # fmt: skip
     assert "a" not in proposed(pool)
+    assert "from 0 runs. Without a run" in pool_assistant.prioritize(pool)["message"]
+
+
+def test_cases_that_expect_what_the_decorator_says():
+    @register(test_data_pool="yes", expected_output="yes", auto_improve=False)
+    def agree(text):
+        return "no" if text == "Bread" else "yes"
+
+    pool = Pool("yes")
+    for case_id, text in (("a", "Apples"), ("b", "Bread"), ("c", "Cinnamon rolls")):
+        add_case(pool, {"input": text, "id": case_id})
+    manager.create_pool(pool)
+    for _ in range(10):
+        test_runner.run(agree._autopromptix_id)
+    found = proposed(pool)
+    assert found["b"] == ("high", "Failed in 10 of the last 10 runs with it")
+    assert found["a"][0] == found["c"][0] == "low"
+
+
+def test_a_case_with_an_answer_is_no_repetition_of_one_without():
+    pool = Pool("p")
+    add_case(pool, {"input": "Apples", "id": "open"})
+    add_case(pool, {"input": "Apples", "expected_output": "APPLES", "id": "answer"})
+    assert "low" not in {priority for priority, _ in proposed(pool).values()}
 
 
 # Expected outputs -----------------------------------------------------------------
@@ -152,7 +176,9 @@ def test_commands(pool, fake_llm, capsys, monkeypatch):
     assert manager.load_pool("shout").cases_by_id()["c"]["priority"] == "high"
     assert manager.get_versions("shout", 1)[0]["note"] == "Priorities changed: 2"
 
+    capsys.readouterr()
     assert main(["pool", "check", "shout", "--ask-llm"]) == 2
+    assert "d, e have almost the same input" in capsys.readouterr()[0]
     issue = {"kind": "wrong_output", "ids": ["a"], "reason": "No."}
     fake_llm(lambda *_: json.dumps({"issues": [issue]}))
     capsys.readouterr()

@@ -78,6 +78,18 @@ def test_an_optimization_without_budget_left(client, function_id):
     assert response.status_code == 402 and "used up" in response.json["error"]
 
 
+def test_the_usage_of_each_call(client, function_id):
+    client.post(f"/api/functions/{function_id}/test", json={})
+    found = client.get("/api/usage/calls").json
+    assert found["calls"] and {entry["function_id"] for entry in found["calls"]} == {function_id}
+    total = client.get("/api/usage").json["totals"]
+    assert sum(entry["calls"] for entry in found["calls"]) == total["calls"]
+    assert sum(entry["tokens"] for entry in found["calls"]) == total["tokens"]
+    assert len(client.get("/api/usage/calls?limit=1").json["calls"]) == 1
+    assert client.get("/api/usage/calls?function_id=other").json == {"calls": [], "more": False}
+    assert client.get("/api/usage/calls?limit=many").status_code == 400
+
+
 def test_only_admins_change_prices_and_budgets(client):
     accounts.add_user("ann", PASSWORD, "admin")
     accounts.add_user("max", PASSWORD, "member")
@@ -94,12 +106,16 @@ def test_only_admins_change_prices_and_budgets(client):
 
 def test_alerts_go_where_webhooks_go(client, function_id):
     sent = []
-    webhooks.add_listener(lambda event, text, data: sent.append((event, text, data)))
+
+    def listen(event, text, data):
+        sent.append((event, text, data))
+
+    webhooks.add_listener(listen)
     try:
         client.post("/api/budgets", json={"amount": 30})
         client.post(f"/api/functions/{function_id}/test", json={})
     finally:
-        webhooks._listeners.pop()
+        webhooks.remove_listener(listen)
     texts = {event: text for event, text, _ in sent}
     assert "used up" in texts["budget.exceeded"]
     assert "was not completely tested" in texts["run.failed"]

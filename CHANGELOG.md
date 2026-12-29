@@ -36,7 +36,7 @@ incompatible changes.
 - The dashboard can be installed as an app, works on phones and shows notifications
 - Dashboard design: what needs attention first, light and dark mode, search, filters and sorting, a
   comparison of the better prompt with the one in the code, a menu bar for phones, faster start
-- Token usage and cost by day, model, function and purpose, budgets with alerts, and suggestions for
+- Token usage and cost by day, call, model, function and purpose, budgets with alerts, and suggestions for
   cheaper and faster versions
 - Suggestions from ordinary calls and comparisons: repeated inputs, long prompts without prompt cache, time lost
   outside the LLM, requests one after the other, and models that do as well for less

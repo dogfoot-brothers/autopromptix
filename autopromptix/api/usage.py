@@ -24,6 +24,16 @@ def get_usage():
     return jsonify(usage.statistics(integer("days", 30, MAX_DAYS), request.args.get("function_id")))
 
 
+@api.get("/usage/calls")
+def usage_calls():
+    """The newest calls, each with its tokens and cost.
+
+    What a function asked in one call is one entry.
+    """
+    days, limit = integer("days", 30, MAX_DAYS), integer("limit", 100, 500)
+    return jsonify(usage.calls(days, request.args.get("function_id"), limit))
+
+
 @api.get("/usage/suggestions")
 def usage_suggestions():
     """How to use fewer tokens or to answer faster, from the newest run of each function."""

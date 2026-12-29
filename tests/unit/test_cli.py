@@ -230,7 +230,14 @@ def test_usage_and_prices(llm_module, capsys, tmp_path):
         assert main(["usage", "--output", str(tmp_path / name)]) == 0
         assert "small" in (tmp_path / name).read_text(encoding="utf-8")
     assert main(["usage", "--output", str(tmp_path / "u.pdf")]) == 2
-    assert main(["usage", "--days", "0"]) == 2
+    assert main(["usage", "--days", "0"]) == 2 and main(["usage", "--days", "9999999"]) == 2
+    capsys.readouterr()
+    assert main(["usage", "--by", "call"]) == 0
+    assert "LLM calls: 1, " in capsys.readouterr().out
+    assert main(["usage", "--by", "call", "--json"]) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert sum(call["calls"] for call in found["by_call"]) == found["totals"]["calls"]
+    assert found["more_calls"] is False
     assert main(["price", "small"]) == 2
     assert main(["price", "small", "--remove"]) == 0
     assert main(["price", "small", "--remove"]) == 2

@@ -299,7 +299,7 @@ autopromptix usage --days 7 --by function
 |---|---|---|
 | `--days N` | `30` | How far back |
 | `--function ID` | all | Only this function, by its full id |
-| `--by GROUP` | `model` | `model`, `function`, `purpose` or `day` |
+| `--by GROUP` | `model` | `model`, `function`, `purpose` or `day`, or `call` for the newest 100 calls one by one |
 | `--output FILE` | the screen | Write a report. The ending chooses `html`, `md`, `csv` or `json` |
 | `--json` | | Print everything as JSON |
 

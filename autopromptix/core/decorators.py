@@ -6,11 +6,13 @@ import json
 import logging
 import sys
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
 
 from .runtime import Session, active, find_prompt_literal, is_testing, join_items
+from .storage import describe_arguments
 from .usage import calling
 from .values import check_known
 
@@ -53,15 +55,22 @@ class _Call:
 
     def __init__(self, func_id: str, metadata: dict[str, Any], args: tuple, kwargs: dict):
         self._id, self._args, self._kwargs = func_id, args, kwargs
+        # Now, because the function may change them, for example add to a list of messages.
+        try:
+            self._arguments = describe_arguments(args, kwargs)
+        except Exception:  # _log() fails for the same reason and says so.
+            self._arguments = None
         self._session = Session(defaults=runtime_defaults(metadata))
         self._seconds = 0.0
+        # Tells which LLM calls belong together.
+        self._call_id = uuid.uuid4().hex
 
     @contextmanager
     def _step(self, end: tuple = ()):
         """Run a part of the function. ``end`` are exceptions that only mean it is finished."""
         started = time.perf_counter()
         try:
-            with active(self._session), calling(self._id):
+            with active(self._session), calling(self._id, self._call_id):
                 yield
         except Exception as error:
             self._seconds += time.perf_counter() - started
@@ -74,8 +83,9 @@ class _Call:
         """A storage problem must never break the user's function."""
         try:
             _get_storage().log_execution(
-                self._id, self._args, self._kwargs, result, self._seconds, success
-            )
+                self._id, self._args, self._kwargs, result, self._seconds, success,
+                self._arguments,
+            )  # fmt: skip
         except Exception as error:
             logger.warning("Could not record the call to %s: %s", self._id, error)
 
