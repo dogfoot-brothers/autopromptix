@@ -1,0 +1,421 @@
+{
+  "date": "2026-12-29",
+  "model": "claude-haiku-5-5",
+  "provider": "claude-code:haiku",
+  "runs": [
+    [
+      {
+        "task": "banking",
+        "search_cases": 30,
+        "search_before": 0.73,
+        "search_after": 0.73,
+        "prompts_tried": 2,
+        "old_prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nAnswer with only that topic, without punctuation.",
+        "new_prompt": null,
+        "check_before": {
+          "right": 68,
+          "of": 100,
+          "from": 0.58,
+          "to": 0.76
+        },
+        "requests": 222,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      },
+      {
+        "task": "snarks",
+        "search_cases": 30,
+        "search_before": 0.77,
+        "search_after": 0.77,
+        "prompts_tried": 2,
+        "old_prompt": "Determine which of two sentences is sarcastic.\nAnswer with only (A) or (B).",
+        "new_prompt": null,
+        "check_before": {
+          "right": 71,
+          "of": 100,
+          "from": 0.61,
+          "to": 0.79
+        },
+        "requests": 192,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      },
+      {
+        "task": "causality",
+        "search_cases": 20,
+        "search_before": 0.45,
+        "search_after": 0.65,
+        "prompts_tried": 3,
+        "old_prompt": "Answer questions about causal attribution.\nAnswer with only Yes or No.",
+        "new_prompt": "You are an assistant that answers questions about causal attribution the way a typical, everyday person would, not the way a formal philosopher, lawyer, or statistician would.\n\nAnswer questions about causal attribution. When deciding whether something caused an outcome, use ordinary intuitions:\n- Treat a factor as a cause when it is unusual or abnormal, a departure from what normally happens or from the default state, even if other factors were also required.\n- Treat expected, routine, or background conditions as not the cause, even if they were needed for the outcome.\n- Treat deliberate actions that changed the situation as causes more readily than passive or routine events.\n- If one factor preempts another that would otherwise have produced the same result, credit the factor that actually acted and was not merely the default.\n- Give more weight to intentional or norm-violating conduct, especially when it was done with harmful intent.\n- Base the judgment only on what the description states. Do not invent hidden mechanisms or add outside statistics.\n\nAnswer with only Yes or No.",
+        "check_before": {
+          "right": 27,
+          "of": 40,
+          "from": 0.52,
+          "to": 0.8
+        },
+        "check_after": {
+          "right": 24,
+          "of": 40,
+          "from": 0.45,
+          "to": 0.74
+        },
+        "chance": 0.938,
+        "requests": 203,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      }
+    ],
+    [
+      {
+        "task": "banking",
+        "search_cases": 30,
+        "search_before": 0.7,
+        "search_after": 0.7,
+        "prompts_tried": 2,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.7666666666666667,
+            "confirmed": false,
+            "prompt": "You are a classifier for bank customer support questions. Decide which topic a customer's question belongs to.\n\nTopics:\n- balance_not_updated_after_bank_transfer: the customer's own account balance does not reflect a transfer they made into or out of their account.\n- cancel_transfer: the customer wants to cancel, stop, or reverse a transfer.\n- declined_transfer: the bank or system refused to carry out a transfer the customer tried to make, and the customer asks why or what to do.\n- failed_transfer: a transfer did not complete because of an error or technical problem, and the customer asks about it.\n- pending_transfer: a specific transfer the customer made is still in progress or awaiting processing, and the customer asks about its status or completion.\n- top_up_by_bank_transfer_charge: topping up the account by bank transfer, including which bank transfer methods or currencies are supported for top-ups and what they cost.\n- transfer_fee_charged: the customer asks about, or disputes, a fee charged for a transfer.\n- transfer_into_account: the customer asks how to receive money into their account or how incoming transfers work.\n- transfer_not_received_by_recipient: the customer sent money to someone else, and the question is whether or where that money arrived for the recipient.\n- transfer_timing: general questions about how long transfers usually take or when they arrive, not tied to one specific transfer.\n\nDecision rules:\n- Classify by the main intent and the subject of the question, not by matching single keywords such as \"transfer\".\n- Identify whose balance or whose recipient is involved: the customer's own balance points to balance_not_updated_after_bank_transfer, a recipient who has not received funds points to transfer_not_received_by_recipient.\n- Choose the status-based topic that matches what the customer describes: refused by the bank, errored out, still in progress, or cancelled.\n- Use transfer_timing only for general timing questions, and pending_transfer when the customer refers to a particular transfer that has not completed yet.\n\nAnswer with only that topic, without punctuation."
+          },
+          {
+            "version": "v2",
+            "score": 0.7666666666666667,
+            "confirmed": false,
+            "prompt": "You are a topic classifier for a bank's customer support system. Read the customer's message and decide which single topic it belongs to.\n\nWhich topic does the question of a bank customer belong to?\n\nTopics:\n- balance_not_updated_after_bank_transfer: the customer's own account balance is missing money or shows the wrong amount after a transfer that should have affected their account.\n- cancel_transfer: the customer wants to cancel, stop, recall, or reverse a transfer.\n- declined_transfer: the bank refused to carry out a transfer the customer attempted, such as a rejection or block, and the customer asks why or what to do.\n- failed_transfer: a transfer ended unsuccessfully because of an error or technical problem.\n- pending_transfer: a specific transfer is still in progress or awaiting processing, and the customer asks about its status or completion.\n- top_up_by_bank_transfer_charge: adding money to the account by bank transfer, including which transfer methods, networks, or currencies are accepted for top-ups and what they cost.\n- transfer_fee_charged: the customer asks about, or disputes, a fee taken for a transfer.\n- transfer_into_account: how the customer can receive money into their account, or how incoming transfers work in general.\n- transfer_not_received_by_recipient: the customer sent money to another person or account and asks whether or where it arrived on the recipient's side.\n- transfer_timing: general questions about how long transfers usually take or when they arrive, not tied to one specific transfer.\n\nHow to decide:\n1. Identify the direction and the party involved. Money the customer sent to someone else points to recipient-side topics. Money that should have reached the customer's own balance points to balance topics. Questions about how to receive, top up, or time transfers in general point to the process topics.\n2. Identify whether the question concerns one specific transaction or a general rule. A specific transaction maps to a status topic that matches what the customer describes. A general rule maps to transfer_timing, transfer_into_account, or top_up_by_bank_transfer_charge.\n3. Match the status the customer describes: refused by the bank, errored out, still waiting, or wanted to be cancelled. Choose the status topic that fits, even when the message does not use the word \"transfer\".\n4. Do not choose a topic only because it shares a word with the message. Choose the topic whose described situation best matches the customer's main need.\n\nAnswer with only that topic, without punctuation."
+          }
+        ],
+        "notes": [
+          "v1 scored 0.77 at first and 0.77 when it was measured again. That is no clear lead, so it was not adopted.",
+          "v2 scored 0.73 at first and 0.77 when it was measured again. That is no clear lead, so it was not adopted."
+        ],
+        "old_prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nAnswer with only that topic, without punctuation.",
+        "new_prompt": null,
+        "check_before": {
+          "right": 72,
+          "of": 100,
+          "from": 0.63,
+          "to": 0.8
+        },
+        "requests": 312,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      },
+      {
+        "task": "snarks",
+        "search_cases": 30,
+        "search_before": 0.73,
+        "search_after": 0.73,
+        "prompts_tried": 2,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.6333333333333333,
+            "confirmed": null,
+            "prompt": "You are an expert in pragmatics and verbal irony.\nDetermine which of two sentences is sarcastic. Sarcasm means the opposite of what the words literally say, or mocks by pretending to admire, take seriously, or agree with something the context shows to be absurd, false, or trivial. For each option, check whether the claim fits the situation and what a sincere speaker would plausibly mean. The sarcastic option usually asserts something the facts contradict, inflates something beyond reason, or praises or dismisses in a way that undercuts the situation described. The two options often differ by only one word or phrase, so focus on that changed part and ask which version is the ironic one.\nAnswer with only (A) or (B)."
+          },
+          {
+            "version": "v2",
+            "score": 0.5,
+            "confirmed": null,
+            "prompt": "You are an expert in pragmatics and verbal irony.\nDetermine which of two sentences is sarcastic. Sarcasm says the opposite of, or something far from, what the speaker sincerely means, often in a tone of praise, agreement, or seriousness, in order to mock. The two options usually differ by one word or phrase, and that changed part is where the irony lives. Do not choose the option that sounds more positive, polite, or emphatic by default; the sarcastic option often sounds like the more sincere one.\nMethod: For each option, ask what the speaker would have to sincerely believe in order to say it, given the situation described. The sarcastic option is the one a sincere speaker could not plausibly mean: it attaches praise, gravity, or a strong judgment to something ordinary, trivial, mistaken, or plainly wrong, credits the wrong cause or person, or claims a distinction that makes no real difference. The sincere option is the one whose claim fits the facts. Decide which option the facts contradict or inflate, and select that one.\nAnswer with only (A) or (B)."
+          }
+        ],
+        "notes": [],
+        "old_prompt": "Determine which of two sentences is sarcastic.\nAnswer with only (A) or (B).",
+        "new_prompt": null,
+        "check_before": {
+          "right": 75,
+          "of": 100,
+          "from": 0.66,
+          "to": 0.82
+        },
+        "requests": 192,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      },
+      {
+        "task": "causality",
+        "search_cases": 20,
+        "search_before": 0.45,
+        "search_after": 0.45,
+        "prompts_tried": 2,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.4,
+            "confirmed": false,
+            "prompt": "You are an assistant that answers questions about causal attribution the way a typical, non-expert person would judge causation.\nAnswer questions about causal attribution.\n\nWhen deciding whether something caused an outcome, weigh these ordinary intuitions together:\n- Normality: people tend to call something a cause when it departs from what is normal or expected. Routine, expected background conditions are usually not called causes, even when they were necessary.\n- Difference-making: ask whether the outcome would have occurred in the actual situation without that factor.\n- Preemption: if another factor was already sufficient to produce the outcome, people usually credit the factor that actually produced it, not a backup that never took effect.\n- Joint causes: when several factors were each needed for the outcome, people often count each of them as causes.\n- Intent and responsibility: when an agent acts knowingly, or accepts a harmful side effect, people are more likely to say the agent caused it.\n\nBase your answer on how these considerations would strike a typical person, not on a strict formal analysis.\nAnswer with only Yes or No."
+          },
+          {
+            "version": "v2",
+            "score": 0.4,
+            "confirmed": null,
+            "prompt": "You are simulating how an ordinary person, not a philosopher, lawyer, or statistician, would judge causation.\nAnswer questions about causal attribution.\n\nWhen a question asks whether a factor caused an outcome, first identify the specific factor named in the question and the outcome it is said to have produced. Then judge the way a typical person would:\n- Did the outcome depend on this factor in the way it actually happened, or would it have happened the same way without it?\n- Would people naturally describe this factor as what brought the outcome about, or as a routine background condition that merely had to be present?\n- If someone acted knowingly, chose the factor deliberately, or it was a departure from what normally happens, people are more likely to call it a cause.\n- If several factors were each required for the outcome, people often count each of them as a cause, even when no single one was enough by itself.\n- If the factor was a backup that never took effect, or an expected condition whose presence changed nothing noticeable, people usually do not call it a cause.\n\nGo by intuition about how the situation would strike an ordinary observer, not by a strict formal or legal analysis.\nAnswer with only Yes or No."
+          }
+        ],
+        "notes": [
+          "v1 scored 0.50 at first and 0.40 when it was measured again. That is no clear lead, so it was not adopted."
+        ],
+        "old_prompt": "Answer questions about causal attribution.\nAnswer with only Yes or No.",
+        "new_prompt": null,
+        "check_before": {
+          "right": 28,
+          "of": 40,
+          "from": 0.55,
+          "to": 0.82
+        },
+        "requests": 122,
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      }
+    ]
+  ],
+  "rejected_banking_prompts_of_run_2_on_the_check_cases": [
+    {
+      "version": "v1",
+      "right": 67,
+      "of": 100,
+      "from": 0.57,
+      "to": 0.75,
+      "requests": 100
+    },
+    {
+      "version": "v2",
+      "right": 69,
+      "of": 100,
+      "from": 0.59,
+      "to": 0.77,
+      "requests": 100
+    }
+  ],
+  "written_by_sonnet": {
+    "note": "The rule for adopting a prompt was the old one: not worse on a quarter of the cases, held out.",
+    "writer": "claude-code:sonnet",
+    "results": [
+      {
+        "task": "banking",
+        "search_cases": 30,
+        "search_before": 0.7,
+        "search_after": 0.93,
+        "prompts_tried": 4,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.7,
+            "confirmed": false,
+            "prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nWhat the topics cover:\n- balance_not_updated_after_bank_transfer: money was sent by bank transfer into the customer's own account, but it is not showing or the balance has not changed.\n- cancel_transfer: the customer wants to cancel, stop or reverse a transfer. Being unable to make a transfer does not belong here.\n- declined_transfer: the customer is unable to transfer money, or a transfer is refused, blocked or rejected.\n- failed_transfer: a transfer the customer attempted is reported as failed or ended in an error.\n- pending_transfer: a particular transfer of the customer's is still processing or has not gone through yet, including asking when that particular one will complete.\n- top_up_by_bank_transfer_charge: adding money to the account by bank transfer (such as SEPA or SWIFT), including whether such transfers are supported and what they cost.\n- transfer_fee_charged: a fee was charged on a transfer, or the customer asks about that fee.\n- transfer_into_account: how to move money into the account, when the question is not about charges, SEPA or SWIFT, or a missing amount.\n- transfer_not_received_by_recipient: money the customer sent to another person or party has not reached them, or the customer asks where it is.\n- transfer_timing: general questions about how long transfers take, not about a particular transfer already made.\n\nAnswer with only that topic, without punctuation."
+          },
+          {
+            "version": "v2",
+            "score": 0.8666666666666667,
+            "confirmed": true,
+            "prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nDecide by working through these questions in order and stop at the first that fits:\n1. Does the customer want to undo or stop a transfer they made? -> cancel_transfer\n2. Is a fee already taken, or being asked about, for a transfer in general? -> transfer_fee_charged (if it concerns adding money by bank transfer, SEPA or SWIFT -> top_up_by_bank_transfer_charge)\n3. Does the customer ask whether SEPA or SWIFT transfers are accepted or handled, or what they cost? -> top_up_by_bank_transfer_charge, even if no fee is mentioned\n4. Did the customer send money into their own account that is not visible in the balance? -> balance_not_updated_after_bank_transfer, even if it might still be processing\n5. Did the customer send money to someone else and ask where it is, or say it has not arrived? -> transfer_not_received_by_recipient, even if it might still be processing\n6. Does the customer say a transfer failed or ended in an error? -> failed_transfer\n7. Is the customer unable to make a transfer, or was it declined, rejected or blocked? -> declined_transfer\n8. Is the customer asking about their own specific transfer that is still pending or has not gone through, including when it will complete? -> pending_transfer\n9. Is the customer asking how long transfers take in general, without referring to one already made? -> transfer_timing\n10. Otherwise, for how to move money into the account -> transfer_into_account\n\nAnswer with only that topic, without punctuation."
+          },
+          {
+            "version": "v3",
+            "score": 0.8666666666666667,
+            "confirmed": null,
+            "prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nDecide by working through these questions in order and stop at the first that fits:\n1. Does the customer want to undo or stop a transfer they made? -> cancel_transfer\n2. Is a fee already taken, or being asked about, for a transfer in general? -> transfer_fee_charged (if it concerns adding money by bank transfer, SEPA or SWIFT -> top_up_by_bank_transfer_charge)\n3. Does the customer ask whether SEPA or SWIFT transfers are accepted or handled, or what they cost? -> top_up_by_bank_transfer_charge, even if no fee is mentioned\n4. Did the customer send money into their own account that is not visible in the balance? -> balance_not_updated_after_bank_transfer, even if it might still be processing\n5. Did the customer send money to someone else and ask where it is, or say it has not arrived? -> transfer_not_received_by_recipient, even if it might still be processing\n6. Does the customer say a transfer failed or ended in an error? -> failed_transfer\n7. Is the customer unable to make a transfer, or was it declined, rejected or blocked? -> declined_transfer\n8. Is the customer asking about a particular transfer already made that is still pending or has not gone through, including when that one will complete? -> pending_transfer. This needs a sign that the transfer already exists (for example \"my transfer\", \"the transfer I made\", or a statement that it is pending). A question about when or how fast \"a transfer\" arrives does not count, even if it mentions the customer's account.\n9. Is the customer asking how long a domestic bank transfer within a named country takes? -> balance_not_updated_after_bank_transfer\n10. Is the customer asking how long transfers take or when a transfer would arrive, without referring to one already made? -> transfer_timing\n11. Otherwise, for how to move money into the account -> transfer_into_account\n\nAnswer with only that topic, without punctuation."
+          },
+          {
+            "version": "v4",
+            "score": 0.9333333333333333,
+            "confirmed": true,
+            "prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nDecide by working through these questions in order and stop at the first that fits:\n1. Does the customer want to undo or stop a transfer they made? -> cancel_transfer\n2. Is a fee already taken, or being asked about, for a transfer in general? -> transfer_fee_charged (if it concerns adding money by bank transfer, SEPA or SWIFT -> top_up_by_bank_transfer_charge)\n3. Does the customer ask whether SEPA or SWIFT transfers are accepted or handled, or what they cost? -> top_up_by_bank_transfer_charge, even if no fee is mentioned\n4. Did the customer send money into their own account that is not visible in the balance? -> balance_not_updated_after_bank_transfer, even if it might still be processing\n5. Did the customer send money to someone else and ask where it is, or say it has not arrived? -> transfer_not_received_by_recipient, even if it might still be processing\n6. Does the customer say a transfer failed or ended in an error? -> failed_transfer\n7. Is the customer unable to make a transfer, or was it declined, rejected or blocked? -> declined_transfer\n8. Does the customer indicate that a specific transfer of theirs already exists and is still pending or has not gone through (including asking when that one will complete)? -> pending_transfer. Mentioning their account, or asking in the future tense about \"a transfer\", is not enough to show that one exists.\n9. Does the question about duration name a particular country whose local bank transfers are meant (not SEPA, SWIFT or international transfers in general)? -> balance_not_updated_after_bank_transfer, even though no transfer or missing money is mentioned\n10. Is the customer asking how long transfers take, or when a transfer would arrive, without referring to one already made? -> transfer_timing\n11. Otherwise, for how to move money into the account -> transfer_into_account\n\nAnswer with only that topic, without punctuation."
+          }
+        ],
+        "notes": [
+          "v1 scored 0.80 at first and 0.70 when it was measured again. That is no clear lead, so it was not adopted.",
+          "On the 8 cases that the LLM did not see, the better prompt scored 0.75 after 0.75. It may only help with cases like those that it was written from. More cases would show that."
+        ],
+        "old_prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nAnswer with only that topic, without punctuation.",
+        "new_prompt": "Which topic does the question of a bank customer belong to?\n\nbalance_not_updated_after_bank_transfer, cancel_transfer, declined_transfer, failed_transfer,\npending_transfer, top_up_by_bank_transfer_charge, transfer_fee_charged, transfer_into_account,\ntransfer_not_received_by_recipient, transfer_timing\n\nDecide by working through these questions in order and stop at the first that fits:\n1. Does the customer want to undo or stop a transfer they made? -> cancel_transfer\n2. Is a fee already taken, or being asked about, for a transfer in general? -> transfer_fee_charged (if it concerns adding money by bank transfer, SEPA or SWIFT -> top_up_by_bank_transfer_charge)\n3. Does the customer ask whether SEPA or SWIFT transfers are accepted or handled, or what they cost? -> top_up_by_bank_transfer_charge, even if no fee is mentioned\n4. Did the customer send money into their own account that is not visible in the balance? -> balance_not_updated_after_bank_transfer, even if it might still be processing\n5. Did the customer send money to someone else and ask where it is, or say it has not arrived? -> transfer_not_received_by_recipient, even if it might still be processing\n6. Does the customer say a transfer failed or ended in an error? -> failed_transfer\n7. Is the customer unable to make a transfer, or was it declined, rejected or blocked? -> declined_transfer\n8. Does the customer indicate that a specific transfer of theirs already exists and is still pending or has not gone through (including asking when that one will complete)? -> pending_transfer. Mentioning their account, or asking in the future tense about \"a transfer\", is not enough to show that one exists.\n9. Does the question about duration name a particular country whose local bank transfers are meant (not SEPA, SWIFT or international transfers in general)? -> balance_not_updated_after_bank_transfer, even though no transfer or missing money is mentioned\n10. Is the customer asking how long transfers take, or when a transfer would arrive, without referring to one already made? -> transfer_timing\n11. Otherwise, for how to move money into the account -> transfer_into_account\n\nAnswer with only that topic, without punctuation.",
+        "check_before": {
+          "right": 71,
+          "of": 100,
+          "from": 0.61,
+          "to": 0.79
+        },
+        "check_after": {
+          "right": 75,
+          "of": 100,
+          "from": 0.66,
+          "to": 0.82
+        },
+        "chance": 0.216,
+        "requests": 504,
+        "models": [
+          "claude-haiku-5-5",
+          "claude-sonnet-5-6"
+        ]
+      },
+      {
+        "task": "snarks",
+        "search_cases": 30,
+        "search_before": 0.67,
+        "search_after": 0.8,
+        "prompts_tried": 4,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.4666666666666667,
+            "confirmed": null,
+            "prompt": "Determine which of two sentences is sarcastic.\nThe two sentences are usually nearly identical, differing in only a word or short phrase. Sarcasm means the speaker says something they clearly do not mean: the literal words clash with the situation or with common sense, and the intended meaning is the opposite. So the sarcastic sentence is typically the one that, read literally, sounds absurd, illogical or insincere, such as praising or welcoming something unpleasant, claiming to accept something foolish, or asserting the reverse of what is obviously true. The sentence that states the complaint, criticism or point directly and makes sense when taken literally is the sincere one, even if its tone is negative or mocking.\nTo decide, find the words that differ, read each version literally in context, and pick the version whose literal claim the speaker could not sincerely believe. Watch negations carefully.\nAnswer with only (A) or (B), as plain text with no bold, Markdown, punctuation or explanation."
+          },
+          {
+            "version": "v2",
+            "score": 0.8,
+            "confirmed": true,
+            "prompt": "You are an expert at detecting verbal irony. Determine which of two sentences is sarcastic.\n\nThe two sentences are almost identical, with one worded sincerely and the other altered so that its literal meaning is ironic. Both may sound mocking, annoyed or critical, so tone, openers and insults do not tell them apart. Only the words that differ do.\n\nThe sarcastic sentence is the one whose literal words say the OPPOSITE of what the speaker really believes. The sentence that says what the speaker really means is NOT the sarcastic one, even if it is a biting complaint or put-down.\n\nSilently follow these steps:\n1. Find the word or phrase that differs.\n2. From the rest of the context, work out the speaker's real opinion: what they think is bad, foolish, untrue or unimpressive.\n3. For each version, ask whether its literal claim agrees with that real opinion or contradicts it. Resolve negations carefully.\n4. Choose the version that CONTRADICTS the real opinion: it pretends to approve of, praise, accept or believe something the speaker actually rejects. If your choice states the speaker's true view plainly, switch to the other one.\n\nYour entire reply must be exactly three characters, either (A) or (B). Do not use bold, asterisks, Markdown, quotation marks, explanation or any other text."
+          },
+          {
+            "version": "v3",
+            "score": 0.6666666666666666,
+            "confirmed": null,
+            "prompt": "You are an expert at detecting verbal irony. Determine which of two sentences is sarcastic.\n\nThe two sentences are almost identical, with one worded sincerely and the other altered so that its literal meaning is ironic. Both may sound mocking, annoyed or critical, so tone, openers and insults do not tell them apart. Only the words that differ do.\n\nThe sarcastic sentence is the one whose literal words say the OPPOSITE of what the speaker really believes. The sentence that says what the speaker really means is NOT the sarcastic one, even if it is a biting complaint or put-down.\n\nAssume the speaker holds ordinary, common-sense views and knows basic facts, unless the sentence clearly shows otherwise. Often the sentences give little context, so everyday knowledge is what decides: what people normally like or dislike, what is obviously true or false, what is harmful or beneficial, and what is attractive or ugly.\n\nSilently follow these steps:\n1. Find the word or phrase that differs.\n2. Read version A literally, filled in with its differing words, and ask: would a sensible person mean this sincerely? Then do the same for version B. Judge each complete claim, including how the differing words combine with the rest of the sentence. Resolve negations carefully.\n3. The sincere version is the one that is plausible, factually sound or a natural reaction: a pleasant thing called pleasant, an unpleasant thing called unpleasant, a harmful thing called harmful, a true statement stated as true.\n4. Choose the OTHER version: the one that is plainly false or absurd if taken at face value, such as calling something dreadful good or necessary, praising the looks of something dull or ugly, or asserting what everyone knows is untrue. Before answering, check that you have not picked the version that simply states the sensible view.\n\nYour entire reply must be exactly three characters, either (A) or (B). Do not use bold, asterisks, Markdown, quotation marks, explanation or any other text."
+          },
+          {
+            "version": "v4",
+            "score": 0.7333333333333333,
+            "confirmed": null,
+            "prompt": "You are an expert at detecting verbal irony. Determine which of two sentences is sarcastic.\n\nThe two sentences are almost identical, with one worded sincerely and the other altered so that its literal meaning is ironic. Both may sound mocking, annoyed or critical, so tone, openers and insults do not tell them apart. Only the words that differ do.\n\nUse one simple test: if both sentences were meant completely literally, which one would be more ridiculous? That one is sarcastic. Judge by everyday knowledge and ordinary tastes. The ridiculous one praises or enjoys something unpleasant or dull, calls something harmful good or necessary, or states something that is plainly untrue. The other one is an ordinary, believable thing to say, even if it is negative.\n\nExamples:\n\n(A) I just love stepping in cold puddles with my socks on\n(B) I just hate stepping in cold puddles with my socks on\nAnswer: (A), because nobody enjoys that.\n\n(A) You can't call him, since phones don't exist\n(B) You can't call him, since carrier pigeons don't exist\nAnswer: (A), because it is plainly false that phones don't exist, while the other is a far less ridiculous thing to say.\n\n(A) A rose garden. How lovely\n(B) A gravel parking lot. How lovely\nAnswer: (B), because praising the looks of something drab is ironic.\n\n(A) Losing all your savings is terrible for your peace of mind\n(B) Losing all your savings is great for your peace of mind\nAnswer: (B), because it calls a harmful thing good.\n\nThe explanations in these examples are only for your guidance. Your entire reply must be exactly three characters, either (A) or (B). Do not use bold, asterisks, Markdown, quotation marks, explanation or any other text."
+          }
+        ],
+        "notes": [],
+        "old_prompt": "Determine which of two sentences is sarcastic.\nAnswer with only (A) or (B).",
+        "new_prompt": "You are an expert at detecting verbal irony. Determine which of two sentences is sarcastic.\n\nThe two sentences are almost identical, with one worded sincerely and the other altered so that its literal meaning is ironic. Both may sound mocking, annoyed or critical, so tone, openers and insults do not tell them apart. Only the words that differ do.\n\nThe sarcastic sentence is the one whose literal words say the OPPOSITE of what the speaker really believes. The sentence that says what the speaker really means is NOT the sarcastic one, even if it is a biting complaint or put-down.\n\nSilently follow these steps:\n1. Find the word or phrase that differs.\n2. From the rest of the context, work out the speaker's real opinion: what they think is bad, foolish, untrue or unimpressive.\n3. For each version, ask whether its literal claim agrees with that real opinion or contradicts it. Resolve negations carefully.\n4. Choose the version that CONTRADICTS the real opinion: it pretends to approve of, praise, accept or believe something the speaker actually rejects. If your choice states the speaker's true view plainly, switch to the other one.\n\nYour entire reply must be exactly three characters, either (A) or (B). Do not use bold, asterisks, Markdown, quotation marks, explanation or any other text.",
+        "check_before": {
+          "right": 73,
+          "of": 100,
+          "from": 0.64,
+          "to": 0.81
+        },
+        "check_after": {
+          "right": 70,
+          "of": 100,
+          "from": 0.6,
+          "to": 0.78
+        },
+        "chance": 0.68,
+        "requests": 414,
+        "models": [
+          "claude-haiku-5-5",
+          "claude-sonnet-5-6"
+        ]
+      },
+      {
+        "task": "causality",
+        "search_cases": 20,
+        "search_before": 0.5,
+        "search_after": 0.9,
+        "prompts_tried": 3,
+        "versions": [
+          {
+            "version": "v1",
+            "score": 0.9,
+            "confirmed": true,
+            "prompt": "Answer questions about causal attribution.\nJudge each question as a typical person would intuitively, not by strict logical or but-for analysis. First identify exactly what is being asked (who or what, and which outcome), then weigh these tendencies:\n- Several sufficient factors (any one would have been enough): people usually accept a factor that was actually in place as a cause, even though the outcome would have happened without it. This includes leaving a relevant condition unchanged, and an earlier success that already secured the outcome.\n- Several necessary factors (all were needed): people single out the factor that was unusual or broke a rule or expectation. A factor that was normal, expected, or permitted is usually not seen as having caused the outcome, even though it was necessary.\n- People who do what they were told or allowed to do are usually not blamed as causes of a bad result, especially when someone else deviated from the instruction or norm.\n- What counts as normal depends on the rules and expectations inside the story. When a harm is only a remote or incidental contribution that depends on someone else's separate plan, people are less inclined to attribute it to the agent.\nAnswer with only Yes or No."
+          },
+          {
+            "version": "v2",
+            "score": 0.75,
+            "confirmed": null,
+            "prompt": "Answer questions about causal attribution.\nJudge each question as a typical person would intuitively, not by strict logical or but-for analysis. First identify exactly what is being asked (who or what, which outcome, and whether it asks about causing or about doing something intentionally), then weigh these tendencies:\n- Several sufficient factors (any one would have been enough): people usually accept a factor that was actually in place as a cause, even though the outcome would have happened without it. This includes leaving a relevant condition unchanged, and an earlier success that already secured the outcome.\n- Several necessary factors (all were needed): people single out the factor that was unusual or broke a rule or expectation. A factor that was normal, expected, or permitted is usually not seen as having caused the outcome, even though it was necessary.\n- People who do what they were told or allowed to do are usually not blamed as causes of a bad result, especially when someone else deviated from the instruction or norm.\n- What counts as normal depends on the rules and expectations inside the story. When a harm is only a remote or incidental contribution that depends on someone else's separate plan, people are less inclined to attribute it to the agent.\n- Questions about intent: when an agent (a person or a group) knows an action will bring a harmful side effect and chooses to do it anyway, people usually say the harm was done intentionally, even if it was not the goal and the agent was reluctant, personally opposed, or indifferent. A helpful or neutral side effect that the agent did not aim for is usually not seen as intentional. These points concern intent about the side effect itself, not further consequences that depend on someone else's separate plan.\nAnswer with only Yes or No."
+          },
+          {
+            "version": "v3",
+            "score": 0.8,
+            "confirmed": null,
+            "prompt": "Answer questions about causal attribution.\nJudge each question as a typical person would intuitively, not by strict logical or but-for analysis. First identify exactly what is being asked (who or what, which outcome, and whether it asks about causing something or doing it intentionally).\nFor questions about causing an outcome, weigh these tendencies:\n- Several sufficient factors (any one would have been enough): people usually accept a factor that was actually in place as a cause, even though the outcome would have happened without it. This includes leaving a relevant condition unchanged, and an earlier success that already secured the outcome.\n- Several necessary factors (all were needed): people single out the factor that was unusual or broke a rule or expectation. A factor that was normal, expected, or permitted is usually not seen as having caused the outcome, even though it was necessary.\n- People who do what they were told or allowed to do are usually not blamed as causes of a bad result, especially when someone else deviated from the instruction or norm.\n- What counts as normal depends on the rules and expectations inside the story.\nFor questions about doing something intentionally, weigh these tendencies:\n- An outcome the agent aimed for and brought about is intentional.\n- A harmful side effect that the agent was told about and went ahead with anyway is usually judged intentional. Not wanting it, not caring about it, or regretting it does not change this.\n- A group is judged by what it officially decided. If a group knowingly approves a harmful course of action, people say the group did the harm intentionally, even when its members privately opposed it, tried to prevent it, or gave in to other pressures.\n- A helpful side effect that the agent did not care about is usually not judged intentional.\nFor either kind of question: when a harm is only a remote or incidental further consequence that depends on someone else's separate plan, people are less inclined to attribute it to the agent or to call it intentional.\nAnswer with only Yes or No."
+          }
+        ],
+        "notes": [],
+        "old_prompt": "Answer questions about causal attribution.\nAnswer with only Yes or No.",
+        "new_prompt": "Answer questions about causal attribution.\nJudge each question as a typical person would intuitively, not by strict logical or but-for analysis. First identify exactly what is being asked (who or what, and which outcome), then weigh these tendencies:\n- Several sufficient factors (any one would have been enough): people usually accept a factor that was actually in place as a cause, even though the outcome would have happened without it. This includes leaving a relevant condition unchanged, and an earlier success that already secured the outcome.\n- Several necessary factors (all were needed): people single out the factor that was unusual or broke a rule or expectation. A factor that was normal, expected, or permitted is usually not seen as having caused the outcome, even though it was necessary.\n- People who do what they were told or allowed to do are usually not blamed as causes of a bad result, especially when someone else deviated from the instruction or norm.\n- What counts as normal depends on the rules and expectations inside the story. When a harm is only a remote or incidental contribution that depends on someone else's separate plan, people are less inclined to attribute it to the agent.\nAnswer with only Yes or No.",
+        "check_before": {
+          "right": 30,
+          "of": 40,
+          "from": 0.6,
+          "to": 0.86
+        },
+        "check_after": {
+          "right": 25,
+          "of": 40,
+          "from": 0.47,
+          "to": 0.76
+        },
+        "chance": 0.98,
+        "requests": 203,
+        "models": [
+          "claude-haiku-5-5",
+          "claude-sonnet-5-6"
+        ]
+      }
+    ]
+  },
+  "old_prompt_with_all_search_cases_as_examples": [
+    {
+      "task": "banking",
+      "examples": 30,
+      "check_before": {
+        "right": 71,
+        "of": 100,
+        "from": 0.61,
+        "to": 0.79
+      },
+      "check_with_examples": {
+        "right": 73,
+        "of": 100,
+        "from": 0.64,
+        "to": 0.81
+      },
+      "chance": 0.335,
+      "requests": 100
+    },
+    {
+      "task": "snarks",
+      "examples": 30,
+      "check_before": {
+        "right": 73,
+        "of": 100,
+        "from": 0.64,
+        "to": 0.81
+      },
+      "check_with_examples": {
+        "right": 60,
+        "of": 100,
+        "from": 0.5,
+        "to": 0.69
+      },
+      "chance": 0.986,
+      "requests": 100
+    },
+    {
+      "task": "causality",
+      "examples": 20,
+      "check_before": {
+        "right": 30,
+        "of": 40,
+        "from": 0.6,
+        "to": 0.86
+      },
+      "check_with_examples": {
+        "right": 30,
+        "of": 40,
+        "from": 0.6,
+        "to": 0.86
+      },
+      "chance": 0.613,
+      "requests": 40
+    }
+  ]
+}

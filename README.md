@@ -27,17 +27,19 @@ better. Every run is stored, so you can see how a function's quality changes ove
 ## Does it work?
 
 A higher score is easy to get: try enough prompts and one is lucky, or fits your test cases and nothing
-else. So AutoPromptix measures a winner twice, and hides some cases from the LLM that writes the prompts.
-How often a new prompt is adopted, in a simulation in which it is known what the prompt is worth:
+else. So AutoPromptix measures a winner twice, and hides half of the cases from the LLM that writes the prompts:
+a new prompt has to be clearly better on those too. How often one is adopted, in a simulation with 12 cases in
+which it is known what the prompt is worth:
 
-| The new prompt | Highest score wins | Measured twice | With held-out cases |
-|---|---|---|---|
-| only fits the cases it was written from | 97% | 77% | 14% |
-| exactly as good as the old one | 40% | 7% | 6% |
-| really better | 98% | 84% | 81% |
+| The new prompt | Highest score wins | Measured twice | With held-out cases | The same with 30 cases |
+|---|---|---|---|---|
+| only fits the cases it was written from | 97% | 77% | 0% | 0% |
+| exactly as good as the old one | 40% | 7% | 4% | 6% |
+| as good, but right in other cases | 41% | 41% | 8% | 8% |
+| really better | 98% | 84% | 74% | 96% |
 
-The first two lines should be low and the last one high. "Highest score wins" is what you do when you try a
-few prompts by hand and keep the best. Repeat it with `python benchmarks/adoption.py`.
+The first three lines should be low and the last one high, which takes enough cases. "Highest score wins" is what
+you do when you try a few prompts by hand and keep the best. Repeat it with `python benchmarks/adoption.py`.
 
 **With a real LLM**, Claude Haiku 4.5, a one-line prompt had to sort the messages of customers by team. The
 search saw 20 of them. These are the right answers on 40 others:
@@ -48,9 +50,15 @@ search saw 20 of them. These are the right answers on 40 others:
 | 2 | 32 | 38 |
 | 3 | 34 | 35 |
 
-So the gain differs: it is clear in two runs and could be luck in the third. For a second task, in which the prompt
-was already good, the search changed nothing. These are two small tasks that we wrote ourselves and one model.
-[benchmarks/](benchmarks/README.md) has the prompts and repeats this with your model.
+So the gain differs: it is clear in two runs and could be luck in the third. These runs had an earlier, milder rule
+for adopting a prompt. With today's rule and Claude Haiku 5.5, one run went from 34 to 38. For a second task, in
+which the prompt was already good, the search changed nothing. These are two small tasks that we wrote ourselves and one model.
+
+**On public datasets there was no gain.** With Claude Haiku 5.5, two runs each on questions to a bank, sarcasm and
+causes found nothing that did better on new cases, although the prompts got only about 70% right. A larger model
+as the writer, and examples in the prompt, did not help either. Expect a gain if your examples show rules that
+your prompt does not tell, and less if the task itself is hard for the model.
+[benchmarks/](benchmarks/README.md#public-datasets) has the prompts and repeats this with your model.
 
 ## Is it the right tool?
 
