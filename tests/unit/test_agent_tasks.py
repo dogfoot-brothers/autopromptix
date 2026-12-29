@@ -1,10 +1,13 @@
 """Tasks that a coding agent does in practice folders. A stand-in plays the agent."""
 
+import asyncio
 import json
 import os
 import runpy
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +17,7 @@ import pytest
 from autopromptix.cli import main
 from autopromptix.core import coding_agents, storage
 from autopromptix.core.agent_tasks import (
-    Practice, Record, Task, Work, do_task, holds, load_tasks, register_tasks, score,
+    Practice, Record, Task, Work, _finish, do_task, holds, load_tasks, register_tasks, score,
 )  # fmt: skip
 from autopromptix.core.budgets import new_budget
 from autopromptix.core.coding_agents import ClaudeCodeProvider
@@ -107,6 +110,11 @@ def practice(tmp_path):
     ({"missing": "**/b.*"}, False),
     ({"missing": "*.md"}, True),
     ({"missing": "**/HEAD"}, True),
+    ({"missing": "./*.py"}, False),
+    ({"missing": "docs//./*.md"}, False),
+    ({"file": "./docs/*.md"}, True),
+    ({"committed": "./a.py"}, True),
+    ({"committed": "./**/*.py"}, True),
     ({"committed": "*.py", "matches": "A = 2"}, True),
     ({"committed": "**/*.py"}, True),
     ({"committed": "docs/*"}, False),
@@ -193,6 +201,8 @@ def test_checks_run_nothing_that_the_agent_left(practice, tmp_path):
     ({"files": {".git/config": ""}}, "its own .git"),
     ({"files": {"CLAUDE.md": "x"}}, "its own CLAUDE.md"),
     ({"files": {"a": 1}}, "must be a string"),
+    ({"files": {"a/": "x"}}, "must not end with /"),
+    ({"kept": [{"missing": "logs*/"}]}, "must not end with /"),
     ({"files": ["a"]}, "names with their text"),
 ])  # fmt: skip
 def test_mistakes_in_a_task_are_not_ignored(changes, message):
@@ -392,6 +402,59 @@ def test_no_session_starts_without_budget(files, agent, capsys):
     assert len(agent.calls) == 1  # The first one used it up.
     assert main([*COMMAND, "--check", "--concurrency", "4"]) == 3
     assert len(agent.calls) == 1
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_ctrl_c_starts_no_further_session(files, agent, ended):
+    """Also if the signal ends the agent first, and that looks like a failed session."""
+    tasks = [{**TASK, "id": str(n), "input": f"Delete old.txt, {n}."} for n in range(3)]
+    (files / "tasks.json").write_text(json.dumps(tasks))
+
+    def act(folder, rules):
+        signal.raise_signal(signal.SIGINT)
+        if ended:
+            raise RuntimeError("Claude Code failed: exit code 130")
+        return []
+
+    agent.act = act
+    with pytest.raises(KeyboardInterrupt):
+        main([*COMMAND, "--check"])
+    assert len(agent.calls) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot send Ctrl+C to one program")
+def test_ctrl_c_ends_the_agent(monkeypatch, tmp_path):
+    run, number = coding_agents._run_to_end, tmp_path / "pid"
+    code = (
+        "import os, pathlib, sys, time; "
+        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(60)"
+    )
+
+    def sleep(arguments, *others):
+        return run([sys.executable, "-c", code, str(number)], *others)
+
+    def press():
+        while not (number.exists() and number.read_text()):
+            time.sleep(0.05)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    monkeypatch.setattr(coding_agents.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(coding_agents, "_run_to_end", sleep)
+    threading.Thread(target=press, daemon=True).start()
+    start = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        do_task(read(), "Rule.", ClaudeCodeProvider())
+    assert time.monotonic() - start < 30
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(number.read_text()), 0)
+
+
+def test_only_what_never_waits_can_do_without_a_loop():
+    async def wait():
+        await asyncio.sleep(0)
+
+    with pytest.raises(TypeError, match="event loop"):
+        _finish(wait())
 
 
 def test_what_tasks_cannot_be_used_for(files, agent, fake_llm, capsys):
