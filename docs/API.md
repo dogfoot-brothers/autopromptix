@@ -93,7 +93,7 @@ are optional and default to the decorator's settings:
   "max_iterations": 5,
   "target_score": 0.9,
   "concurrency": 4,
-  "holdout": 0.25,
+  "holdout": 0.5,
   "test_cases": [{"input": "Great!", "expected_output": "positive", "weight": 1}]
 }
 ```

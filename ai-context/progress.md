@@ -80,6 +80,7 @@ Implemented in 1.1.0, not released yet:
 ## 🐛 Known Limitations
 - The default score compares words, not meaning. `scorer="llm"` judges meaning.
 - With fewer than 8 cases, the search for a prompt uses the same cases that measure it, so it can fit them
-  too closely. From 8 on, a quarter is held out.
+  too closely. From 8 on, half are held out, and a new prompt
+  has to be clearly better on them. With few cases that refuses many prompts that are better.
 - The server is a single process, for internal use.
 - Everybody with a login sees all functions of the server.

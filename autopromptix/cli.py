@@ -615,7 +615,7 @@ def build_parser() -> argparse.ArgumentParser:
             type=float,
             metavar="SHARE",
             help="share of the cases, 0 to 0.5, that the LLM does not see when it writes a prompt "
-            "(default: 0.25 from 8 cases on)",
+            "(default: 0.5 from 8 cases on)",
         )
         p.add_argument("--json", action="store_true", help="print full reports as JSON")
         p.add_argument(

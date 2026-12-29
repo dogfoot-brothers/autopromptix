@@ -120,7 +120,7 @@ export interface RunReport {
     incomplete?: boolean
     /** false: it scored higher, but not clearly so when it was measured again. */
     confirmed?: boolean | null
-    /** It scored higher, but lower on the cases that the LLM did not see. */
+    /** It scored higher, but not clearly higher on the cases that the LLM did not see. */
     overfitted?: boolean
   }[]
   initial_prompt: string | null
