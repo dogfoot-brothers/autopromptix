@@ -31,6 +31,7 @@ from .core import (
     webhooks,
 )
 from .core.accounts import ROLES
+from .core.agent_tasks import load_tasks, register_tasks
 from .core.budgets import CALLS, BudgetExceeded, format_amount
 from .core.comparison import GROUPINGS
 from .core.diagnosis import diagnose_run, explain_failures
@@ -184,14 +185,7 @@ def test(args) -> int:
     return _show_tests(args, reports, errors)
 
 
-def improve(args) -> int:
-    """Exit code 0: the prompt, or the better one that was found, reaches the target."""
-    file = PromptFile.read(args.file)
-    if get_provider(args.provider).is_mock:
-        raise ValueError(
-            "This needs an LLM. Set an API key, or use the login of Claude Code or Codex with "
-            "--provider claude-code or --provider codex"
-        )
+def _register_cases(args, file: PromptFile) -> str:
     cases = load_cases(args.cases)
     scorer = args.scorer or fitting_scorer(cases)
     if scorer == "llm" and not args.scorer:
@@ -200,7 +194,30 @@ def improve(args) -> int:
             "request for each answer. --scorer chooses another way.",
             file=sys.stderr,
         )
-    function_id = file.register(cases, args.provider, args.writer, scorer)
+    return file.register(cases, args.provider, args.writer, scorer)
+
+
+def _register_tasks(args, file: PromptFile) -> str:
+    if args.scorer:
+        raise ValueError("Tasks have checks of their own, so --scorer does not go with --tasks")
+    tasks = load_tasks(args.tasks)
+    function_id = register_tasks(file, tasks, args.provider, args.writer)
+    print(
+        f"Claude Code does {len(tasks)} tasks for each measurement, each in a session of its own.",
+        file=sys.stderr,
+    )
+    return function_id
+
+
+def improve(args) -> int:
+    """Exit code 0: the prompt, or the better one that was found, reaches the target."""
+    file = PromptFile.read(args.file)
+    if get_provider(args.provider).is_mock:
+        raise ValueError(
+            "This needs an LLM. Set an API key, or use the login of Claude Code or Codex with "
+            "--provider claude-code or --provider codex"
+        )
+    function_id = _register_tasks(args, file) if args.tasks else _register_cases(args, file)
     report = test_runner.run(
         function_id,
         max_iterations=args.max_iterations,
@@ -650,9 +667,14 @@ def build_parser() -> argparse.ArgumentParser:
         "improve", help="improve the prompt in a text file, such as CLAUDE.md or a skill"
     )
     p.add_argument("file", help="the file with the prompt")
-    p.add_argument(
-        "--cases", required=True, metavar="FILE",
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--cases", metavar="FILE",
         help="inputs and expected outputs as .csv, .json, .jsonl or .yaml",
+    )  # fmt: skip
+    source.add_argument(
+        "--tasks", metavar="FILE",
+        help="jobs that Claude Code does in practice folders, with checks, as .yaml or .json",
     )  # fmt: skip
     p.add_argument(
         "--provider", metavar="NAME[:MODEL]",

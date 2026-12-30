@@ -52,7 +52,8 @@ autopromptix improve triage.md --cases cases.yaml --provider claude-code
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--cases FILE` | required | Inputs and expected outputs as `.csv`, `.json`, `.jsonl` or `.yaml`, see [Test cases](WRITING_TESTS.md#test-cases) |
+| `--cases FILE` | this or `--tasks` | Inputs and expected outputs as `.csv`, `.json`, `.jsonl` or `.yaml`, see [Test cases](WRITING_TESTS.md#test-cases) |
+| `--tasks FILE` | this or `--cases` | Jobs that Claude Code does in practice folders, as `.yaml` or `.json`, see [Test what the agent does](CODING_AGENTS.md#test-what-the-agent-does) |
 | `--provider NAME[:MODEL]` | the configured one | Who answers the cases: `claude-code`, `codex`, `openai`, `anthropic`, `gemini` or a plugin's |
 | `--writer NAME[:MODEL]` | the provider | Who writes better prompts, and grades with `--scorer llm` |
 | `--scorer NAME` | what fits the expected outputs | [`similarity`, `exact`, `contains`, `json`, `llm`](SCORING.md#scorers-by-name) or a plugin's. Free text is graded by an LLM, which is one more request for each answer |

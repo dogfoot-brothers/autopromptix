@@ -7,7 +7,7 @@ works for decorated functions works for it as well.
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from .coding_agents import CodingAgentProvider
 from .decorators import test
@@ -82,6 +82,16 @@ class PromptFile:
         """Whether coding agents read the file by themselves."""
         return self.path.name.lower() in INSTRUCTION_FILES
 
+    def name_function(self, function: Callable, ending: str = ""):
+        """Name the function that stands for the file after its place."""
+        try:
+            place = self.path.resolve().relative_to(Path.cwd().resolve())
+        except ValueError:
+            place = Path(self.path.name)
+        function.__module__ = "prompt_files"
+        function.__qualname__ = re.sub(r"\W+", "_", place.as_posix()).strip("_") + ending
+        function.__doc__ = f"The prompt in {place.as_posix()}"
+
     def register(
         self,
         cases: list[Any],
@@ -106,13 +116,7 @@ class PromptFile:
                 options["as_file"] = True
             return run_sync(ask_llm(use_prompt(prompt), to_text(text), provider, **options))
 
-        try:
-            place = self.path.resolve().relative_to(Path.cwd().resolve())
-        except ValueError:
-            place = Path(self.path.name)
-        answer.__module__ = "prompt_files"
-        answer.__qualname__ = re.sub(r"\W+", "_", place.as_posix()).strip("_")
-        answer.__doc__ = f"The prompt in {place.as_posix()}"
+        self.name_function(answer)
         settings = {
             "test_cases": cases,
             "client": writer or provider,

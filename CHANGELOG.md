@@ -42,10 +42,12 @@ incompatible changes.
   outside the LLM, requests one after the other, and models that do as well for less
 - Scorers by name: `exact`, `contains` and `json`. `autopromptix improve` chooses one that fits the expected
   outputs
-- [Benchmarks](benchmarks/README.md): how often the search adopts a prompt that is no better, and what a better
-  prompt gains on new cases
+- [Benchmarks](benchmarks/README.md): how often the search adopts a prompt that is no better, what a better
+  prompt gains on new cases, and whether a coding agent follows better rules
 - Claude Code and Codex as providers, with their login instead of an API key
 - `autopromptix improve`: measure and improve prompts in text files, such as `CLAUDE.md`, `AGENTS.md` and skills
+- `autopromptix improve --tasks`: Claude Code does jobs in practice folders, and fixed checks show whether it
+  followed `CLAUDE.md` ([docs/CODING_AGENTS.md](docs/CODING_AGENTS.md#test-what-the-agent-does))
 - An MCP server and a skill, so that coding agents can use AutoPromptix ([docs/CODING_AGENTS.md](docs/CODING_AGENTS.md))
 - A model can be chosen wherever a provider is named: `openai:gpt-4o`
 - Held-out cases: the LLM that writes prompts does not see half of the cases, and a prompt that is not clearly

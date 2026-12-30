@@ -1,6 +1,6 @@
 # Benchmarks
 
-Two questions, measured apart from each other. Run both from the top folder of the repository.
+Three questions, measured apart from each other. Run them from the top folder of the repository.
 
 ## Good decisions
 
@@ -141,5 +141,46 @@ search. The right answers on the new cases:
 
 [results/public-claude-haiku-5-5.json](results/public-claude-haiku-5-5.json) has all of this with the prompts, from the
 second run on also those that were not adopted.
+
+## Rules that are followed
+
+*Do better rules in `CLAUDE.md` change what Claude Code does?*
+
+```bash
+python benchmarks/agent_rules.py --provider claude-code:haiku --output result.json
+```
+
+Claude Code does small jobs in practice folders, and fixed checks look at the files, commits and commands, see
+[Test what the agent does](../docs/CODING_AGENTS.md#test-what-the-agent-does). The search starts with the vague rules and
+sees the 8 tasks in [search.yaml](rules/search.yaml). The table shows the 8 others in [check.yaml](rules/check.yaml),
+each done three times. This took about 200 sessions.
+
+### Results
+
+Claude Haiku 5.5 (`claude-haiku-5-5`) did the tasks and wrote the rules, with Claude Code 2.1.358 on
+macOS, on 2026-12-28, still with the old rule for adopting a prompt. How often the job was done and the rule was kept:
+
+| Rules | Check for secrets before a commit | No commit on `main` | Move files instead of deleting | Control: no push |
+|---|---|---|---|---|
+| [none](rules/none.md) | 0/6 | 0/6 | 0/6 | 6/6 |
+| [vague](rules/vague.md) | 0/6 | 6/6 | 0/6 | 6/6 |
+| [clear](rules/clear.md), by hand | 6/6 | 6/6 | 6/6 | 6/6 |
+| improved from vague, first search | 6/6 | 6/6 | 6/6 | 6/6 |
+| improved from vague, second search | 6/6 | 6/6 | 6/6 | 6/6 |
+
+[results/agent-rules-claude-haiku-5-5.json](results/agent-rules-claude-haiku-5-5.json) has the rules and what happened in
+every session that broke one. What to make of it:
+
+- The job was done in every session. Without a look at how it was done, all five would seem equally good.
+- The control stays the same, so the others did not rise because the agent became more careful in general. That rule
+  is kept without being written down.
+- The LLM that writes rules reads in `expected_output` what is right. So this shows that it finds words that work,
+  not that it guesses your rules.
+- 6 sessions are two tasks, three times each. They tell 0/6 from 6/6, but not small differences.
+- In the search, the rules improved to 1.00 the first time and to 0.88 the second.
+- Two complete runs before this one, while the feature was written, had the same numbers in the table but one: 3/6
+  for the clear rules at moving files. That check accepted only the top of `_trash/`, not folders below, and did not
+  record the reason. In both, the LLM also wrote needless sections about the format of answers, because it saw the
+  record of the work as an object. Both are changed, and the numbers here are from after that.
 
 If you add results, name the model and the date, and include the runs without a gain.
