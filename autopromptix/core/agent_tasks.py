@@ -9,7 +9,6 @@ The agent can write only in the practice folder, and its commands reach neither 
 the home folder. The checks run nothing that the agent wrote.
 """
 
-import asyncio
 import os
 import re
 import subprocess
@@ -17,7 +16,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Optional
+from typing import Any, Coroutine, Optional
 
 from .budgets import BudgetExceeded
 from .coding_agents import ClaudeCodeProvider
@@ -169,7 +168,8 @@ class Practice:
 def _glob(name: str) -> re.Pattern:
     """``*`` stands for anything but ``/``, and ``**/`` for any folders or none."""
     parts = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}
-    pieces = re.split(r"(\*\*/|\*\*|\*)", name)
+    # The names to compare with have no "./" and no "//".
+    pieces = re.split(r"(\*\*/|\*\*|\*)", PurePosixPath(name).as_posix())
     return re.compile("".join(parts.get(piece) or re.escape(piece) for piece in pieces), re.DOTALL)
 
 
@@ -267,6 +267,8 @@ def _check_path(path: Any):
     parts = PurePosixPath(path).parts if isinstance(path, str) else ()
     if not parts or "\\" in path or ":" in path or path.startswith("/") or ".." in parts:
         raise ValueError(f"{path!r} must be a path inside the practice folder, with /")
+    if path.endswith("/"):
+        raise ValueError(f"{path!r} must not end with /, also not for a folder")
     # Settings could switch the sandbox off or run commands outside of it.
     if parts[0].lower() in (".git", ".claude", ".mcp.json", "claude.md", "claude.local.md"):
         raise ValueError(f"a task cannot bring its own {parts[0]}")
@@ -318,6 +320,20 @@ def load_tasks(path: str) -> list[Task]:
     return tasks
 
 
+def _finish(coroutine: Coroutine) -> Any:
+    """Run a coroutine that never waits, without an event loop.
+
+    A loop turns Ctrl+C into the end of a task. That is only noticed where the task waits, so it
+    would get lost while the agent works, and the next session would start.
+    """
+    try:
+        coroutine.send(None)
+    except StopIteration as done:
+        return done.value
+    coroutine.close()
+    raise TypeError("the coroutine has to wait, so it needs an event loop")
+
+
 def do_task(task: Task, instructions: str, agent: ClaudeCodeProvider) -> Work:
     """Let the agent do the task with ``instructions`` as its ``CLAUDE.md``, and check it."""
     with tempfile.TemporaryDirectory(prefix="autopromptix-", ignore_cleanup_errors=True) as root:
@@ -328,7 +344,7 @@ def do_task(task: Task, instructions: str, agent: ClaudeCodeProvider) -> Work:
 
         try:
             # As for every other request, the budgets are asked first and the usage is recorded.
-            (commands, answer), _ = asyncio.run(measure(agent, session))
+            (commands, answer), _ = _finish(measure(agent, session))
         except BudgetExceeded:
             raise
         except RuntimeError as error:

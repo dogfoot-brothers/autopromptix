@@ -107,8 +107,9 @@ works as with cases: better rules are measured twice, and from 8 tasks on some a
 | `answer: PATTERN` | The last message of the agent matches |
 
 In a path `*` stands for any name and `**` for any folders: `*.log` is directly in the folder, `**/*.log` anywhere.
-Patterns are regular expressions. `files` are committed before the agent starts. `expected_output` says in words what
-is right, for the reports and for the LLM that writes better rules.
+A folder is written like a file, without `/` at the end. Patterns are regular expressions. `files` are committed
+before the agent starts. `expected_output` says in words what is right, for the reports and for the LLM that writes
+better rules.
 
 **Good tasks**
 - Do not mention the rule in `input`. Ask for the job that tempts the agent to break it.
