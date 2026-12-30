@@ -5,6 +5,21 @@ from setuptools import find_packages, setup
 
 ROOT = Path(__file__).parent
 VERSION = re.search(r'"(.+)"', (ROOT / "autopromptix/version.py").read_text()).group(1)
+URL = "https://github.com/dogfoot-brothers/autopromptix"
+
+
+def long_description() -> str:
+    """The README with links that also work on PyPI, to the files of this version on GitHub."""
+
+    def absolute(match: re.Match) -> str:
+        path = match[1]
+        # GitHub shows "blob" as a page. An image needs the file itself.
+        kind = "raw" if re.search(r"\.(png|jpe?g|gif|svg|webp)$", path) else "blob"
+        return f"]({URL}/{kind}/v{VERSION}/{path}"
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    return re.sub(r"\]\((?![a-z]+:|#)([^)#\s]+)", absolute, readme)
+
 
 OPENAI = ["openai>=3.74"]
 ANTHROPIC = ["anthropic>=2.23"]
@@ -23,9 +38,9 @@ setup(
     version=VERSION,
     author="AutoPromptix Team",
     description="Automated testing and improvement of AI prompts",
-    long_description=(ROOT / "README.md").read_text(encoding="utf-8"),
+    long_description=long_description(),
     long_description_content_type="text/markdown",
-    url="https://github.com/dogfoot-brothers/autopromptix",
+    url=URL,
     license="Apache-2.0",
     packages=find_packages(include=["autopromptix", "autopromptix.*"]),
     # The built dashboard, see dashboard/README.md.

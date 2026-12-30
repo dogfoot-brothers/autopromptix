@@ -142,38 +142,12 @@ jobs:
     - run: npm test
     - run: npm run build
 
-  # Installs the built package the way a user does and runs it.
+  # Installs the built package the way a user does and runs it. A release does the same.
   package:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-
-    - uses: actions/setup-node@v7
-      with:
-        node-version: 24
-
-    - uses: actions/setup-python@v7
-      with:
-        python-version: '3.13'
-
-    - name: Build
-      run: |
-        npm --prefix dashboard/frontend ci
-        npm --prefix dashboard/frontend run build
-        pip install build
-        python -m build
-
-    - name: Install into a clean environment and run
-      run: |
-        python -m venv /tmp/venv
-        /tmp/venv/bin/pip install dist/*.whl
-        mkdir /tmp/work && cp examples/unified_example.py /tmp/work && cd /tmp/work
-        /tmp/venv/bin/python unified_example.py
-        /tmp/venv/bin/autopromptix serve --load unified_example.py &
-        curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8001/health
-        curl --fail --silent --show-error http://127.0.0.1:8000/api/functions | grep classify_review
-        # The built page has to show the function in a real browser.
-        google-chrome --headless --virtual-time-budget=10000 --dump-dom http://127.0.0.1:8001/functions | grep classify_review
+    - uses: ./.github/actions/package
 
   docker:
     runs-on: ubuntu-latest

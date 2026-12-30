@@ -1,0 +1,73 @@
+# Publishes a version when its tag is pushed. CONTRIBUTING.md, "Release Process", has the steps.
+# Started by hand, it does everything except publishing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+
+    # Without a tag, this only prints the notes.
+    - name: Check the version and write the release notes
+      env:
+        TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      run: |
+        python3 tools/release.py ${TAG:+"$TAG"} > notes.md
+        cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: ./.github/actions/package
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: notes
+        path: notes.md
+        if-no-files-found: error
+
+  # No code of the repository runs here, because this job may publish.
+  pypi:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/autopromptix/
+    permissions:
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: dist
+        path: dist/
+    - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github:
+    if: github.event_name == 'push'
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        path: .
+    - env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.ref_name }}
+      run: gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file notes/notes.md
