@@ -14,6 +14,7 @@ Thank you for your interest in contributing to AutoPromptix! This document provi
 - [Documentation](#documentation)
 - [Issue Reporting](#issue-reporting)
 - [Community](#community)
+- [Release Process](#release-process)
 
 ## Code of Conduct
 
@@ -79,7 +80,7 @@ autopromptix/
 ├── deploy/kubernetes/
 ├── docker/                     # Dockerfile and Compose files
 ├── docs/                       # Guides and reference, listed in the README
-├── tools/                      # Writes the Python reference, helps to build the site
+├── tools/                      # Python reference, website, release notes
 ├── mkdocs.yml                  # The same documents as a website
 ├── examples/                   # Run by the tests
 └── tests/                      # unit/ and integration/
@@ -420,12 +421,57 @@ We use [Semantic Versioning](https://semver.org/):
 - **MINOR**: New features (backward compatible)
 - **PATCH**: Bug fixes (backward compatible)
 
-### Release Workflow
+### Set up once
 
-1. Features are merged into `dev` branch
-2. When ready for release, `dev` is merged into `main`
-3. Version is tagged and release notes are created
-4. Package is published to PyPI
+Only the owner of the project can do this. There is no password or token to store: PyPI trusts the
+workflow `release.yml` of this repository.
+
+1. Create an account on [pypi.org](https://pypi.org/account/register/) and turn on two-factor
+   authentication.
+2. Open [Publishing](https://pypi.org/manage/account/publishing/) in the account and add a pending
+   publisher for GitHub:
+
+   | Field | Value |
+   |---|---|
+   | PyPI Project Name | `autopromptix` |
+   | Owner | `dogfoot-brothers` |
+   | Repository name | `autopromptix` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+   This does not reserve the name. It belongs to the project from the first release on.
+3. On GitHub, open Settings > Environments and create `pypi`. Add yourself under "Required reviewers",
+   so that nothing is published without your approval. Under "Deployment branches and tags", allow only
+   tags that match `v*`.
+
+### Release a version
+
+1. In a pull request to `dev`, set the version in `autopromptix/version.py`, and in `CHANGELOG.md`
+   replace "Unreleased" with the date: `## [1.1.0] - 2026-01-31`. `python tools/release.py v1.1.0`
+   checks both and shows the release notes.
+
+   Only for the first release, also change the installation instructions, because the page on PyPI shows
+   the README of that version for good. Replace the `git+https://` address with
+   `pip install "autopromptix[ai]"` and say that only a checkout needs the step that builds the dashboard.
+   The places are the README, `docs/GETTING_STARTED.md`, `docs/CI.md`, `integrations/jenkins/` and
+   `ai-context/project-brief.md`.
+2. Try it: on GitHub, open Actions > Release > Run workflow and choose `dev`. This does everything except
+   publishing. The package is attached to the run as `dist`.
+3. Wait until CI has passed on `dev`. The release does not run the tests again.
+4. Tag that commit. This starts the release:
+
+   ```bash
+   git fetch origin
+   git tag v1.1.0 origin/dev
+   git push origin v1.1.0
+   ```
+
+5. Approve the job `pypi` in the run. The package goes to PyPI, then the release appears on GitHub.
+6. Check it in a new environment: `pip install autopromptix`, then `autopromptix serve`.
+
+If the job `build` fails, nothing was published: delete the tag (`git push --delete origin v1.1.0` and
+`git tag --delete v1.1.0`), fix the problem and tag again. If the job `github` fails, run only the failed
+jobs again. A version on PyPI can never be replaced. Fix a mistake there with a new version.
 
 ## Thank You
 

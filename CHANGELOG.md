@@ -57,6 +57,7 @@ incompatible changes.
   and monitoring of ordinary calls with alerts, also for a jump in their tokens and for budgets of
   their own that only warn ([docs/MONITORING.md](docs/MONITORING.md))
 - Configuration through environment variables, `.env.example`
+- Releases on PyPI, with the built dashboard in the package
 - Python and frontend tests, API reference, deployment guide
 - A guided start, guides for the usual tasks, a Python reference made from the docstrings, more
   examples and a troubleshooting page. Tests keep them in line with the code

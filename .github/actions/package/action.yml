@@ -1,0 +1,40 @@
+name: Build and try the package
+description: Builds the dashboard, the sdist and the wheel into dist/, and runs the installed wheel.
+
+runs:
+  using: composite
+  steps:
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+
+  - uses: actions/setup-python@v7
+    with:
+      python-version: '3.13'
+
+  - name: Build
+    shell: bash
+    run: |
+      npm --prefix dashboard/frontend ci
+      npm --prefix dashboard/frontend run build
+      pip install build twine
+      python -m build
+
+  - name: Check the files and the description for PyPI
+    shell: bash
+    run: |
+      python -m zipfile --list dist/*.whl | grep autopromptix/static/index.html
+      twine check --strict dist/*
+
+  - name: Install into a clean environment and run
+    shell: bash
+    run: |
+      python -m venv /tmp/venv
+      /tmp/venv/bin/pip install dist/*.whl
+      mkdir /tmp/work && cp examples/unified_example.py /tmp/work && cd /tmp/work
+      /tmp/venv/bin/python unified_example.py
+      /tmp/venv/bin/autopromptix serve --load unified_example.py &
+      curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8001/health
+      curl --fail --silent --show-error http://127.0.0.1:8000/api/functions | grep classify_review
+      # The built page has to show the function in a real browser.
+      google-chrome --headless --virtual-time-budget=10000 --dump-dom http://127.0.0.1:8001/functions | grep classify_review
